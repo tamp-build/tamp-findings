@@ -92,7 +92,7 @@ public static class SbomIngestMapper
             SpecVersion: bom.SpecVersion,
             // Tamp.Sbom's minimal CycloneDxMetadata doesn't expose the tools
             // array — TFND-21 captures hashes today, metadata.tools is
-            // gated on a future Tamp.Sbom expose (TODO(TAM-NNN): widen
+            // gated on a future Tamp.Sbom expose (TODO(TAM-297): widen
             // CycloneDxMetadata to include Tools list/object).
             ToolName: null,
             ToolVersion: null,
