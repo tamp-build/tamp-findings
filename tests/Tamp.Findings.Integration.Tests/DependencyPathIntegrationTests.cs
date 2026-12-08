@@ -21,7 +21,7 @@ public class DependencyPathIntegrationTests
     [SkippableFact]
     public async Task A_direct_dependency_says_so_rather_than_showing_an_empty_list()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -36,7 +36,7 @@ public class DependencyPathIntegrationTests
     [SkippableFact]
     public async Task A_transitive_package_reports_the_route_that_pulled_it_in()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // root → middle → leaf. The answer a team needs when told they have a
         // critical CVE in something they have never heard of.
@@ -54,7 +54,7 @@ public class DependencyPathIntegrationTests
     [SkippableFact]
     public async Task The_path_reads_downwards_from_what_the_team_chose()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // Built child-first while walking upwards, then reversed. Getting this
         // backwards would put the package the reader already clicked on at the
@@ -72,7 +72,7 @@ public class DependencyPathIntegrationTests
     [SkippableFact]
     public async Task Several_routes_to_one_package_are_all_reported()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // The shared package is reachable via the middle AND directly from the
         // root. Reporting one route would tell a team to change a dependency
@@ -89,7 +89,7 @@ public class DependencyPathIntegrationTests
     [SkippableFact]
     public async Task The_shortest_route_comes_first()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // The shortest path is the one with the fewest maintainers between the
         // team and a fix.
@@ -105,7 +105,7 @@ public class DependencyPathIntegrationTests
     [SkippableFact]
     public async Task A_cycle_does_not_hang_the_query()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // Malformed SBOMs contain cycles. A screen must not hang because
         // somebody's generator emitted a bad edge.
@@ -122,7 +122,7 @@ public class DependencyPathIntegrationTests
     [SkippableFact]
     public async Task An_sbom_with_no_edges_says_so_rather_than_claiming_nothing_depends_on_it()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // THE distinction. Both are an empty path list and they mean opposite
         // things — one is a limitation of the producer, the other is a claim
@@ -140,7 +140,7 @@ public class DependencyPathIntegrationTests
     [SkippableFact]
     public async Task A_package_not_in_the_sbom_is_not_reported_as_direct()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // "Direct dependency" is a claim. An unknown purl must not produce it.
         var world = await SeedAsync();

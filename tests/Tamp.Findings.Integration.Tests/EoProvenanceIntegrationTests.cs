@@ -47,7 +47,7 @@ public class EoProvenanceIntegrationTests
     [SkippableFact]
     public async Task Seeds_resolves_dates_rescinds_forward_and_answers_point_in_time()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var s = Guid.NewGuid().ToString("N")[..6];
 
         using (var scope = _fx.Scope())
@@ -104,7 +104,7 @@ public class EoProvenanceIntegrationTests
     [SkippableFact]
     public async Task Draft_directives_do_not_enter_the_in_force_set()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var s = Guid.NewGuid().ToString("N")[..6];
         var corpus = BuildCorpus(s);
         corpus.Directives.Add(new() { Ref = $"{s}-draft", Instrument = $"M T{s}-09", Who = "x", MustDo = "unreviewed",

@@ -46,7 +46,7 @@ public class ApiARiskPolicyTests
     [SkippableFact]
     public async Task List_puts_the_default_first_and_get_returns_the_full_config()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var c = await ClientsAsync();
 
         var list = await GetJsonAsync(c.Plain, "/risk-policies");
@@ -69,7 +69,7 @@ public class ApiARiskPolicyTests
     [SkippableFact]
     public async Task Create_validates_authorizes_and_rejects_duplicate_names()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var c = await ClientsAsync();
         var config = (await DefaultPolicyAsync(c.Admin)).GetProperty("config");
         var name = $"apia-create-{Sfx()}";
@@ -95,7 +95,7 @@ public class ApiARiskPolicyTests
     [SkippableFact]
     public async Task Clone_copies_the_config_under_a_new_name()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var c = await ClientsAsync();
         var def = await DefaultPolicyAsync(c.Admin);
         var id = def.GetProperty("id").GetGuid();
@@ -119,7 +119,7 @@ public class ApiARiskPolicyTests
     [SkippableFact]
     public async Task Update_edits_in_place_and_validates()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var c = await ClientsAsync();
         var config = (await DefaultPolicyAsync(c.Admin)).GetProperty("config");
         var s = Sfx();
@@ -148,7 +148,7 @@ public class ApiARiskPolicyTests
     [SkippableFact]
     public async Task Delete_removes_a_policy_but_never_the_default()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var c = await ClientsAsync();
         var def = await DefaultPolicyAsync(c.Admin);
         var made = await BodyAsync(await c.Admin.PostAsJsonAsync("/risk-policies",
@@ -165,7 +165,7 @@ public class ApiARiskPolicyTests
     [SkippableFact]
     public async Task Set_default_moves_the_flag_atomically()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var c = await ClientsAsync();
         var def = await DefaultPolicyAsync(c.Admin);
         var originalId = def.GetProperty("id").GetGuid();
@@ -197,7 +197,7 @@ public class ApiARiskPolicyTests
     [SkippableFact]
     public async Task Policy_can_be_assigned_to_and_cleared_from_clients_and_projects()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var c = await ClientsAsync();
         var tree = await ClientProjectAsync(_fx);
         var def = await DefaultPolicyAsync(c.Admin);
@@ -235,7 +235,7 @@ public class ApiARiskPolicyTests
     [SkippableFact]
     public async Task Policy_and_gates_view_reports_where_the_effective_policy_came_from()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var c = await ClientsAsync();
         var tree = await ClientProjectAsync(_fx);
         var def = await DefaultPolicyAsync(c.Admin);
@@ -255,7 +255,7 @@ public class ApiARiskPolicyTests
     [SkippableFact]
     public async Task Fork_clones_the_effective_policy_onto_the_project()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var c = await ClientsAsync();
         var tree = await ClientProjectAsync(_fx);
 
@@ -282,7 +282,7 @@ public class ApiARiskPolicyTests
     [SkippableFact]
     public async Task Gates_are_saved_through_the_capability_gated_service()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var c = await ClientsAsync();
         var tree = await ClientProjectAsync(_fx);
         var url = $"/projects/{tree.ProjectId}/gates";
@@ -333,7 +333,7 @@ public class ApiARiskPolicyTests
     [SkippableFact]
     public async Task Control_dispositions_validate_and_persist_project_layer_assertions()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var c = await ClientsAsync();
         var tree = await ClientProjectAsync(_fx);
         var url = $"/projects/{tree.ProjectId}/control-dispositions";

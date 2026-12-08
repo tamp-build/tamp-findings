@@ -63,7 +63,7 @@ public class PageAPolicyFamilyTests
     [SkippableFact]
     public async Task Templates_library_lists_and_editor_applies_tightening_and_routes_loosening()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var (w, tmpl) = await SeedAsync();
 
         await using (var h0 = await PageAHost.ForAsync(_fx, w.Admin, "/manage/policy-templates"))
@@ -79,7 +79,7 @@ public class PageAPolicyFamilyTests
     [SkippableFact]
     public async Task Template_editor_round_trips()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var (w, tmpl) = await SeedAsync();
         await using var h = await PageAHost.ForAsync(_fx, w.Admin, "/manage/policy-templates/" + tmpl.Id);
         var page = await h.OpenAsync<PolicyTemplatesManage>(("Id", (Guid?)tmpl.Id));
@@ -111,7 +111,7 @@ public class PageAPolicyFamilyTests
     [SkippableFact]
     public async Task Template_editor_refuses_a_user_without_the_capability_and_handles_unknown_ids()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var (w, tmpl) = await SeedAsync();
         await using var h = await PageAHost.ForAsync(_fx, w.Nobody, "/manage/policy-templates/" + tmpl.Id);
         var page = await h.OpenAsync<PolicyTemplatesManage>(("Id", (Guid?)tmpl.Id));
@@ -127,7 +127,7 @@ public class PageAPolicyFamilyTests
     [SkippableFact]
     public async Task Client_policy_edits_hardening_and_requests_a_template_switch()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var (w, tmpl) = await SeedAsync();
 
         await using var h = await PageAHost.ForAsync(_fx, w.Admin, "/c/x/policy");
@@ -177,7 +177,7 @@ public class PageAPolicyFamilyTests
     [SkippableFact]
     public async Task Policy_inheritance_shows_provenance_per_layer()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var (w, _) = await SeedAsync();
         await using var h = await PageAHost.ForAsync(_fx, w.Admin, "/c/x/p/y/policy");
         var page = await h.OpenAsync<PolicyInheritance>(w.Of(w.Project));
@@ -202,7 +202,7 @@ public class PageAPolicyFamilyTests
     [SkippableFact]
     public async Task Policy_pack_import_validates_applies_and_is_idempotent()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageAWorld.SeedAsync(_fx);
         await using var h = await PageAHost.ForAsync(_fx, w.Admin, "/system/policy-pack");
         var page = await h.OpenAsync<PolicyPackImport>();
@@ -243,7 +243,7 @@ public class PageAPolicyFamilyTests
     [SkippableFact]
     public async Task Banned_components_can_be_added_filtered_and_removed()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageAWorld.SeedAsync(_fx);
         await using var h = await PageAHost.ForAsync(_fx, w.Admin, "/system/banned-components");
         var page = await h.OpenAsync<BannedComponents>();

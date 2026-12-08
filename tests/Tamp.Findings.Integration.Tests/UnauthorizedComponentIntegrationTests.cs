@@ -49,7 +49,7 @@ public class UnauthorizedComponentIntegrationTests
     [SkippableFact]
     public async Task A_banned_package_in_the_sbom_is_counted_and_an_unlisted_one_is_not()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         Assert.Equal(0, await UnauthorizedCountAsync(w));
 
@@ -66,7 +66,7 @@ public class UnauthorizedComponentIntegrationTests
     [SkippableFact]
     public async Task A_version_narrowed_entry_only_matches_those_versions()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         using (var scope = _fx.Scope())
             await scope.ServiceProvider.GetRequiredService<BannedComponentService>()
@@ -82,7 +82,7 @@ public class UnauthorizedComponentIntegrationTests
     [SkippableFact]
     public async Task Removing_an_entry_stops_it_matching_and_only_admins_can_edit_the_list()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         Guid id;
         using (var scope = _fx.Scope())
@@ -104,7 +104,7 @@ public class UnauthorizedComponentIntegrationTests
     [SkippableFact]
     public async Task A_deactivated_feed_entry_does_not_match()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         Guid id;
         using (var scope = _fx.Scope())
@@ -132,7 +132,7 @@ public class UnauthorizedComponentIntegrationTests
     [SkippableFact]
     public async Task Adding_requires_a_valid_purl_and_a_reason()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         using var scope = _fx.Scope();
         var svc = scope.ServiceProvider.GetRequiredService<BannedComponentService>();

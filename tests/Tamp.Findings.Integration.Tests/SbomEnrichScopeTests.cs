@@ -65,7 +65,7 @@ public class SbomEnrichScopeTests
     [SkippableFact]
     public async Task A_missing_snapshotId_is_a_400_and_nothing_is_enriched()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var t = await SeedTenantAsync();
 
         var resp = await FakeRegistryClient(await ProjectTokenAsync(t)).PostAsync("/sbom-components/enrich-versions", null);
@@ -77,7 +77,7 @@ public class SbomEnrichScopeTests
     [SkippableFact]
     public async Task A_project_token_cannot_enrich_another_projects_snapshot_and_gets_a_404()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var mine = await SeedTenantAsync();
         var theirs = await SeedTenantAsync();
 
@@ -91,7 +91,7 @@ public class SbomEnrichScopeTests
     [SkippableFact]
     public async Task A_project_token_can_enrich_its_own_snapshot()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var t = await SeedTenantAsync();
 
         var resp = await FakeRegistryClient(await ProjectTokenAsync(t))
@@ -105,7 +105,7 @@ public class SbomEnrichScopeTests
     [SkippableFact]
     public async Task A_client_token_reaches_projects_under_its_client_but_not_another_clients()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var mine = await SeedTenantAsync();
         var theirs = await SeedTenantAsync();
         var http = FakeRegistryClient(await ClientTokenAsync(mine));

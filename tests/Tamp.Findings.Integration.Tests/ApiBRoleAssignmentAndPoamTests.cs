@@ -25,7 +25,7 @@ public class ApiBRoleAssignmentTests
     [SkippableFact]
     public async Task Anonymous_callers_are_refused()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var anon = _fx.Factory!.WithTestAuth().As(null);
 
         Assert.Equal(HttpStatusCode.Unauthorized, (await anon.GetAsync("/role-assignments")).StatusCode);
@@ -37,7 +37,7 @@ public class ApiBRoleAssignmentTests
     [SkippableFact]
     public async Task Create_validates_the_login_and_exactly_one_tier()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var (w, admin) = await ArrangeAsync();
 
         var noLogin = await admin.PostAsJsonAsync("/role-assignments", new RoleAssignmentCreateRequest(" ", ProjectRole.LeadDev, null, w.ProjectId));
@@ -53,7 +53,7 @@ public class ApiBRoleAssignmentTests
     [SkippableFact]
     public async Task Create_404s_when_the_client_or_project_does_not_exist()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var (_, admin) = await ArrangeAsync();
 
         var badClient = await admin.PostAsJsonAsync("/role-assignments", new RoleAssignmentCreateRequest("x", ProjectRole.LeadDev, Guid.NewGuid(), null));
@@ -66,7 +66,7 @@ public class ApiBRoleAssignmentTests
     [SkippableFact]
     public async Task Create_at_project_and_client_tier_persists_and_is_idempotent_and_auto_creates_the_user()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var (w, admin) = await ArrangeAsync();
         var login = $"apib-new-{ApiBSupport.Suffix()}";
 
@@ -97,7 +97,7 @@ public class ApiBRoleAssignmentTests
     [SkippableFact]
     public async Task A_separation_of_duties_conflict_is_recorded_and_not_blocked_by_default()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var (w, admin) = await ArrangeAsync();
         var login = $"apib-sod-{ApiBSupport.Suffix()}";
 
@@ -114,7 +114,7 @@ public class ApiBRoleAssignmentTests
     [SkippableFact]
     public async Task An_enforced_separation_of_duties_conflict_is_refused_with_the_reason()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var (w, admin) = await ArrangeAsync();
         var login = $"apib-sodx-{ApiBSupport.Suffix()}";
         await admin.PostAsJsonAsync("/role-assignments", new RoleAssignmentCreateRequest(login, ProjectRole.LeadDev, null, w.ProjectId));
@@ -149,7 +149,7 @@ public class ApiBRoleAssignmentTests
     [SkippableFact]
     public async Task List_filters_by_user_role_client_and_project_and_delete_removes_the_row()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var (w, admin) = await ArrangeAsync();
         var login = $"apib-list-{ApiBSupport.Suffix()}";
         var created = (await (await admin.PostAsJsonAsync("/role-assignments",
@@ -178,7 +178,7 @@ public class ApiBRoleAssignmentTests
     [SkippableFact]
     public async Task A_user_who_cannot_see_the_project_gets_404_on_the_filtered_list()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var (w, _) = await ArrangeAsync();
         var outsider = _fx.Factory!.WithTestAuth().As(w.OutsiderId);
 
@@ -213,7 +213,7 @@ public class ApiBPoamItemTests
     [SkippableFact]
     public async Task Anonymous_is_401_and_unknown_project_is_404()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var (w, f) = await ArrangeAsync();
 
         Assert.Equal(HttpStatusCode.Unauthorized, (await f.As(null).GetAsync($"/projects/{w.ProjectId}/poam-items")).StatusCode);
@@ -226,7 +226,7 @@ public class ApiBPoamItemTests
     [SkippableFact]
     public async Task A_viewer_without_a_role_cannot_create_and_nothing_is_written()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var (w, f) = await ArrangeAsync();
 
         // Admin sees everything, so use the leadless viewer. A viewer with no visibility gets 404 from the filter;
@@ -248,7 +248,7 @@ public class ApiBPoamItemTests
     [SkippableFact]
     public async Task Create_validates_title_description_and_url()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var (w, f) = await ArrangeAsync();
         var lead = f.As(w.LeadId);
 
@@ -262,7 +262,7 @@ public class ApiBPoamItemTests
     [SkippableFact]
     public async Task Full_lifecycle_create_list_update_transition_and_close_with_audit()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var (w, f) = await ArrangeAsync();
         var lead = f.As(w.LeadId);
         var past = DateTimeOffset.UtcNow.AddDays(-3);
@@ -331,7 +331,7 @@ public class ApiBPoamItemTests
     [SkippableFact]
     public async Task Update_and_close_404_for_unknown_items_and_completing_stamps_actual_date()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var (w, f) = await ArrangeAsync();
         var lead = f.As(w.LeadId);
 
@@ -352,7 +352,7 @@ public class ApiBPoamItemTests
     [SkippableFact]
     public async Task A_role_less_user_is_denied_on_update_and_close_with_a_reason()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var (w, f) = await ArrangeAsync();
         var item = (await (await f.As(w.LeadId).PostAsJsonAsync($"/projects/{w.ProjectId}/poam-items", Create("guarded"))).Content.ReadFromJsonAsync<PoamItemDto>(ApiBSupport.Json))!;
 
@@ -378,7 +378,7 @@ public class ApiBPoamItemTests
     [SkippableFact]
     public async Task An_unapproved_or_unknown_user_is_unauthorized_on_writes()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var (w, f) = await ArrangeAsync();
         Guid pendingId;
         using (var scope = _fx.Scope())

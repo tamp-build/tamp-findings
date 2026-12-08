@@ -197,6 +197,13 @@ jobs:
       - name: Test and coverage
         if: steps.creds.outputs.configured == 'true'
         continue-on-error: true
+        # TFND-273: THIS is the run whose TRX and coverage get ingested, so it
+        # needs the database. Without it the integration suite skips itself
+        # and a push-triggered run (where the Sonar step below does not run
+        # and re-test) ingested 838 skips and 29% coverage. Separate database
+        # from the app's: the fixtures suffix their own (_integration etc.).
+        env:
+          TAMP_FINDINGS_TEST_DB: "Host=localhost;Port=5432;Database=tamp_findings_test;Username=tamp;Password=tamp"
         run: dotnet run --project build -- Coverage --configuration Release
 
       # SonarQube Cloud nightly (TFND-227). Scheduled and manual runs only: a push to main is already

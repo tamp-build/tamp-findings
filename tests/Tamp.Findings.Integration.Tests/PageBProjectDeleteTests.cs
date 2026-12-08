@@ -130,7 +130,7 @@ public class PageBProjectDeleteTests : IDisposable
     [SkippableFact]
     public async Task An_admin_is_offered_the_delete()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SignInAsync(admin: true);
 
         var page = RenderSettings(w);
@@ -142,7 +142,7 @@ public class PageBProjectDeleteTests : IDisposable
     [SkippableFact]
     public async Task An_architect_cannot_use_it()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // Capability.CreateProject -- which an Architect holds -- lets them create a
         // project. Deleting one destroys its whole evidence history, so it is Admin only.
@@ -157,7 +157,7 @@ public class PageBProjectDeleteTests : IDisposable
     [SkippableFact]
     public async Task Echoing_the_name_and_confirming_actually_deletes_it()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SignInAsync(admin: true);
         var page = RenderSettings(w);
 

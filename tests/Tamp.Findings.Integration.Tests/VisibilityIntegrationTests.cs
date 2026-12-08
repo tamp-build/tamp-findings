@@ -24,7 +24,7 @@ public class VisibilityIntegrationTests
     [SkippableFact]
     public async Task An_admin_sees_everything()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -38,7 +38,7 @@ public class VisibilityIntegrationTests
     [SkippableFact]
     public async Task An_unapproved_user_sees_nothing()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // Unapproved is "not yet a user of this instance", not "read-only" —
         // the same rule PrincipalResolver applies. The two have to agree, or
@@ -56,7 +56,7 @@ public class VisibilityIntegrationTests
     [SkippableFact]
     public async Task A_user_who_does_not_exist_sees_nothing()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         await SeedAsync();
         using var scope = _fx.Scope();
@@ -68,7 +68,7 @@ public class VisibilityIntegrationTests
     [SkippableFact]
     public async Task Nothing_is_never_the_same_as_everything()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // The whole defect in one assertion. Both have empty id sets; only one
         // is unrestricted. Inferring "unrestricted" from "no ids" would make
@@ -86,7 +86,7 @@ public class VisibilityIntegrationTests
     [SkippableFact]
     public async Task A_project_grant_does_not_reach_a_sibling_project()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -102,7 +102,7 @@ public class VisibilityIntegrationTests
     [SkippableFact]
     public async Task No_grant_reaches_another_client()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // THE one that matters. A consultancy running this across engagements
         // is the stated shape of the Client tier.
@@ -119,7 +119,7 @@ public class VisibilityIntegrationTests
     [SkippableFact]
     public async Task A_client_grant_reaches_every_project_under_it()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -135,7 +135,7 @@ public class VisibilityIntegrationTests
     [SkippableFact]
     public async Task A_component_grant_opens_its_project_as_a_container()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // Somebody granted a role on one component still has to be able to open
         // the project it lives in, or the tree has a hole in the middle of it.
@@ -155,7 +155,7 @@ public class VisibilityIntegrationTests
     [SkippableFact]
     public async Task The_portfolio_lists_only_what_the_reader_holds()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -172,7 +172,7 @@ public class VisibilityIntegrationTests
     [SkippableFact]
     public async Task The_portfolio_is_empty_for_a_reader_who_holds_nothing()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // Empty, not everything. On this database — which has projects from
         // every other test in the suite — the difference is very visible.
@@ -189,7 +189,7 @@ public class VisibilityIntegrationTests
     [SkippableFact]
     public async Task The_client_page_hides_projects_the_reader_does_not_hold()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // The client tile lists projects by name, which is a perfectly good
         // inventory of somebody else's estate if it is not filtered.
@@ -208,7 +208,7 @@ public class VisibilityIntegrationTests
     [SkippableFact]
     public async Task Another_clients_page_is_not_found_rather_than_forbidden()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // A 403 confirms the client exists, which tells one customer that
         // another is on this instance under that name.
@@ -228,7 +228,7 @@ public class VisibilityIntegrationTests
     [SkippableFact]
     public async Task An_instance_with_assignments_is_segmented()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // The seed creates assignments, so from here on filtering is engaged
         // for everyone. The "no assignments anywhere" case cannot be exercised
@@ -245,7 +245,7 @@ public class VisibilityIntegrationTests
     [SkippableFact]
     public async Task A_user_with_no_assignments_sees_nothing_on_a_segmented_instance()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // The behaviour change this ticket is really about: before, an approved
         // user with no assignments was a Viewer everywhere.

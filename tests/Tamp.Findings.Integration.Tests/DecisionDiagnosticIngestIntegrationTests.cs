@@ -74,7 +74,7 @@ public class DecisionDiagnosticIngestIntegrationTests
     [SkippableFact]
     public async Task An_undocumented_decision_note_binds_to_the_build_and_is_readable()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var (projectId, userId, sha) = await SeedBuildAsync();
         using var http = Http(await MintTokenAsync(projectId, userId));
 
@@ -98,7 +98,7 @@ public class DecisionDiagnosticIngestIntegrationTests
     [SkippableFact]
     public async Task Non_undocumented_decision_events_are_skipped()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var (projectId, userId, sha) = await SeedBuildAsync();
         using var http = Http(await MintTokenAsync(projectId, userId));
 
@@ -126,7 +126,7 @@ public class DecisionDiagnosticIngestIntegrationTests
     [SkippableFact]
     public async Task Re_ingest_upserts_by_build_rule_and_location()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var (projectId, userId, sha) = await SeedBuildAsync();
         using var http = Http(await MintTokenAsync(projectId, userId));
 

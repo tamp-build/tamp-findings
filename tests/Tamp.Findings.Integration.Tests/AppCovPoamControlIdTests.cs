@@ -32,7 +32,7 @@ public class AppCovPoamControlIdTests
     [SkippableFact]
     public async Task Control_ids_are_normalised_to_the_catalogs_own_form()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         using var scope = _fx.Scope();
         var db = _fx.Db(scope);
         var actors = await AppCovSeed.UsersAsync(db);
@@ -54,7 +54,7 @@ public class AppCovPoamControlIdTests
     [SkippableFact]
     public async Task A_control_that_is_not_in_the_catalog_is_refused_and_named()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         using var scope = _fx.Scope();
         var db = _fx.Db(scope);
         var actors = await AppCovSeed.UsersAsync(db);
@@ -77,7 +77,7 @@ public class AppCovPoamControlIdTests
     [SkippableFact]
     public async Task No_control_mapping_is_an_ordinary_state()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         using var scope = _fx.Scope();
         var db = _fx.Db(scope);
         var actors = await AppCovSeed.UsersAsync(db);
@@ -97,7 +97,7 @@ public class AppCovPoamControlIdTests
     [SkippableFact]
     public async Task An_edit_can_add_and_clear_the_mapping()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         using var scope = _fx.Scope();
         var db = _fx.Db(scope);
         var actors = await AppCovSeed.UsersAsync(db);
@@ -124,7 +124,7 @@ public class AppCovPoamControlIdTests
     [SkippableFact]
     public async Task The_board_and_the_record_both_carry_the_mapping()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         using var scope = _fx.Scope();
         var db = _fx.Db(scope);
         var actors = await AppCovSeed.UsersAsync(db);

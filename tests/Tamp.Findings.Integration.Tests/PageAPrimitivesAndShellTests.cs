@@ -15,7 +15,7 @@ public class PageAPrimitivesAndShellTests
     [SkippableFact]
     public async Task Small_primitives_render_their_states_and_raise_their_events()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageAWorld.SeedAsync(_fx);
 
         await using var h = await PageAHost.ForAsync(_fx, w.Admin, "/");
@@ -101,7 +101,7 @@ public class PageAPrimitivesAndShellTests
     [SkippableFact]
     public async Task Main_layout_wraps_a_body_and_reloads_preferences_on_change()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageAWorld.SeedAsync(_fx);
         await using var h = await PageAHost.ForAsync(_fx, w.Admin, "/portfolio");
         var layout = await h.OpenCascadedAsync<MainLayout>(("Body", (RenderFragment)(b => b.AddContent(0, "page body here"))));
@@ -114,7 +114,7 @@ public class PageAPrimitivesAndShellTests
     [SkippableFact]
     public async Task Anonymous_visitors_are_sent_to_sign_in_and_unknown_routes_say_not_found()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var anon = _fx.Factory!.CreateClient();
         var protectedPage = await anon.GetAsync("/portfolio");
         var protectedBody = await protectedPage.Content.ReadAsStringAsync();

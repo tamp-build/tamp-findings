@@ -25,7 +25,7 @@ public class PolicyIntegrationTests
     [SkippableFact]
     public async Task A_policy_card_counts_what_uses_it()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // The count is what blocks deletion, so it is on the card rather than
         // something the delete dialog discovers late.
@@ -42,7 +42,7 @@ public class PolicyIntegrationTests
     [SkippableFact]
     public async Task Loading_a_policy_hands_back_a_copy_the_editor_cannot_leak_through()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // A half-edited policy reaching a score would be silent.
         var world = await SeedAsync();
@@ -62,7 +62,7 @@ public class PolicyIntegrationTests
     [SkippableFact]
     public async Task A_system_policy_is_refused_even_when_the_caller_may_edit_policies()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // The editor disables its inputs; this refuses regardless, because a
         // disabled input is a courtesy and this is the rule.
@@ -82,7 +82,7 @@ public class PolicyIntegrationTests
     [SkippableFact]
     public async Task A_policy_with_every_category_disabled_is_refused()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // Every project would score 0, and a zero nobody measured reads like a
         // clean result.
@@ -102,7 +102,7 @@ public class PolicyIntegrationTests
     [SkippableFact]
     public async Task Bands_that_do_not_ascend_are_refused()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -121,7 +121,7 @@ public class PolicyIntegrationTests
     [SkippableFact]
     public async Task A_weight_change_is_audited_as_a_risk_decision()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // It moves every score under this policy — exactly what an assessor
         // reads first.
@@ -144,7 +144,7 @@ public class PolicyIntegrationTests
     [SkippableFact]
     public async Task A_copy_is_never_the_default_and_never_seeded()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // Inheriting either would silently move every project with no explicit
         // policy onto an untested one.
@@ -165,7 +165,7 @@ public class PolicyIntegrationTests
     [SkippableFact]
     public async Task A_copy_of_a_system_policy_is_editable()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // The whole escape hatch: duplicate, then edit the copy.
         var world = await SeedAsync();
@@ -189,7 +189,7 @@ public class PolicyIntegrationTests
     [SkippableFact]
     public async Task A_policy_still_in_use_cannot_be_deleted_without_saying_where_projects_go()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // Cascading would silently move projects onto the default and change
         // their scores with no record of why.
@@ -206,7 +206,7 @@ public class PolicyIntegrationTests
     [SkippableFact]
     public async Task Deleting_with_a_destination_moves_the_projects_and_says_so()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -228,7 +228,7 @@ public class PolicyIntegrationTests
     [SkippableFact]
     public async Task A_preview_scores_both_configs_against_the_same_evidence()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // Rebuilding inputs per config would let an unrelated ingest between
         // the two calls masquerade as an effect of the weight change.
@@ -247,7 +247,7 @@ public class PolicyIntegrationTests
     [SkippableFact]
     public async Task A_project_with_no_build_previews_as_unscored_rather_than_as_zero()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // A zero nobody measured reads like a clean result.
         var world = await SeedAsync();
@@ -265,7 +265,7 @@ public class PolicyIntegrationTests
     [SkippableFact]
     public async Task Every_well_known_gate_is_offered_even_when_nothing_is_configured()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // Deriving the list from stored config would mean a gate nobody has
         // enabled yet is a gate nobody can enable.
@@ -282,7 +282,7 @@ public class PolicyIntegrationTests
     [SkippableFact]
     public async Task Every_gate_carries_a_label_and_a_description()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -300,7 +300,7 @@ public class PolicyIntegrationTests
     [SkippableFact]
     public async Task Turning_a_gate_off_is_audited_as_a_risk_decision_naming_the_gate()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // Loosening a gate is indistinguishable in its effect from fixing the
         // thing the gate was catching, so it has to be readable afterwards.
@@ -329,7 +329,7 @@ public class PolicyIntegrationTests
     [SkippableFact]
     public async Task A_save_that_changes_nothing_writes_no_audit_entry()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // An entry saying nothing changed dilutes the log an assessor reads
         // first.
@@ -349,7 +349,7 @@ public class PolicyIntegrationTests
     [SkippableFact]
     public async Task A_threshold_survives_the_gate_being_switched_off_and_on()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // Someone tuned it. Dropping it on disable would make them tune it
         // again for no reason.
@@ -373,7 +373,7 @@ public class PolicyIntegrationTests
     [SkippableFact]
     public async Task A_lead_dev_may_not_edit_gates()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // Gates are the release contract — Admin and InfoSec only.
         var world = await SeedAsync();
@@ -391,7 +391,7 @@ public class PolicyIntegrationTests
     [SkippableFact]
     public async Task A_boolean_gate_never_stores_a_threshold()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // A boolean gate with a stored threshold invites someone to set one and
         // believe it did something.

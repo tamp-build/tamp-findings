@@ -25,7 +25,7 @@ public class McpIntegrationTests
     [SkippableFact]
     public async Task A_minted_token_returns_its_plaintext_exactly_once_and_stores_only_a_hash()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -45,7 +45,7 @@ public class McpIntegrationTests
     [SkippableFact]
     public async Task The_prefix_is_distinct_from_the_ingest_prefixes()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // A token pasted into the wrong place should fail at the door rather
         // than be tried against a lookup it can never match.
@@ -62,7 +62,7 @@ public class McpIntegrationTests
     [SkippableFact]
     public async Task A_token_expires_by_default()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // Agents are given credentials and then forgotten about. A read token
         // that outlives the agent it was minted for is a standing grant to
@@ -82,7 +82,7 @@ public class McpIntegrationTests
     [SkippableFact]
     public async Task An_unlabelled_token_is_refused()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -97,7 +97,7 @@ public class McpIntegrationTests
     [SkippableFact]
     public async Task An_unscoped_token_is_refused()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // An instance-wide read token would be a standing grant over every
         // tenant on a multi-client deployment.
@@ -113,7 +113,7 @@ public class McpIntegrationTests
     [SkippableFact]
     public async Task A_lead_dev_cannot_mint_an_agent_token()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // Minting a read token for an agent is granting access, so it needs the
         // capability that grants access.
@@ -129,7 +129,7 @@ public class McpIntegrationTests
     [SkippableFact]
     public async Task Nobody_can_mint_an_agent_that_holds_more_than_they_do()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // Otherwise "give the bot InfoSecOfficer" is how anyone reaches
         // AcceptRisk — a decision the matrix withholds even from Admin.
@@ -147,7 +147,7 @@ public class McpIntegrationTests
     [SkippableFact]
     public async Task Not_even_an_InfoSecOfficer_can_mint_an_agent_that_holds_InfoSecOfficer()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // TFND-242. The rule is not "you cannot grant what you do not hold" —
         // under that rule an InfoSecOfficer could mint one, because they do hold
@@ -172,7 +172,7 @@ public class McpIntegrationTests
     [SkippableFact]
     public async Task An_InfoSecOfficer_can_still_mint_an_ordinary_agent()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // The TFND-242 refusal is about one role, not about who is asking. An
         // InfoSecOfficer is usually the person who should be minting these.
@@ -191,7 +191,7 @@ public class McpIntegrationTests
     [SkippableFact]
     public async Task A_revoked_token_stops_resolving()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -208,7 +208,7 @@ public class McpIntegrationTests
     [SkippableFact]
     public async Task An_expired_token_stops_resolving_without_anyone_revoking_it()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -224,7 +224,7 @@ public class McpIntegrationTests
     [SkippableFact]
     public async Task A_token_from_another_instance_resolves_to_nothing()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         using var scope = _fx.Scope();
         var tokens = scope.ServiceProvider.GetRequiredService<McpTokenService>();
@@ -237,7 +237,7 @@ public class McpIntegrationTests
     [SkippableFact]
     public async Task Presenting_a_token_stamps_it_so_an_unused_one_is_visible()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // A minted-and-forgotten credential and a broken integration look the
         // same on the screen, and both are worth seeing.
@@ -263,7 +263,7 @@ public class McpIntegrationTests
     [SkippableFact]
     public async Task A_project_scoped_token_cannot_see_a_sibling_project()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // THE rule. A project-level token sees that project and nothing beside
         // it, however close the sibling project sits in the tree.
@@ -280,7 +280,7 @@ public class McpIntegrationTests
     [SkippableFact]
     public async Task A_project_scoped_token_sees_all_of_its_builds()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -296,7 +296,7 @@ public class McpIntegrationTests
     [SkippableFact]
     public async Task A_client_scoped_token_sees_the_whole_tree_under_that_client()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -311,7 +311,7 @@ public class McpIntegrationTests
     [SkippableFact]
     public async Task No_token_reaches_another_client()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // The one that matters on a multi-tenant deployment, and the one a
         // wrong join would break silently.
@@ -327,7 +327,7 @@ public class McpIntegrationTests
     [SkippableFact]
     public async Task An_unscoped_identity_reads_nothing_rather_than_everything()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // A token that somehow reached the read surface with no scope must fail
         // closed. "No filter" and "no restriction" are one keystroke apart.
@@ -343,7 +343,7 @@ public class McpIntegrationTests
     [SkippableFact]
     public async Task A_finding_outside_scope_is_not_found_rather_than_forbidden()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // Distinguishing them would confirm the existence of a finding the
         // caller may not see, which is the one bit this surface withholds.
@@ -361,7 +361,7 @@ public class McpIntegrationTests
     [SkippableFact]
     public async Task A_dependency_graph_outside_scope_is_not_returned()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -373,7 +373,7 @@ public class McpIntegrationTests
     [SkippableFact]
     public async Task Suppression_state_outside_scope_is_not_returned()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -388,7 +388,7 @@ public class McpIntegrationTests
     [SkippableFact]
     public async Task The_scope_tool_names_the_hierarchy_rather_than_making_the_agent_guess()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -403,7 +403,7 @@ public class McpIntegrationTests
     [SkippableFact]
     public async Task A_truncated_page_reports_the_true_total()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // An agent that silently receives part of a list will confidently
         // report the part as the whole.
@@ -422,7 +422,7 @@ public class McpIntegrationTests
     [SkippableFact]
     public async Task Severity_filters_from_the_bottom_up()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // "Minimum severity: High" must mean High AND Critical, not High alone.
         var world = await SeedAsync();
@@ -439,7 +439,7 @@ public class McpIntegrationTests
     [SkippableFact]
     public async Task An_expired_suppression_is_returned_and_marked()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // A lapsed suppression is exactly the case where "why is this still
         // open" has a real answer.
@@ -457,7 +457,7 @@ public class McpIntegrationTests
     [SkippableFact]
     public async Task An_anchored_suppression_carries_its_reason_and_author()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // The caller's own row. "Why is this muted" is the question the tool
         // exists to answer, and it is answered by the reason text.
@@ -477,7 +477,7 @@ public class McpIntegrationTests
     [SkippableFact]
     public async Task A_rule_scoped_suppression_is_surfaced_but_its_reason_is_withheld()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // A RuleEverywhere suppression carries no project — SuppressionMatcher
         // applies it globally — so it genuinely silences this project and must
@@ -502,7 +502,7 @@ public class McpIntegrationTests
     [SkippableFact]
     public async Task Vex_statements_travel_with_the_suppressions()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // Both answer "has this already been decided". An agent that saw only
         // one would propose work that has already been declined.
@@ -521,7 +521,7 @@ public class McpIntegrationTests
     [SkippableFact]
     public async Task Minting_and_revoking_are_recorded_as_access_decisions()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // A new way to read every finding in a scope is what an assessor reads
         // first.

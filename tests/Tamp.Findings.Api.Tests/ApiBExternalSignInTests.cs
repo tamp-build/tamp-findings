@@ -119,7 +119,7 @@ public sealed class ApiBExternalSignInTests : IAsyncLifetime
     [SkippableFact]
     public async Task First_run_without_the_right_setup_token_is_refused_and_creates_nothing()
     {
-        Skip.IfNot(_available);
+        Skip.IfNot(_available, "TAMP_FINDINGS_TEST_DB not set");
 
         var none = await ResolveAsync(Gh(10, "intruder"), token: null);
         var wrong = await ResolveAsync(Gh(10, "intruder"), token: "wrong");
@@ -134,7 +134,7 @@ public sealed class ApiBExternalSignInTests : IAsyncLifetime
     [SkippableFact]
     public async Task First_run_with_the_token_claims_the_admin_seat_audits_it_and_disarms_the_token()
     {
-        Skip.IfNot(_available);
+        Skip.IfNot(_available, "TAMP_FINDINGS_TEST_DB not set");
         var token = Setup.ValueForStartupLog;
 
         var outcome = await ResolveAsync(Gh(11, "founder", "founder@corp.test"), token);
@@ -161,7 +161,7 @@ public sealed class ApiBExternalSignInTests : IAsyncLifetime
 [SkippableFact]
     public async Task First_run_with_the_bootstrap_admin_login_claims_the_seat_without_a_setup_token()
     {
-        Skip.IfNot(_available);
+        Skip.IfNot(_available, "TAMP_FINDINGS_TEST_DB not set");
 
         // TFND-254. This is what GITHUB_BOOTSTRAP_ADMIN_LOGIN promised and did
         // not do: PromoteBootstrapAsync looked up a User row, found none on a
@@ -183,7 +183,7 @@ public sealed class ApiBExternalSignInTests : IAsyncLifetime
     [SkippableFact]
     public async Task The_seat_claim_audit_names_which_credential_was_used()
     {
-        Skip.IfNot(_available);
+        Skip.IfNot(_available, "TAMP_FINDINGS_TEST_DB not set");
 
         // "Who claimed the seat" and "what let them" are different questions,
         // and an assessor reading the root of the access-control trust chain
@@ -204,7 +204,7 @@ public sealed class ApiBExternalSignInTests : IAsyncLifetime
     [SkippableFact]
     public async Task The_bootstrap_login_is_ignored_once_the_instance_has_users()
     {
-        Skip.IfNot(_available);
+        Skip.IfNot(_available, "TAMP_FINDINGS_TEST_DB not set");
 
         // The bootstrap credential claims an UNCLAIMED seat and nothing else.
         // If it kept working afterwards it would be a standing grant of admin
@@ -226,7 +226,7 @@ public sealed class ApiBExternalSignInTests : IAsyncLifetime
     [SkippableFact]
     public async Task First_run_without_either_credential_still_creates_nothing()
     {
-        Skip.IfNot(_available);
+        Skip.IfNot(_available, "TAMP_FINDINGS_TEST_DB not set");
 
         // The load-bearing branch, re-asserted now that it has two ways to pass.
         // Writing even an unapproved row here would consume the "no users exist"
@@ -244,7 +244,7 @@ public sealed class ApiBExternalSignInTests : IAsyncLifetime
     [SkippableFact]
     public async Task A_second_user_registers_unapproved_is_refused_then_signs_in_once_approved()
     {
-        Skip.IfNot(_available);
+        Skip.IfNot(_available, "TAMP_FINDINGS_TEST_DB not set");
         await ClaimSeatAsync();
 
         var first = await ResolveAsync(Gh(20, "newcomer", "new@corp.test"));
@@ -266,7 +266,7 @@ public sealed class ApiBExternalSignInTests : IAsyncLifetime
     [SkippableFact]
     public async Task The_domain_allow_list_gates_registration_only()
     {
-        Skip.IfNot(_available);
+        Skip.IfNot(_available, "TAMP_FINDINGS_TEST_DB not set");
         await ClaimSeatAsync();
         await SetSettings(s => s.AllowedEmailDomains = ["corp.test"]);
 
@@ -289,7 +289,7 @@ public sealed class ApiBExternalSignInTests : IAsyncLifetime
     [SkippableFact]
     public async Task A_role_that_requires_mfa_refuses_a_sign_in_that_did_not_assert_it()
     {
-        Skip.IfNot(_available);
+        Skip.IfNot(_available, "TAMP_FINDINGS_TEST_DB not set");
         var admin = await ClaimSeatAsync();
         await SetSettings(s => s.MfaRequiredRoles = ["Admin"]);
 
@@ -324,7 +324,7 @@ public sealed class ApiBExternalSignInTests : IAsyncLifetime
     [SkippableFact]
     public async Task Oidc_users_are_keyed_on_scheme_and_subject_and_the_provider_is_touched()
     {
-        Skip.IfNot(_available);
+        Skip.IfNot(_available, "TAMP_FINDINGS_TEST_DB not set");
         await ClaimSeatAsync();
         await Mutate(async db =>
         {
@@ -398,7 +398,7 @@ public sealed class ApiBExternalSignInTests : IAsyncLifetime
     [SkippableFact]
     public async Task The_github_handler_claims_the_seat_via_the_setup_token_and_falls_back_to_the_emails_endpoint()
     {
-        Skip.IfNot(_available);
+        Skip.IfNot(_available, "TAMP_FINDINGS_TEST_DB not set");
         var token = Setup.ValueForStartupLog;
         using var scope = _factory.Services.CreateScope();
         var (ctx, gh) = await GitHubContext(
@@ -421,7 +421,7 @@ public sealed class ApiBExternalSignInTests : IAsyncLifetime
     [SkippableFact]
     public async Task The_github_handler_survives_a_failing_emails_call_and_marks_a_refused_sign_in()
     {
-        Skip.IfNot(_available);
+        Skip.IfNot(_available, "TAMP_FINDINGS_TEST_DB not set");
         using var scope = _factory.Services.CreateScope();
         var (ctx, _) = await GitHubContext(
             """{"id":502,"login":"nameless","avatar_url":42}""", emailsJson: null, setupToken: "bad-token", scope);
@@ -446,7 +446,7 @@ public sealed class ApiBExternalSignInTests : IAsyncLifetime
     [SkippableFact]
     public async Task The_bootstrap_login_promotes_an_existing_row_once_and_audits_it()
     {
-        Skip.IfNot(_available);
+        Skip.IfNot(_available, "TAMP_FINDINGS_TEST_DB not set");
         await ClaimSeatAsync();
         await Mutate(async db =>
         {
@@ -483,7 +483,7 @@ public sealed class ApiBExternalSignInTests : IAsyncLifetime
     [SkippableFact]
     public async Task The_oidc_handler_maps_claims_with_fallbacks_and_reads_mfa_from_amr()
     {
-        Skip.IfNot(_available);
+        Skip.IfNot(_available, "TAMP_FINDINGS_TEST_DB not set");
         await ClaimSeatAsync();
         await SetSettings(s => s.MfaRequiredRoles = ["Admin"]);
         // An existing OIDC admin so the MFA requirement bites.

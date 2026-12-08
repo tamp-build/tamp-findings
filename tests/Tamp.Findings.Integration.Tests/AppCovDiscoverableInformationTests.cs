@@ -49,7 +49,7 @@ public class AppCovDiscoverableInformationTests
     [SkippableFact]
     public async Task A_dynamic_scan_is_classified_into_disclosure_and_fingerprint_tiers()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         Guid projectId;
         using (var scope = _fx.Scope())
         {
@@ -100,7 +100,7 @@ public class AppCovDiscoverableInformationTests
     [SkippableFact]
     public async Task A_library_with_only_a_secret_scan_still_gets_an_answer()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         // The reason the gate is not Web-capability-conditional. A code library has no
         // deployed target to probe and is where the commonest exposure of all — a committed
         // credential — actually lives.
@@ -143,7 +143,7 @@ public class AppCovDiscoverableInformationTests
     [SkippableFact]
     public async Task Neither_scan_having_run_blocks_as_unknown()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         Guid projectId;
         using (var scope = _fx.Scope())
         {
@@ -172,7 +172,7 @@ public class AppCovDiscoverableInformationTests
     [SkippableFact]
     public async Task A_severity_ceiling_on_the_secret_scanner_moves_both_gates_together()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         // An admin who ceilings a secret scanner changes what "verified" means for the
         // verifiedSecrets gate. If the roll-up read the raw severity instead, one gate would
         // call a secret live and the other would not.
@@ -210,7 +210,7 @@ public class AppCovDiscoverableInformationTests
     [SkippableFact]
     public async Task Another_builds_exposures_are_not_counted_against_this_one()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         Guid projectId;
         using (var scope = _fx.Scope())
         {

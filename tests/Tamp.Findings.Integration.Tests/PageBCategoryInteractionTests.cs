@@ -21,7 +21,7 @@ public sealed class PageBCategoryInteractionTests(DatabaseFixture fx)
     [SkippableFact]
     public async Task License_unknowns_can_be_resolved_by_an_authorised_user()
     {
-        Skip.IfNot(_fx.Available, "TAMP_FINDINGS_TEST_DB not set");
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageBWorld.GetAsync(_fx);
         var (name, pid, sha) = await w.NewBuiltProjectAsync("catl");
 
@@ -55,7 +55,7 @@ public sealed class PageBCategoryInteractionTests(DatabaseFixture fx)
     [SkippableFact]
     public async Task Requesting_a_stale_exemption_files_an_approval_and_relieves_nothing_yet()
     {
-        Skip.IfNot(_fx.Available, "TAMP_FINDINGS_TEST_DB not set");
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageBWorld.GetAsync(_fx);
         var (name, pid, sha) = await w.NewBuiltProjectAsync("cats");
 
@@ -106,7 +106,7 @@ public sealed class PageBCategoryInteractionTests(DatabaseFixture fx)
     [SkippableFact]
     public async Task A_reviewer_approves_the_exemption_and_the_component_goes_grey()
     {
-        Skip.IfNot(_fx.Available, "TAMP_FINDINGS_TEST_DB not set");
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageBWorld.GetAsync(_fx);
         var (name, pid, sha) = await w.NewBuiltProjectAsync("catsrev");
 
@@ -147,7 +147,7 @@ public sealed class PageBCategoryInteractionTests(DatabaseFixture fx)
     [SkippableFact]
     public async Task Every_category_renders_through_the_interactive_host()
     {
-        Skip.IfNot(_fx.Available, "TAMP_FINDINGS_TEST_DB not set");
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageBWorld.GetAsync(_fx);
         foreach (var key in PageBCategoryTests.Keys.Append("nope"))
         {
@@ -160,7 +160,7 @@ public sealed class PageBCategoryInteractionTests(DatabaseFixture fx)
     [SkippableFact]
     public async Task Dast_duplicate_hosts_can_be_merged()
     {
-        Skip.IfNot(_fx.Available, "TAMP_FINDINGS_TEST_DB not set");
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageBWorld.GetAsync(_fx);
         var (name, pid, sha) = await w.NewBuiltProjectAsync("expd");
         var args = new Dictionary<string, object?>
@@ -185,7 +185,7 @@ public sealed class PageBCategoryInteractionTests(DatabaseFixture fx)
     [SkippableFact]
     public async Task Explorer_renders_every_spine_through_the_interactive_host()
     {
-        Skip.IfNot(_fx.Available, "TAMP_FINDINGS_TEST_DB not set");
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageBWorld.GetAsync(_fx);
         static string Route(string url)
         {
@@ -243,7 +243,7 @@ public sealed class PageBCategoryInteractionTests(DatabaseFixture fx)
     [SkippableFact]
     public async Task Evidence_pages_render_through_the_interactive_host_and_conformance_can_be_dispositioned()
     {
-        Skip.IfNot(_fx.Available, "TAMP_FINDINGS_TEST_DB not set");
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageBWorld.GetAsync(_fx);
         foreach (var key in Tamp.Findings.Web.Routing.EvidenceKeys.All)
         {
@@ -260,7 +260,7 @@ public sealed class PageBCategoryInteractionTests(DatabaseFixture fx)
     [SkippableFact]
     public async Task Project_hub_renders_through_the_interactive_host()
     {
-        Skip.IfNot(_fx.Available, "TAMP_FINDINGS_TEST_DB not set");
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageBWorld.GetAsync(_fx);
         foreach (var sha in new[] { w.ShaNew, w.ShaOld, "latest" })
         {

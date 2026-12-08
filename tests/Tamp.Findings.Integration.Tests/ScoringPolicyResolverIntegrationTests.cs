@@ -35,7 +35,7 @@ public class ScoringPolicyResolverIntegrationTests
     [SkippableFact]
     public async Task A_project_with_no_override_scores_against_its_clients_template_policy()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         using var scope = _fx.Scope();
         var r = scope.ServiceProvider.GetRequiredService<ScoringPolicyResolver>();
@@ -48,7 +48,7 @@ public class ScoringPolicyResolverIntegrationTests
     [SkippableFact]
     public async Task A_project_override_beats_the_template()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         using (var scope = _fx.Scope())
         {

@@ -47,7 +47,7 @@ public class CveReconcilerIntegrationTests
     [SkippableFact]
     public async Task An_osv_finding_becomes_a_vulnerability_on_its_component()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -74,7 +74,7 @@ public class CveReconcilerIntegrationTests
     [SkippableFact]
     public async Task A_bare_purl_matches_a_versioned_component()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // SbomComponent.Purl carries the version; a scanner may report either
         // form. Comparing them directly would attach nothing.
@@ -92,7 +92,7 @@ public class CveReconcilerIntegrationTests
     [SkippableFact]
     public async Task A_trivy_vulnerability_finding_is_reconciled_too()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // Trivy emits secrets, misconfigurations and CVEs under one scanner
         // name. Only the CVE sub-category belongs in this table.
@@ -110,7 +110,7 @@ public class CveReconcilerIntegrationTests
     [SkippableFact]
     public async Task A_trivy_misconfiguration_is_left_alone()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -126,7 +126,7 @@ public class CveReconcilerIntegrationTests
     [SkippableFact]
     public async Task A_sast_finding_is_never_written_into_the_cve_table()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -144,7 +144,7 @@ public class CveReconcilerIntegrationTests
     [SkippableFact]
     public async Task A_cve_grype_already_reported_is_not_duplicated()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // THE POINT OF THE WHOLE CLASS. One advisory on one component is one
         // row, whichever scanner found it first.
@@ -177,7 +177,7 @@ public class CveReconcilerIntegrationTests
     [SkippableFact]
     public async Task Reconciling_twice_attaches_once()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // It runs on both ingest paths, so it runs repeatedly by design.
         var world = await SeedAsync();
@@ -201,7 +201,7 @@ public class CveReconcilerIntegrationTests
     [SkippableFact]
     public async Task A_cve_with_no_package_is_reported_rather_than_guessed_at()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // Inventing a match from a file path would put a vulnerability on a
         // component that may not have it — worse than the gap, because the gap
@@ -223,7 +223,7 @@ public class CveReconcilerIntegrationTests
     [SkippableFact]
     public async Task A_cve_against_a_package_this_build_does_not_ship_is_not_attached()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -242,7 +242,7 @@ public class CveReconcilerIntegrationTests
     [SkippableFact]
     public async Task An_sbom_ingested_afterwards_still_picks_up_the_finding()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // Ingest order is not guaranteed, which is why the reconciler runs on
         // both paths. This is the case that would silently lose a CVE if it
@@ -272,7 +272,7 @@ public class CveReconcilerIntegrationTests
     [SkippableFact]
     public async Task A_closed_finding_is_not_reconciled()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // A CVE that is no longer open is one the scanner stopped reporting.
         // Attaching it would put it back into the count.
@@ -290,7 +290,7 @@ public class CveReconcilerIntegrationTests
     [SkippableFact]
     public async Task A_reconciled_cve_reaches_the_score()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // The whole reason the ticket exists: an orphaned CVE is a clean number
         // nobody measured.

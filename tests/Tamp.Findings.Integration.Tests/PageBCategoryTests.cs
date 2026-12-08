@@ -16,7 +16,7 @@ public sealed class PageBCategoryTests(DatabaseFixture fx)
     [SkippableFact]
     public async Task Every_category_key_renders_for_the_populated_build()
     {
-        Skip.IfNot(_fx.Available, "TAMP_FINDINGS_TEST_DB not set");
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageBWorld.GetAsync(_fx);
         foreach (var sha in new[] { w.ShaNew, w.ShaMid, w.ShaOld, "latest" })
         foreach (var key in Keys)

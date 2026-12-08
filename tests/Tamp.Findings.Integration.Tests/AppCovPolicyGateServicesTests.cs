@@ -38,7 +38,7 @@ public class AppCovPolicyGateServicesTests
     [SkippableFact]
     public async Task Policy_save_validation_duplicate_delete_and_library()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var id = await NewPolicyAsync("pol");
         var seeded = await NewPolicyAsync("seed", seeded: true);
         using var scope = _fx.Scope();
@@ -108,7 +108,7 @@ public class AppCovPolicyGateServicesTests
     [SkippableFact]
     public async Task Policy_preview_rescoring_orders_band_changes_first()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var id = await NewPolicyAsync("prev");
         using var scope = _fx.Scope();
         var db = _fx.Db(scope);
@@ -146,7 +146,7 @@ public class AppCovPolicyGateServicesTests
     [SkippableFact]
     public async Task Gate_service_lists_saves_and_audits_only_real_changes()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         using var scope = _fx.Scope();
         var db = _fx.Db(scope);
         var actors = await AppCovSeed.UsersAsync(db);

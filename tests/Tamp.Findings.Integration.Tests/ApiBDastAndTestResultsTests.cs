@@ -25,7 +25,7 @@ public class ApiBDastTests
     [SkippableFact]
     public async Task Anonymous_is_unauthorized()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var anon = _fx.Factory!.WithTestAuth().As(null);
 
         Assert.Equal(HttpStatusCode.Unauthorized, (await anon.GetAsync("/findings/dast-tree")).StatusCode);
@@ -34,7 +34,7 @@ public class ApiBDastTests
     [SkippableFact]
     public async Task An_empty_project_returns_a_zero_tree()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var s = ApiBSupport.Suffix();
         ApiBSupport.World w;
         using (var scope = _fx.Scope()) w = await ApiBSupport.SeedWorldAsync(_fx.Db(scope), s);
@@ -49,7 +49,7 @@ public class ApiBDastTests
     [SkippableFact]
     public async Task Findings_group_by_host_then_route_with_severity_counts_and_only_open_dast()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var s = ApiBSupport.Suffix();
         ApiBSupport.World w;
         Guid cv;
@@ -98,7 +98,7 @@ public class ApiBDastTests
     [SkippableFact]
     public async Task Latest_only_considers_the_newest_main_build_and_skips_pull_requests()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var s = ApiBSupport.Suffix();
         ApiBSupport.World w;
         using (var scope = _fx.Scope())
@@ -128,7 +128,7 @@ public class ApiBDastTests
     [SkippableFact]
     public async Task A_user_outside_the_project_gets_404()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var s = ApiBSupport.Suffix();
         ApiBSupport.World w;
         using (var scope = _fx.Scope()) w = await ApiBSupport.SeedWorldAsync(_fx.Db(scope), s);
@@ -169,7 +169,7 @@ public class ApiBTestResultsTests
     [SkippableFact]
     public async Task Ingest_requires_a_token_and_the_hierarchy_fields()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var (w, token) = await ArrangeAsync();
 
         var anon = _fx.Factory!.CreateClient();
@@ -185,7 +185,7 @@ public class ApiBTestResultsTests
     [SkippableFact]
     public async Task A_token_for_another_project_cannot_ingest_here()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var (w, _) = await ArrangeAsync();
         var (_, otherToken) = await ArrangeAsync();
 
@@ -200,7 +200,7 @@ public class ApiBTestResultsTests
     [SkippableFact]
     public async Task Tree_and_suite_endpoints_report_ingested_results_and_audit_the_ingest()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var (w, token) = await ArrangeAsync();
         var http = _fx.Factory!.Bearer(token);
         var sha = $"tr{ApiBSupport.Suffix()}";
@@ -239,7 +239,7 @@ public class ApiBTestResultsTests
     [SkippableFact]
     public async Task Tree_is_unmeasured_for_a_project_with_no_results_and_anonymous_is_refused()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var (w, _) = await ArrangeAsync();
         var admin = _fx.Factory!.WithTestAuth().As(w.AdminId);
 
@@ -271,7 +271,7 @@ public class ApiBTestResultsTests
     [SkippableFact]
     public async Task Raw_endpoint_validates_query_and_body()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var (w, token) = await ArrangeAsync();
         var http = _fx.Factory!.Bearer(token);
         var c = Uri.EscapeDataString(w.ClientName);
@@ -292,7 +292,7 @@ public class ApiBTestResultsTests
     [SkippableFact]
     public async Task Raw_junit_is_parsed_stored_and_keeps_the_raw_artifact()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var (w, token) = await ArrangeAsync();
         var http = _fx.Factory!.Bearer(token);
         var sha = $"raw{ApiBSupport.Suffix()}";

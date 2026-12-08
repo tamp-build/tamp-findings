@@ -53,7 +53,7 @@ public class AppCovClientCreationTests
     [SkippableFact]
     public async Task An_admin_creates_a_client_and_gets_its_id()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         using var scope = _fx.Scope();
         var hierarchy = scope.ServiceProvider.GetRequiredService<HierarchyService>();
         var name = $"cc-{Guid.NewGuid():N}"[..18];
@@ -68,7 +68,7 @@ public class AppCovClientCreationTests
     [SkippableFact]
     public async Task A_signed_out_visitor_is_told_so_rather_than_crashing()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         using var scope = _fx.Scope();
         var hierarchy = scope.ServiceProvider.GetRequiredService<HierarchyService>();
 
@@ -81,7 +81,7 @@ public class AppCovClientCreationTests
     [SkippableFact]
     public async Task A_non_admin_gets_the_services_own_refusal()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // Not a reworded one. The service's sentences are already written for a
         // reader, and paraphrasing them here would be a second place for the
@@ -98,7 +98,7 @@ public class AppCovClientCreationTests
     [SkippableFact]
     public async Task A_blank_name_is_refused_with_a_reason()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         using var scope = _fx.Scope();
         var hierarchy = scope.ServiceProvider.GetRequiredService<HierarchyService>();
 
@@ -111,7 +111,7 @@ public class AppCovClientCreationTests
     [SkippableFact]
     public async Task A_duplicate_name_is_refused_rather_than_creating_a_second()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         using var scope = _fx.Scope();
         var hierarchy = scope.ServiceProvider.GetRequiredService<HierarchyService>();
         var name = $"dup-{Guid.NewGuid():N}"[..18];
@@ -128,7 +128,7 @@ public class AppCovClientCreationTests
     [SkippableFact]
     public async Task The_name_is_trimmed_so_a_pasted_value_does_not_create_a_near_duplicate()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         using var scope = _fx.Scope();
         var hierarchy = scope.ServiceProvider.GetRequiredService<HierarchyService>();
         var name = $"trim-{Guid.NewGuid():N}"[..18];

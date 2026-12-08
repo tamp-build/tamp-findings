@@ -61,7 +61,7 @@ public class PoamExtensionDateHandlingTests
     [InlineData("2026-12-31", "2026-12-31T00:00:00Z")]                          // no zone at all: assumed UTC, never the host's local zone
     public async Task The_new_date_is_stored_as_a_utc_instant_whatever_offset_the_payload_carries(string payload, string expectedUtc)
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var item = await ApplyAsync(payload);
 
@@ -75,7 +75,7 @@ public class PoamExtensionDateHandlingTests
     [InlineData("31/31/2026")]
     public async Task A_missing_or_malformed_date_moves_nothing(string payload)
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var item = await ApplyAsync(payload);
 
@@ -85,7 +85,7 @@ public class PoamExtensionDateHandlingTests
     [SkippableFact]
     public async Task A_closed_item_is_not_reopened_by_an_extension()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var item = await ApplyAsync("2026-12-31T00:00:00+00:00", closedAt: DateTimeOffset.UtcNow.AddDays(-1));
 

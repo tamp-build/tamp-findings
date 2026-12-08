@@ -58,7 +58,7 @@ public class PageAProjectPagesTests
     [SkippableFact]
     public async Task Project_hub_renders_a_populated_build_latest_and_pinned()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var (w, sha1, sha2) = await RichWorldAsync();
 
         await using var h = await PageAHost.ForAsync(_fx, w.Admin, "/c/x/p/y/build/latest");
@@ -93,7 +93,7 @@ public class PageAProjectPagesTests
     [SkippableFact]
     public async Task Control_coverage_decisions_and_conformance_rules_render_and_review()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var (w, _, _) = await RichWorldAsync();
 
         await using var h = await PageAHost.ForAsync(_fx, w.Admin, "/c/x/p/y/coverage");

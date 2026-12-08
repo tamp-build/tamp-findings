@@ -18,7 +18,7 @@ public class SbomIngestRobustnessIntegrationTests
     [SkippableFact]
     public async Task A_component_that_omits_vulnerabilities_ingests_as_having_none()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var s = Guid.NewGuid().ToString("N")[..8];
         Guid projectId, userId; string clientName, projectName;
         using (var scope = _fx.Scope())

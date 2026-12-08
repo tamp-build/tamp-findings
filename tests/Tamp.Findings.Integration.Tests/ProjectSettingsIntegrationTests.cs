@@ -22,7 +22,7 @@ public class ProjectSettingsIntegrationTests
     [SkippableFact]
     public async Task A_minted_token_returns_its_plaintext_exactly_once()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -43,7 +43,7 @@ public class ProjectSettingsIntegrationTests
     [SkippableFact]
     public async Task The_list_shows_a_hash_prefix_rather_than_anything_usable()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // Enough to match a rejected request in a log against a row here; not
         // enough to authenticate with.
@@ -61,7 +61,7 @@ public class ProjectSettingsIntegrationTests
     [SkippableFact]
     public async Task An_unlabelled_token_is_refused()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // The label is what makes a revoke decision possible six months from
         // now.
@@ -78,7 +78,7 @@ public class ProjectSettingsIntegrationTests
     [SkippableFact]
     public async Task A_revoked_token_stays_in_the_list()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // "Was this key live in March?" is the question asked after an
         // incident, and a list that drops revoked rows cannot answer it.
@@ -97,7 +97,7 @@ public class ProjectSettingsIntegrationTests
     [SkippableFact]
     public async Task A_live_token_nobody_has_ever_used_is_flagged()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // Either the pipeline was never wired up or it is failing silently.
         var world = await SeedAsync();
@@ -115,7 +115,7 @@ public class ProjectSettingsIntegrationTests
     [SkippableFact]
     public async Task A_token_minted_today_is_not_flagged_as_unused()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // A pipeline that runs weekly has not failed just because it has not
         // run yet. Flagging immediately would train people to ignore the flag.
@@ -131,7 +131,7 @@ public class ProjectSettingsIntegrationTests
     [SkippableFact]
     public async Task Minting_and_revoking_are_audited_as_access_changes()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // A new key is a new way in — what an assessor reads first alongside
         // role grants and risk acceptance.
@@ -154,7 +154,7 @@ public class ProjectSettingsIntegrationTests
     [SkippableFact]
     public async Task An_architect_may_not_mint_a_token()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // Recycling breaks CI until the pipeline is redeployed, which is why
         // Architect is excluded from key management.
@@ -172,7 +172,7 @@ public class ProjectSettingsIntegrationTests
     [SkippableFact]
     public async Task A_project_maps_to_a_repository_by_owner_and_name()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -185,14 +185,14 @@ public class ProjectSettingsIntegrationTests
         Assert.Equal("tamp-build/tamp-findings", await settings.RepositoryAsync(world.ProjectId));
     }
 
-    [Theory]
+    [SkippableTheory]
     [InlineData("https://github.com/tamp-build/tamp-findings")]
     [InlineData("tamp-build/tamp-findings.git/tree/main")]
     [InlineData("tamp-findings")]
     [InlineData("tamp-build/")]
     public async Task Anything_that_is_not_owner_slash_name_is_refused(string repository)
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // A URL, a .git suffix or a branch path all produce a 404 from GitHub
         // at publish time — which surfaces as a check that silently never
@@ -211,7 +211,7 @@ public class ProjectSettingsIntegrationTests
     [SkippableFact]
     public async Task Unmapping_a_repository_is_allowed_and_audited()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -237,7 +237,7 @@ public class ProjectSettingsIntegrationTests
     [SkippableFact]
     public async Task An_architect_cannot_change_where_checks_are_published()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -254,7 +254,7 @@ public class ProjectSettingsIntegrationTests
     [SkippableFact]
     public async Task A_published_policy_url_answers_rv_3_1_outright()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -270,7 +270,7 @@ public class ProjectSettingsIntegrationTests
     [SkippableFact]
     public async Task A_contact_email_alone_caps_rv_3_1_at_partial()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // The minimum CISA BOD 20-01 asks for, and not the gold standard.
         var world = await SeedAsync();
@@ -287,7 +287,7 @@ public class ProjectSettingsIntegrationTests
     [SkippableFact]
     public async Task The_settings_screen_and_the_attestation_agree_about_rv_3_1()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // Two different answers on two screens is how a team learns to trust
         // neither.
@@ -309,7 +309,7 @@ public class ProjectSettingsIntegrationTests
     [SkippableFact]
     public async Task A_policy_url_that_is_not_a_url_is_refused()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // Saving one would put a claim in an attestation that nobody can check.
         var world = await SeedAsync();
@@ -327,7 +327,7 @@ public class ProjectSettingsIntegrationTests
     [SkippableFact]
     public async Task Moving_the_attestation_answer_is_audited_as_a_risk_decision()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -348,7 +348,7 @@ public class ProjectSettingsIntegrationTests
     [SkippableFact]
     public async Task Editing_a_detail_without_moving_the_answer_is_not_a_risk_decision()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // Changing a contact address is housekeeping. Classing it as risk
         // would bury the real decisions.
@@ -375,7 +375,7 @@ public class ProjectSettingsIntegrationTests
     [SkippableFact]
     public async Task A_lead_dev_may_not_change_the_disclosure_policy()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // It changes what a signed attestation claims, so it sits with gates
         // rather than with ordinary project settings.

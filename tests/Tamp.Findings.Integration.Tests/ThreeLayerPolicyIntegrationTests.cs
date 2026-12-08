@@ -20,7 +20,7 @@ public class ThreeLayerPolicyIntegrationTests
     [SkippableFact]
     public async Task A_project_with_no_template_resolves_to_its_own_gates()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var suffix = Guid.NewGuid().ToString("N")[..8];
         Guid projectId;
@@ -57,7 +57,7 @@ public class ThreeLayerPolicyIntegrationTests
     [SkippableFact]
     public async Task A_template_gate_is_inherited_and_the_project_adds_its_own()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var suffix = Guid.NewGuid().ToString("N")[..8];
         Guid projectId;

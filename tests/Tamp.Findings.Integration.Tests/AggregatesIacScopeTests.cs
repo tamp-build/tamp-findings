@@ -52,7 +52,7 @@ public class AggregatesIacScopeTests
     [InlineData(FindingStatus.Fixed)]
     public async Task A_project_with_no_trivy_evidence_is_not_scanned_even_when_another_tenant_has_some(FindingStatus status)
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var t = await SeedAsync(status);
 
         Assert.True(await IacScannedAsync(t.AdminId, $"projectId={t.ScannedProject}"));

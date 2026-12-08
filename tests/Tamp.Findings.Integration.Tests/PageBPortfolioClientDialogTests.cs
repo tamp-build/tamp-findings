@@ -121,7 +121,7 @@ public class PageBPortfolioClientDialogTests : IDisposable
     [SkippableFact]
     public async Task An_admin_sees_a_New_client_action()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         await SignInAsync(admin: true);
 
         var page = RenderPortfolio();
@@ -132,7 +132,7 @@ public class PageBPortfolioClientDialogTests : IDisposable
     [SkippableFact]
     public async Task A_non_admin_does_not_see_it()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // Creating a client needs Actor.Admin, so offering the button to anyone
         // else would be offering one that always fails.
@@ -146,7 +146,7 @@ public class PageBPortfolioClientDialogTests : IDisposable
     [SkippableFact]
     public async Task The_New_client_dialog_opens_and_takes_a_name()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         await SignInAsync(admin: true);
 
         var page = RenderPortfolio();

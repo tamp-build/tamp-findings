@@ -31,7 +31,7 @@ public class ArchetypeComposeIntegrationTests
     [SkippableFact]
     public async Task Service_archetype_adds_dast_iac_and_base_image_to_the_effective_policy()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var projectId = await SeedProjectAsync(ProjectArchetype.ServiceApp);
 
         using var scope = _fx.Scope();
@@ -46,7 +46,7 @@ public class ArchetypeComposeIntegrationTests
     [SkippableFact]
     public async Task Library_archetype_adds_no_web_image_or_iac_gate()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var projectId = await SeedProjectAsync(ProjectArchetype.Library);
 
         using var scope = _fx.Scope();
@@ -61,7 +61,7 @@ public class ArchetypeComposeIntegrationTests
     [SkippableFact]
     public async Task Unclassified_project_fails_upward_to_service_obligations()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var projectId = await SeedProjectAsync(null);   // never classified
 
         using var scope = _fx.Scope();

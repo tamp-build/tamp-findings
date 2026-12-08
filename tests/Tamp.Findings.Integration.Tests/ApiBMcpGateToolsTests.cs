@@ -127,7 +127,7 @@ public class ApiBMcpGateToolsTests
     [SkippableFact]
     public async Task get_gate_judges_the_latest_canonical_build_and_names_it()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         using var scope = _fx.Scope();
         var (reads, ctx) = Services(scope, Agent(ScopeTarget.Project(w.ClientId, w.ProjectId)));
@@ -151,7 +151,7 @@ public class ApiBMcpGateToolsTests
     [SkippableFact]
     public async Task get_gate_puts_the_blocking_rows_first()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         using var scope = _fx.Scope();
         var (reads, ctx) = Services(scope, Agent(ScopeTarget.Project(w.ClientId, w.ProjectId)));
@@ -169,7 +169,7 @@ public class ApiBMcpGateToolsTests
     [SkippableFact]
     public async Task get_gate_agrees_with_the_gate_decision_service()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // The whole reason this read delegates. A verdict that disagreed with
         // the CLI gate's would be worse than no verdict, because an agent would
@@ -193,7 +193,7 @@ public class ApiBMcpGateToolsTests
     [SkippableFact]
     public async Task get_gate_on_a_never_built_project_says_so_instead_of_passing_it()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // The original four-valued-verdict bug, one layer up: a project nobody
         // has scanned must not read as clear.
@@ -210,7 +210,7 @@ public class ApiBMcpGateToolsTests
     [SkippableFact]
     public async Task get_gate_refuses_a_project_outside_the_token_scope()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         using var scope = _fx.Scope();
         var (reads, ctx) = Services(scope, Agent(ScopeTarget.Project(w.ClientId, w.ProjectId)));
@@ -225,7 +225,7 @@ public class ApiBMcpGateToolsTests
     [SkippableFact]
     public async Task get_score_breaks_the_number_down_and_names_the_policy()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         using var scope = _fx.Scope();
         var (reads, ctx) = Services(scope, Agent(ScopeTarget.Project(w.ClientId, w.ProjectId)));
@@ -249,7 +249,7 @@ public class ApiBMcpGateToolsTests
     [SkippableFact]
     public async Task get_score_contributions_are_ordered_by_where_the_work_is()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         using var scope = _fx.Scope();
         var (reads, ctx) = Services(scope, Agent(ScopeTarget.Project(w.ClientId, w.ProjectId)));
@@ -265,7 +265,7 @@ public class ApiBMcpGateToolsTests
     [SkippableFact]
     public async Task get_score_on_a_never_built_project_is_unscored_not_zero()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         using var scope = _fx.Scope();
         var (reads, ctx) = Services(scope, Agent(ScopeTarget.Client(w.ClientId)));
@@ -281,7 +281,7 @@ public class ApiBMcpGateToolsTests
     [SkippableFact]
     public async Task list_builds_returns_canonical_builds_newest_first_and_excludes_pr_builds()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         using var scope = _fx.Scope();
         var (reads, ctx) = Services(scope, Agent(ScopeTarget.Project(w.ClientId, w.ProjectId)));
@@ -298,7 +298,7 @@ public class ApiBMcpGateToolsTests
     [SkippableFact]
     public async Task list_builds_on_a_never_built_project_explains_the_empty_history()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         using var scope = _fx.Scope();
         var (reads, ctx) = Services(scope, Agent(ScopeTarget.Client(w.ClientId)));
@@ -313,7 +313,7 @@ public class ApiBMcpGateToolsTests
     [SkippableFact]
     public async Task get_findings_separates_a_findings_real_age_from_this_builds_sighting()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // The trap: ingest keys findings per (build, scanner), so the carried
         // finding has a fresh FirstSeen on the head build even though it is two
@@ -336,7 +336,7 @@ public class ApiBMcpGateToolsTests
     [SkippableFact]
     public async Task get_findings_counts_a_surviving_finding_once_not_once_per_build()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // TFND-243. Findings are per-build rows and the auto-close sweep only
         // touches the build being ingested, so the carried finding has an Open
@@ -358,7 +358,7 @@ public class ApiBMcpGateToolsTests
     [SkippableFact]
     public async Task get_findings_still_answers_about_a_named_commit()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // The build scoping is a default, not a restriction: naming the prior
         // commit must still return that build's findings, or there would be no
@@ -378,7 +378,7 @@ public class ApiBMcpGateToolsTests
     [SkippableFact]
     public async Task get_findings_anchors_attribution_on_the_commit_it_was_asked_about()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // The prior build is the project's OLDEST canonical build, so there is
         // nothing before it to diff against and attribution must be null.
@@ -400,7 +400,7 @@ public class ApiBMcpGateToolsTests
     [SkippableFact]
     public async Task get_findings_refuses_to_attribute_a_pull_request_build()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // A PR build has no "build before it" on main, so attributing it
         // against main's history would credit the branch with whatever main
@@ -453,7 +453,7 @@ public class ApiBMcpGateToolsTests
     [SkippableFact]
     public async Task get_findings_attributes_only_the_finding_the_head_build_introduced()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         using var scope = _fx.Scope();
         var (reads, ctx) = Services(scope, Agent(ScopeTarget.Project(w.ClientId, w.ProjectId)));
@@ -469,7 +469,7 @@ public class ApiBMcpGateToolsTests
     [SkippableFact]
     public async Task get_findings_will_not_attribute_anything_on_a_projects_first_build()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // With no prior canonical build there is nothing to diff against, and
         // "false" would be a claim this surface cannot support — so null.

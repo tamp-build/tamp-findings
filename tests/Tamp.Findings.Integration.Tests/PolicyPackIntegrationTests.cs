@@ -21,7 +21,7 @@ public class PolicyPackIntegrationTests
     [SkippableFact]
     public async Task Applying_a_pack_upserts_baselines_idempotently_and_survives_the_seeder()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var s = Guid.NewGuid().ToString("N")[..8];
         var name = $"Pack Baseline {s}";
         Guid userId; string login;
@@ -98,7 +98,7 @@ public class PolicyPackIntegrationTests
     [SkippableFact]
     public async Task An_applied_archetype_layer_overrides_the_in_code_bootstrap_for_projects_of_that_archetype()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var s = Guid.NewGuid().ToString("N")[..8];
         Guid userId, projectId; string login;
         using (var scope = _fx.Scope())

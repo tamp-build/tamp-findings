@@ -20,7 +20,7 @@ public sealed class PageBLiveUpdateTests(DatabaseFixture fx)
     [SkippableFact]
     public async Task Ingest_push_updates_hub_banner_and_pinned_views()
     {
-        Skip.IfNot(_fx.Available, "TAMP_FINDINGS_TEST_DB not set");
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageBWorld.GetAsync(_fx);
         var (name, pid, oldSha) = await w.NewBuiltProjectAsync("live");
 
@@ -60,7 +60,7 @@ public sealed class PageBLiveUpdateTests(DatabaseFixture fx)
     [SkippableFact]
     public async Task Dev_primitives_gallery_renders()
     {
-        Skip.IfNot(_fx.Available, "TAMP_FINDINGS_TEST_DB not set");
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageBWorld.GetAsync(_fx);
         var (status, body) = await w.GetAsync("/dev/primitives");
         // Only mapped in some environments; when it is, the severity tally renders its zero state.

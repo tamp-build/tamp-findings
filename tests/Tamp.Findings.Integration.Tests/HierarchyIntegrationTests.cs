@@ -23,7 +23,7 @@ public class HierarchyIntegrationTests
     [SkippableFact]
     public async Task An_admin_can_create_a_client_and_a_project_beneath_it()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         using var scope = _fx.Scope();
         var hierarchy = scope.ServiceProvider.GetRequiredService<HierarchyService>();
@@ -39,7 +39,7 @@ public class HierarchyIntegrationTests
     [SkippableFact]
     public async Task Creating_a_client_is_admin_only()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // A client is the top of the hierarchy and every scope beneath it
         // inherits from it, so it is closer to an instance operation than a
@@ -56,7 +56,7 @@ public class HierarchyIntegrationTests
 [SkippableFact]
     public async Task Creating_a_client_is_audited()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // TFND-258. Creating a tenant is the structural change an assessor looks
         // for in the log, and the HTTP path used to add the row itself and
@@ -82,7 +82,7 @@ public class HierarchyIntegrationTests
     [SkippableFact]
     public async Task Creating_a_project_is_audited()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         using var scope = _fx.Scope();
         var hierarchy = scope.ServiceProvider.GetRequiredService<HierarchyService>();
@@ -103,7 +103,7 @@ public class HierarchyIntegrationTests
     [SkippableFact]
     public async Task An_architect_can_create_a_project_without_being_an_admin()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // The authorization discrepancy half of TFND-258. CreateProject is held
         // by Admin AND Architect, and the Blazor path always honoured that — the
@@ -122,7 +122,7 @@ public class HierarchyIntegrationTests
     [SkippableFact]
     public async Task Project_names_are_unique_per_client_not_globally()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // The URL scheme is /c/{client}/p/{project}, so two clients may each
         // have a "tamp" without ambiguity. Forbidding that would be an
@@ -145,7 +145,7 @@ public class HierarchyIntegrationTests
     [SkippableFact]
     public async Task Creating_a_project_writes_an_audit_entry_in_the_same_transaction()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         using var scope = _fx.Scope();
         var hierarchy = scope.ServiceProvider.GetRequiredService<HierarchyService>();

@@ -44,7 +44,7 @@ public class AppCovPoamClientTests
     [SkippableFact]
     public async Task Poam_lifecycle_with_capability_and_validation_rules()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         using var scope = _fx.Scope();
         var db = _fx.Db(scope);
         var actors = await AppCovSeed.UsersAsync(db);
@@ -104,7 +104,7 @@ public class AppCovPoamClientTests
     [SkippableFact]
     public async Task Direct_risk_acceptance_requires_signature_and_no_separation_of_duties()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         using var scope = _fx.Scope();
         var db = _fx.Db(scope);
         var actors = await AppCovSeed.UsersAsync(db);
@@ -144,7 +144,7 @@ public class AppCovPoamClientTests
     [SkippableFact]
     public async Task Client_query_respects_visibility_and_orders_projects()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         using var scope = _fx.Scope();
         var db = _fx.Db(scope);
         var (client, p1) = await AppCovSeed.ClientProjectAsync(db, "cq");
@@ -182,7 +182,7 @@ public class AppCovPoamClientTests
     [SkippableFact]
     public async Task Client_save_validates_and_audits()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         using var scope = _fx.Scope();
         var db = _fx.Db(scope);
         var actors = await AppCovSeed.UsersAsync(db);

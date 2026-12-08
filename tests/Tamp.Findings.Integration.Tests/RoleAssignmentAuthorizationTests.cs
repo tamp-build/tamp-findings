@@ -49,7 +49,7 @@ public class RoleAssignmentAuthorizationTests
     [SkippableFact]
     public async Task A_signed_in_user_with_no_role_cannot_grant_and_nothing_is_created()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var a = await ArrangeAsync();
         var login = $"victim-{ApiBSupport.Suffix()}";
 
@@ -63,7 +63,7 @@ public class RoleAssignmentAuthorizationTests
     [SkippableFact]
     public async Task A_lead_dev_cannot_escalate_themselves()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var a = await ArrangeAsync();
         string leadLogin;
         using (var scope = _fx.Scope()) leadLogin = (await _fx.Db(scope).Users.FirstAsync(u => u.Id == a.W.LeadId)).Login;
@@ -77,7 +77,7 @@ public class RoleAssignmentAuthorizationTests
     [SkippableFact]
     public async Task An_outsider_with_a_role_elsewhere_cannot_grant_on_this_project()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var a = await ArrangeAsync();
 
         var resp = await As(a.W.OutsiderId).PostAsJsonAsync("/role-assignments", Grant($"x-{ApiBSupport.Suffix()}", ProjectRole.LeadDev, null, a.W.ProjectId));
@@ -88,7 +88,7 @@ public class RoleAssignmentAuthorizationTests
     [SkippableFact]
     public async Task An_infosec_officer_can_grant_at_their_own_project_but_not_at_another_project_or_client()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var a = await ArrangeAsync();
         var http = As(a.InfoSecId);
         var login = $"grantee-{ApiBSupport.Suffix()}";
@@ -109,7 +109,7 @@ public class RoleAssignmentAuthorizationTests
     [SkippableFact]
     public async Task An_admin_can_grant_and_the_grant_is_audited()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var a = await ArrangeAsync();
         var login = $"admin-granted-{ApiBSupport.Suffix()}";
 
@@ -125,7 +125,7 @@ public class RoleAssignmentAuthorizationTests
     [SkippableFact]
     public async Task Listing_role_assignments_needs_AssignRoles_at_the_scope_listed()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var a = await ArrangeAsync();
 
         var viewerProject = await As(a.W.ViewerId).GetAsync($"/role-assignments?projectId={a.W.ProjectId}");
@@ -148,7 +148,7 @@ public class RoleAssignmentAuthorizationTests
     [SkippableFact]
     public async Task A_lead_dev_cannot_revoke_an_assignment_but_an_admin_can()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var a = await ArrangeAsync();
         var login = $"revokee-{ApiBSupport.Suffix()}";
         var created = (await (await As(a.W.AdminId).PostAsJsonAsync("/role-assignments", Grant(login, ProjectRole.LeadDev, null, a.W.ProjectId)))
@@ -168,7 +168,7 @@ public class RoleAssignmentAuthorizationTests
     [SkippableFact]
     public async Task Granting_the_same_role_twice_stays_idempotent_for_an_authorized_caller()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var a = await ArrangeAsync();
         var http = As(a.W.AdminId);
         var login = $"idem-{ApiBSupport.Suffix()}";

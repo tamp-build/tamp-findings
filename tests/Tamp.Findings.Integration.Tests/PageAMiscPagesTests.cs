@@ -18,7 +18,7 @@ public class PageAMiscPagesTests
     [SkippableFact]
     public async Task Zero_trust_page_scores_owned_inherited_contradicted_and_not_applicable_functions()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageAWorld.SeedAsync(_fx);
         using (var scope = _fx.Scope())
         {
@@ -84,7 +84,7 @@ public class PageAMiscPagesTests
     [SkippableFact]
     public async Task Eo_registry_filters_and_travels_in_time()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageAWorld.SeedAsync(_fx);
         await using var h = await PageAHost.ForAsync(_fx, w.Admin, "/system/eo-registry");
         var page = await h.OpenAsync<EoRegistry>();
@@ -104,7 +104,7 @@ public class PageAMiscPagesTests
     [SkippableFact]
     public async Task Frameworks_catalog_browses_families_and_statements()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageAWorld.SeedAsync(_fx);
         await using var h = await PageAHost.ForAsync(_fx, w.Admin, "/system/frameworks");
         var page = await h.OpenAsync<Frameworks>();
@@ -126,7 +126,7 @@ public class PageAMiscPagesTests
     [SkippableFact]
     public async Task Public_report_renders_posture_for_a_populated_build_and_hides_when_disabled()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageAWorld.SeedAsync(_fx);
         await PageAIngest.IngestBuildAsync(_fx, w, $"{w.S}pubbuild");
         using (var scope = _fx.Scope())
@@ -152,7 +152,7 @@ public class PageAMiscPagesTests
     [SkippableFact]
     public async Task Sign_in_page_explains_each_refusal_reason()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var anon = _fx.Factory!.CreateClient();
         foreach (var reason in new[] { "not_approved", "no_email", "setup_token", "domain_not_allowed", "mfa_required", "unknown_provider", "other" })
         {
@@ -168,7 +168,7 @@ public class PageAMiscPagesTests
     [SkippableFact]
     public async Task Layout_header_account_menu_and_sidebar_react_to_scope_and_preferences()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageAWorld.SeedAsync(_fx);
         await using var h = await PageAHost.ForAsync(_fx, w.Admin, "/c/x/p/y/build/abc1234");
         var scope = (RouteScope)h.Services.GetService(typeof(RouteScope))!;

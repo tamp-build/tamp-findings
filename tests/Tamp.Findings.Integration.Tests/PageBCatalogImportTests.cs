@@ -159,7 +159,7 @@ public class PageBCatalogImportTests : IDisposable
     [SkippableFact]
     public async Task Choosing_a_catalog_and_pressing_import_replaces_the_catalog_and_reports_it()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         await RestoringCatalogAsync(async () =>
         {
             await SignInAsync(admin: true);
@@ -188,7 +188,7 @@ public class PageBCatalogImportTests : IDisposable
     [SkippableFact]
     public async Task Importing_the_same_file_twice_says_nothing_changed()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         await RestoringCatalogAsync(async () =>
         {
             await SignInAsync(admin: true);
@@ -210,7 +210,7 @@ public class PageBCatalogImportTests : IDisposable
     [SkippableFact]
     public async Task A_refused_file_is_reported_in_the_dialog_and_leaves_the_catalog_alone()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         await RestoringCatalogAsync(async () =>
         {
             await SignInAsync(admin: true);
@@ -239,7 +239,7 @@ public class PageBCatalogImportTests : IDisposable
     [SkippableFact]
     public async Task Import_cannot_be_pressed_until_a_catalog_is_chosen()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         await SignInAsync(admin: true);
         var page = RenderPage();
 
@@ -256,7 +256,7 @@ public class PageBCatalogImportTests : IDisposable
     [SkippableFact]
     public async Task A_non_admin_is_not_offered_the_import()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // Replacing the catalog replaces instance-wide reference content that every
         // project resolves against — the same authority as applying a policy pack.
@@ -269,7 +269,7 @@ public class PageBCatalogImportTests : IDisposable
     [SkippableFact]
     public async Task Check_for_update_stays_disabled_and_says_why()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         await SignInAsync(admin: true);
         var page = RenderPage();
 

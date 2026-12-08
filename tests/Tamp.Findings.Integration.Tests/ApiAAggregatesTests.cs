@@ -139,7 +139,7 @@ public class ApiAAggregatesTests
     [SkippableFact]
     public async Task Project_scope_latest_rolls_up_only_current_canonical_builds()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         var http = Http(_fx, w.Admin);
 
@@ -248,7 +248,7 @@ public class ApiAAggregatesTests
     [SkippableFact]
     public async Task Latest_false_includes_superseded_flavored_and_pull_request_builds()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         var http = Http(_fx, w.Admin);
 
@@ -264,7 +264,7 @@ public class ApiAAggregatesTests
     [SkippableFact]
     public async Task Client_scope_sums_every_project_under_the_client()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         var second = await ClientProjectAsync(_fx, w.Tree.ClientId, w.Tree.ClientName);
         var cv = await VersionAsync(_fx, second.ProjectId, "1.0.0-" + Sfx(), branch: null);
@@ -283,7 +283,7 @@ public class ApiAAggregatesTests
     [SkippableFact]
     public async Task Unscoped_and_unknown_scope_fall_back_to_the_All_label()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var admin = await UserAsync(_fx, admin: true);
         var http = Http(_fx, admin);
 
@@ -309,7 +309,7 @@ public class ApiAAggregatesTests
     [SkippableFact]
     public async Task An_empty_project_has_no_risk_score_and_unmeasured_coverage()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var admin = await UserAsync(_fx, admin: true);
         var tree = await ClientProjectAsync(_fx);
         var http = Http(_fx, admin);
@@ -327,7 +327,7 @@ public class ApiAAggregatesTests
     [SkippableFact]
     public async Task Coverage_reports_with_zero_totals_report_zero_percent_not_a_division_error()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var admin = await UserAsync(_fx, admin: true);
         var tree = await ClientProjectAsync(_fx);
         var cv = await VersionAsync(_fx, tree.ProjectId, "1.0." + Sfx(), branch: null);
@@ -349,7 +349,7 @@ public class ApiAAggregatesTests
     [SkippableFact]
     public async Task A_vex_statement_removes_the_cve_from_the_score_but_not_from_the_display_count()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         var http = Http(_fx, w.Admin);
 
@@ -380,7 +380,7 @@ public class ApiAAggregatesTests
     [SkippableFact]
     public async Task Scanner_severity_ceilings_in_the_assigned_policy_lower_the_score_not_the_counts()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         var s = Sfx();
         Guid plainId, cappedId;
@@ -420,7 +420,7 @@ public class ApiAAggregatesTests
     [SkippableFact]
     public async Task Client_scope_resolves_the_policy_assigned_to_the_client()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var admin = await UserAsync(_fx, admin: true);
         var tree = await ClientProjectAsync(_fx);
         var cv = await VersionAsync(_fx, tree.ProjectId, "1.0." + Sfx(), branch: null);
@@ -445,7 +445,7 @@ public class ApiAAggregatesTests
     [SkippableFact]
     public async Task Anonymous_callers_are_refused_and_the_visibility_boundary_returns_404()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var mine = await ClientProjectAsync(_fx);
         var theirs = await ClientProjectAsync(_fx);
         var member = await UserAsync(_fx, admin: false);

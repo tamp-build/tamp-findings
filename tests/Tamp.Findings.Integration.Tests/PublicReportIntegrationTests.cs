@@ -91,7 +91,7 @@ public class PublicReportIntegrationTests
     [SkippableFact]
     public async Task A_private_project_has_no_report_even_with_a_valid_key()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         var key = await EnableAsync(w);
         using (var scope = _fx.Scope())
@@ -108,7 +108,7 @@ public class PublicReportIntegrationTests
     [SkippableFact]
     public async Task Rotating_the_key_revokes_the_old_link()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         var oldKey = await EnableAsync(w);
         string? newKey;
@@ -126,7 +126,7 @@ public class PublicReportIntegrationTests
     [SkippableFact]
     public async Task Only_a_privileged_principal_can_publish()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         using var scope = _fx.Scope();
         var viewer = Principal.For(w.UserId, w.Login, isAdmin: false, []);
@@ -142,7 +142,7 @@ public class PublicReportIntegrationTests
     [SkippableFact]
     public async Task The_anonymous_page_renders_posture_and_never_leaks_finding_or_receipt_detail()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         var key = await EnableAsync(w);
         var http = _fx.Factory!.CreateClient();   // no credentials
@@ -162,7 +162,7 @@ public class PublicReportIntegrationTests
     [SkippableFact]
     public async Task Producer_supplied_posture_detail_is_not_echoed_to_anonymous_readers()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // The allow-list is "posture and counts", and the ticket is explicit: no internal
         // hostnames. But a posture gate's observed text IS the producer's own Detail string
@@ -184,7 +184,7 @@ public class PublicReportIntegrationTests
     [SkippableFact]
     public async Task The_public_badge_does_not_echo_producer_posture_detail_either()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // The badge is the WIDER anonymous surface: it is embedded in READMEs, and unlike the
         // report it is not behind an opt-in toggle — a badge key is all it takes. Its ship-gate
@@ -215,7 +215,7 @@ public class PublicReportIntegrationTests
     [SkippableFact]
     public async Task The_image_this_build_produced_is_not_named()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // An image reference carries the registry hostname, and a private registry's
         // hostname is infrastructure detail. Nothing renders it today; this pins that,
@@ -233,7 +233,7 @@ public class PublicReportIntegrationTests
     [SkippableFact]
     public async Task An_unknown_or_disabled_key_is_a_404_with_no_project_detail()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         var http = _fx.Factory!.CreateClient();
 

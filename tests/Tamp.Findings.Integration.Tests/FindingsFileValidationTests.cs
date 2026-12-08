@@ -24,7 +24,7 @@ public class FindingsFileValidationTests
     [InlineData("/findings/file?projectId=00000000-0000-0000-0000-000000000000")]
     public async Task A_missing_or_blank_path_is_a_400_that_names_the_parameter(string url)
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var http = await AdminAsync();
 
         var resp = await http.GetAsync(url);

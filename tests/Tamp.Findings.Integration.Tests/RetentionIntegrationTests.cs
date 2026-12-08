@@ -50,7 +50,7 @@ public class RetentionIntegrationTests : IAsyncLifetime
     [SkippableFact]
     public async Task With_no_window_configured_nothing_is_deleted()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // Keeping everything is the default and the honest one. Evidence you
         // deleted is evidence you cannot produce.
@@ -68,7 +68,7 @@ public class RetentionIntegrationTests : IAsyncLifetime
     [SkippableFact]
     public async Task An_old_finding_past_the_window_is_deleted()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync(findingDays: 90, buildDays: null);
         using var scope = _fx.Scope();
@@ -83,7 +83,7 @@ public class RetentionIntegrationTests : IAsyncLifetime
     [SkippableFact]
     public async Task Age_is_measured_on_last_seen_not_first_seen()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // A finding first raised two years ago and still present on last
         // night's build is a CURRENT problem. Deleting it for being old would
@@ -101,7 +101,7 @@ public class RetentionIntegrationTests : IAsyncLifetime
     [SkippableFact]
     public async Task A_finding_a_poam_item_links_is_kept()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // A POA&M is an open commitment to fix something. Deleting the thing it
         // points at leaves a plan of action whose subject cannot be inspected.
@@ -119,7 +119,7 @@ public class RetentionIntegrationTests : IAsyncLifetime
     [SkippableFact]
     public async Task A_suppressed_finding_is_kept()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // The decision outliving its subject is how a suppression becomes
         // unexplainable — a reason on file pointing at nothing.
@@ -136,7 +136,7 @@ public class RetentionIntegrationTests : IAsyncLifetime
     [SkippableFact]
     public async Task An_accepted_finding_is_kept()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // A signed risk decision about that exact finding.
         var world = await SeedAsync(findingDays: 90, buildDays: null);
@@ -152,7 +152,7 @@ public class RetentionIntegrationTests : IAsyncLifetime
     [SkippableFact]
     public async Task An_old_build_past_the_window_is_deleted()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync(findingDays: null, buildDays: 30);
         using var scope = _fx.Scope();
@@ -167,7 +167,7 @@ public class RetentionIntegrationTests : IAsyncLifetime
     [SkippableFact]
     public async Task A_build_an_attestation_covers_is_kept()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // The snapshot stores its own document, so the signature stays
         // verifiable either way — but an assessor following an attestation back
@@ -186,7 +186,7 @@ public class RetentionIntegrationTests : IAsyncLifetime
     [SkippableFact]
     public async Task A_recent_build_is_kept()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync(findingDays: null, buildDays: 30);
         using var scope = _fx.Scope();
@@ -201,7 +201,7 @@ public class RetentionIntegrationTests : IAsyncLifetime
     [SkippableFact]
     public async Task A_sweep_that_deletes_something_is_audited()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // "Where did the March findings go" has exactly one correct answer and
         // it should be findable.

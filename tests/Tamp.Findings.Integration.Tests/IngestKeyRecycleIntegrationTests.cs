@@ -25,7 +25,7 @@ public class IngestKeyRecycleIntegrationTests
     [SkippableFact]
     public async Task Recycling_graces_the_old_key_rather_than_killing_it()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -52,7 +52,7 @@ public class IngestKeyRecycleIntegrationTests
     [SkippableFact]
     public async Task A_graced_key_works_until_its_window_closes_then_stops()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -81,7 +81,7 @@ public class IngestKeyRecycleIntegrationTests
     [SkippableFact]
     public async Task With_separation_of_duties_enforced_direct_recycle_is_refused()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -111,7 +111,7 @@ public class IngestKeyRecycleIntegrationTests
     [SkippableFact]
     public async Task An_approved_recycle_mints_the_new_key_for_the_approver()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();

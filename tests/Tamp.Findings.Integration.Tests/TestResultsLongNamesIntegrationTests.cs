@@ -21,7 +21,7 @@ public class TestResultsLongNamesIntegrationTests
     [SkippableFact]
     public async Task Oversized_assembly_class_and_case_names_are_clamped_not_a_500()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var s = Guid.NewGuid().ToString("N")[..8];
         Guid projectId, userId; string clientName, projectName;
         using (var scope = _fx.Scope())

@@ -75,7 +75,7 @@ public class PageARenderSweepTests
     [SkippableFact]
     public async Task Admin_renders_every_group_a_route()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         var c = _fx.Factory!.SignedInAs(w.Admin);
 

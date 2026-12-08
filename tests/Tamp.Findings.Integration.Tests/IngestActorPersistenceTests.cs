@@ -19,7 +19,7 @@ public class IngestActorPersistenceTests
     [SkippableFact]
     public async Task An_actor_stamped_on_a_build_round_trips_through_the_database()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         Guid versionId;
         using (var scope = _fx.Scope())
@@ -45,7 +45,7 @@ public class IngestActorPersistenceTests
     [SkippableFact]
     public async Task A_build_with_no_actor_stays_null()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         Guid versionId;
         using (var scope = _fx.Scope())

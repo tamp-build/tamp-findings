@@ -150,7 +150,7 @@ public class ApiBMcpComplianceToolsTests
     [SkippableFact]
     public async Task get_controls_without_a_framework_says_so_rather_than_reporting_zero_controls()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // A project whose client has no framework has no in-scope controls. The
         // wrong reading is "nothing to prove"; the right one is "nobody has said
@@ -168,7 +168,7 @@ public class ApiBMcpComplianceToolsTests
     [SkippableFact]
     public async Task get_controls_refuses_an_unparseable_disposition_rather_than_ignoring_it()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // Silently dropping the filter would answer a different question and
         // look like a complete answer to the one asked.
@@ -184,7 +184,7 @@ public class ApiBMcpComplianceToolsTests
     [SkippableFact]
     public async Task get_controls_refuses_a_project_outside_the_token_scope()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         using var scope = _fx.Scope();
         var (reads, ctx) = Services(scope, Agent(ScopeTarget.Project(w.ClientId, w.ProjectId)));
@@ -199,7 +199,7 @@ public class ApiBMcpComplianceToolsTests
     [SkippableFact]
     public async Task list_poams_returns_the_item_and_marks_it_past_due()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         using var scope = _fx.Scope();
         var (reads, ctx) = Services(scope, Agent(ScopeTarget.Project(w.ClientId, w.ProjectId)));
@@ -217,7 +217,7 @@ public class ApiBMcpComplianceToolsTests
     [SkippableFact]
     public async Task list_poams_on_a_project_with_none_says_findings_are_open_on_their_own_account()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // "No POA&M items" must not read as "nothing is being tracked, so
         // nothing is wrong".
@@ -237,7 +237,7 @@ public class ApiBMcpComplianceToolsTests
     [SkippableFact]
     public async Task get_conformance_with_no_run_says_nothing_has_been_checked()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // The reading this exists to prevent: an empty conformance report as
         // evidence of conformance.
@@ -255,7 +255,7 @@ public class ApiBMcpComplianceToolsTests
     [SkippableFact]
     public async Task get_quality_reports_tests_and_coverage_for_the_canonical_build()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         using var scope = _fx.Scope();
         var (reads, ctx) = Services(scope, Agent(ScopeTarget.Project(w.ClientId, w.ProjectId)));
@@ -271,7 +271,7 @@ public class ApiBMcpComplianceToolsTests
     [SkippableFact]
     public async Task get_quality_warns_that_a_fix_would_land_on_a_red_build()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // A fix shipped into a red build is indistinguishable, in the next
         // report, from whatever was already broken.
@@ -287,7 +287,7 @@ public class ApiBMcpComplianceToolsTests
     [SkippableFact]
     public async Task get_quality_calls_an_unmeasured_build_unmeasured_not_passing()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         using var scope = _fx.Scope();
         var (reads, ctx) = Services(scope, Agent(ScopeTarget.Client(w.ClientId)));
@@ -303,7 +303,7 @@ public class ApiBMcpComplianceToolsTests
     [SkippableFact]
     public async Task get_license_worklist_lists_only_the_unclassifiable_package()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         using var scope = _fx.Scope();
         var (reads, ctx) = Services(scope, Agent(ScopeTarget.Project(w.ClientId, w.ProjectId)));
@@ -322,7 +322,7 @@ public class ApiBMcpComplianceToolsTests
     [SkippableFact]
     public async Task get_posture_reports_each_checks_current_state_with_its_source()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // The source travels with the status so a reader can tell an
         // observation from an assumption — a failing check nobody reported is
@@ -344,7 +344,7 @@ public class ApiBMcpComplianceToolsTests
     [SkippableFact]
     public async Task get_posture_with_nothing_observed_does_not_read_as_passing()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         using var scope = _fx.Scope();
         var (reads, ctx) = Services(scope, Agent(ScopeTarget.Client(w.ClientId)));

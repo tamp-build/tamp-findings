@@ -110,7 +110,7 @@ public class ApiBMcpWriteSurfaceTests
     [SkippableFact]
     public async Task get_policy_names_the_layer_that_imposed_each_gate()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         using var scope = _fx.Scope();
         var reads = scope.ServiceProvider.GetRequiredService<AgentReadService>();
@@ -132,7 +132,7 @@ public class ApiBMcpWriteSurfaceTests
     [SkippableFact]
     public async Task get_policy_reports_every_known_gate_including_the_ungated_ones()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // "Not gated here" and "passes" lead to opposite advice, so an agent
         // must be able to tell them apart.
@@ -154,7 +154,7 @@ public class ApiBMcpWriteSurfaceTests
     [SkippableFact]
     public async Task get_policy_works_regardless_of_the_enforcement_lock()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // Scott's rule: reads are unconditional. An agent that cannot read the
         // policy cannot explain a verdict it is already allowed to see.
@@ -172,7 +172,7 @@ public class ApiBMcpWriteSurfaceTests
     [SkippableFact]
     public async Task get_policy_refuses_a_project_outside_scope()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         using var scope = _fx.Scope();
         var reads = scope.ServiceProvider.GetRequiredService<AgentReadService>();
@@ -188,7 +188,7 @@ public class ApiBMcpWriteSurfaceTests
     [SkippableFact]
     public async Task create_project_puts_it_in_the_tokens_own_client()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         using var scope = _fx.Scope();
         var admin = scope.ServiceProvider.GetRequiredService<AgentAdminService>();
@@ -211,7 +211,7 @@ public class ApiBMcpWriteSurfaceTests
     [SkippableFact]
     public async Task create_project_is_refused_without_the_architect_role()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // CreateProject is held by Admin and Architect, and an agent is never
         // Admin — so an Auditor token cannot create anything.
@@ -228,7 +228,7 @@ public class ApiBMcpWriteSurfaceTests
     [SkippableFact]
     public async Task create_project_refuses_a_duplicate_name_in_the_same_client()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         using var scope = _fx.Scope();
         var admin = scope.ServiceProvider.GetRequiredService<AgentAdminService>();
@@ -249,7 +249,7 @@ public class ApiBMcpWriteSurfaceTests
     [SkippableFact]
     public async Task harden_gate_enables_a_gate_nothing_else_sets()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         await AgentPolicyAuthoringAsync(true);
         using var scope = _fx.Scope();
@@ -266,7 +266,7 @@ public class ApiBMcpWriteSurfaceTests
     [SkippableFact]
     public async Task harden_gate_will_not_disable_anything()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // The tool only exposes hardening, so this goes at the service: an
         // agent cannot turn a gate off even by asking the layer beneath
@@ -288,7 +288,7 @@ public class ApiBMcpWriteSurfaceTests
     [SkippableFact]
     public async Task harden_gate_refuses_a_threshold_the_template_already_beats()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // The template pins highCves at 2. Asking for 10 is looser; the merge
         // would take 2 and discard the write, leaving the agent to report a
@@ -311,7 +311,7 @@ public class ApiBMcpWriteSurfaceTests
     [SkippableFact]
     public async Task harden_gate_accepts_a_threshold_stricter_than_the_template()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // Hardening below an inherited value is the one policy edit this
         // surface exists to allow.
@@ -331,7 +331,7 @@ public class ApiBMcpWriteSurfaceTests
     [SkippableFact]
     public async Task harden_gate_refuses_an_unknown_gate_rather_than_storing_it()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // The evaluator ignores unknown keys, so a stored one is a setting that
         // looks real and does nothing.
@@ -350,7 +350,7 @@ public class ApiBMcpWriteSurfaceTests
     [SkippableFact]
     public async Task harden_gate_refuses_a_project_outside_scope()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         await AgentPolicyAuthoringAsync(true);
         using var scope = _fx.Scope();
@@ -366,7 +366,7 @@ public class ApiBMcpWriteSurfaceTests
     [SkippableFact]
     public async Task harden_gate_is_closed_while_the_deployment_pins_enforcement()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // Scott's rule, and the direction matters: LOCKED CLOSES EDITING. The
         // service is built with a locked InstanceEnforcementPolicy here because
@@ -397,7 +397,7 @@ public class ApiBMcpWriteSurfaceTests
 [SkippableFact]
     public async Task harden_gate_is_closed_unless_the_instance_opted_in()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // The default, and the whole point of the setting: some deployments
         // want an agent that helps configure the thing, others want policy to
@@ -421,7 +421,7 @@ public class ApiBMcpWriteSurfaceTests
     [SkippableFact]
     public async Task harden_gate_needs_HardenGates_which_an_auditor_token_lacks()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // Opted in is not the same as anyone may. The capability still decides,
         // and HardenGates is Admin, InfoSec and Architect — so a read-only
@@ -442,7 +442,7 @@ public class ApiBMcpWriteSurfaceTests
     [SkippableFact]
     public async Task hardening_never_moves_a_verdict_in_the_permissive_direction()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // ADR 0019 §5 as amended (TFND-253), asserted rather than asserted-in-
         // prose: after an agent write the resolved gate set must be equal or

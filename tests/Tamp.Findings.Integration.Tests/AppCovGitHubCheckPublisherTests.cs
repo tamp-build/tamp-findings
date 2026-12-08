@@ -110,7 +110,7 @@ public class AppCovGitHubCheckPublisherTests
     [SkippableFact]
     public async Task Skips_when_disabled_unconfigured_or_unmapped()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var mapped = await SeedAsync("acme/widgets");
         var unmapped = await SeedAsync(null);
 
@@ -146,7 +146,7 @@ public class AppCovGitHubCheckPublisherTests
     [SkippableFact]
     public async Task Undecryptable_key_fails_without_calling_github()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync("acme/widgets");
         await WithSettingsAsync(s => { s.GitHubChecksEnabled = true; s.GitHubAppId = "1"; s.GitHubAppPrivateKeyProtected = "garbage-not-protected"; }, async () =>
         {
@@ -162,7 +162,7 @@ public class AppCovGitHubCheckPublisherTests
     [SkippableFact]
     public async Task Publishes_a_check_run_and_audits_it()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync("acme/widgets", withPrior: true);
         var prot = Protected(NewPem());
         await WithSettingsAsync(s => { s.GitHubChecksEnabled = true; s.GitHubAppId = "42"; s.GitHubAppPrivateKeyProtected = prot; s.GitHubCheckName = "tamp-gate"; s.InstanceUrl = "https://findings.example/"; }, async () =>
@@ -197,7 +197,7 @@ public class AppCovGitHubCheckPublisherTests
     [SkippableFact]
     public async Task Reports_not_installed_and_unreachable_and_mint_failures()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync("acme/widgets");
         var prot = Protected(NewPem());
         await WithSettingsAsync(s => { s.GitHubChecksEnabled = true; s.GitHubAppId = "42"; s.GitHubAppPrivateKeyProtected = prot; s.InstanceUrl = null; }, async () =>

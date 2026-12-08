@@ -24,7 +24,7 @@ public class SuppressionExpiryIntegrationTests
     [SkippableFact]
     public async Task An_expired_suppression_reopens_its_finding_without_a_new_build()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -40,7 +40,7 @@ public class SuppressionExpiryIntegrationTests
     [SkippableFact]
     public async Task A_finding_under_a_live_suppression_is_left_alone()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -56,7 +56,7 @@ public class SuppressionExpiryIntegrationTests
     [SkippableFact]
     public async Task One_of_two_suppressions_lapsing_does_not_reopen_anything()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // A finding can be covered twice. Reopening on "did any suppression
         // expire" rather than "is it still covered" would reopen findings
@@ -76,7 +76,7 @@ public class SuppressionExpiryIntegrationTests
     [SkippableFact]
     public async Task An_accepted_finding_is_never_reopened()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // Accepted is an explicit "we know, and we are accepting the risk"
         // decision with its own lifecycle. A sweep that reopened those would be
@@ -95,7 +95,7 @@ public class SuppressionExpiryIntegrationTests
     [SkippableFact]
     public async Task The_reopen_is_audited_as_a_risk_event()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // It changes the score, and it can flip a gate from pass to fail with
         // nobody touching the project. That is exactly what an assessor would
@@ -117,7 +117,7 @@ public class SuppressionExpiryIntegrationTests
     [SkippableFact]
     public async Task The_audit_entry_names_the_suppression_that_lapsed()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // "A suppression expired" without saying which one leaves the reader to
         // go looking, and the point of the entry is that they should not have to.
@@ -137,7 +137,7 @@ public class SuppressionExpiryIntegrationTests
     [SkippableFact]
     public async Task The_sweep_is_idempotent()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // It runs hourly. A second pass finding nothing to do is what stops the
         // audit log filling with one entry per hour for the same finding.
@@ -155,7 +155,7 @@ public class SuppressionExpiryIntegrationTests
     [SkippableFact]
     public async Task A_suppression_expiring_in_another_tenant_does_not_reopen_this_one()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // The sweep matches through SuppressionMatcher, which is tenant-bounded
         // as of TFND-132. Worth pinning here too: a background job that

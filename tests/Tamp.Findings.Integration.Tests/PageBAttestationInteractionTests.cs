@@ -25,7 +25,7 @@ public sealed class PageBAttestationInteractionTests(DatabaseFixture fx)
     [SkippableFact]
     public async Task Freeze_then_sign_directly()
     {
-        Skip.IfNot(_fx.Available, "TAMP_FINDINGS_TEST_DB not set");
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageBWorld.GetAsync(_fx);
         var (name, pid, sha) = await w.NewBuiltProjectAsync("attf");
 
@@ -49,7 +49,7 @@ public sealed class PageBAttestationInteractionTests(DatabaseFixture fx)
     [SkippableFact]
     public async Task Sign_off_request_is_approved_or_rejected_by_another_officer()
     {
-        Skip.IfNot(_fx.Available, "TAMP_FINDINGS_TEST_DB not set");
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageBWorld.GetAsync(_fx);
 
         foreach (var approve in new[] { true, false })
@@ -90,7 +90,7 @@ public sealed class PageBAttestationInteractionTests(DatabaseFixture fx)
     [SkippableFact]
     public async Task Export_dialog_offers_every_format()
     {
-        Skip.IfNot(_fx.Available, "TAMP_FINDINGS_TEST_DB not set");
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageBWorld.GetAsync(_fx);
         await using var page = await PageBRenderHost.RenderAsync<AttestationPage>(w, P(w, w.Rich, w.ShaNew));
         foreach (var model in new[] { "Assessment results", "POA&M", "Both — bundle" })
@@ -117,7 +117,7 @@ public sealed class PageBAttestationInteractionTests(DatabaseFixture fx)
     [SkippableFact]
     public async Task Missing_empty_and_hidden_contexts()
     {
-        Skip.IfNot(_fx.Available, "TAMP_FINDINGS_TEST_DB not set");
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageBWorld.GetAsync(_fx);
         await using var missing = await PageBRenderHost.RenderAsync<AttestationPage>(w, P(w, "nope" + w.Tag, "latest"));
         Assert.Contains("No project matches", missing.Text);

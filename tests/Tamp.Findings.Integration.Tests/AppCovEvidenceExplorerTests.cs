@@ -22,7 +22,7 @@ public class AppCovEvidenceExplorerTests
     [SkippableFact]
     public async Task Evidence_query_lists_per_lane_findings_kev_and_images()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         Guid projectId, empty;
         string sha;
         var cve = $"CVE-2099-{Random.Shared.Next(1000, 9999)}";
@@ -86,7 +86,7 @@ public class AppCovEvidenceExplorerTests
     [SkippableFact]
     public async Task Dast_tree_groups_by_host_and_route_with_evidence_and_aliases()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         Guid projectId;
         string sha;
         using (var scope = _fx.Scope())
@@ -138,7 +138,7 @@ public class AppCovEvidenceExplorerTests
     [SkippableFact]
     public async Task Host_alias_merge_rules_and_canonicalisation()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         using var scope = _fx.Scope();
         var db = _fx.Db(scope);
         var actors = await AppCovSeed.UsersAsync(db);

@@ -19,7 +19,7 @@ public sealed class PageBCleanProjectTests(DatabaseFixture fx)
     [SkippableFact]
     public async Task Clean_project_says_clean_with_evidence_on_every_category()
     {
-        Skip.IfNot(_fx.Available, "TAMP_FINDINGS_TEST_DB not set");
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageBWorld.GetAsync(_fx);
         var (name, _, sha) = await w.NewCleanProjectAsync("clean");
 
@@ -47,7 +47,7 @@ public sealed class PageBCleanProjectTests(DatabaseFixture fx)
     [SkippableFact]
     public async Task Clean_project_evidence_explorer_hub_and_attestation_render()
     {
-        Skip.IfNot(_fx.Available, "TAMP_FINDINGS_TEST_DB not set");
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageBWorld.GetAsync(_fx);
         var (name, _, sha) = await w.NewCleanProjectAsync("cleane");
         var root = $"/c/{w.Client}/p/{name}/build/{sha}";

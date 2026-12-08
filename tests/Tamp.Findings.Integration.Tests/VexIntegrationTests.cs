@@ -21,7 +21,7 @@ public class VexIntegrationTests
     [SkippableFact]
     public async Task A_justified_not_affected_relieves_the_cve()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -40,7 +40,7 @@ public class VexIntegrationTests
     [SkippableFact]
     public async Task A_not_affected_with_no_justification_is_refused_at_authoring_time()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // Enforced here as well as in VexResolver so the author is told at the
         // point of writing, rather than discovering later that their statement
@@ -61,7 +61,7 @@ public class VexIntegrationTests
     [SkippableFact]
     public async Task An_under_investigation_statement_does_not_relieve_anything()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -77,7 +77,7 @@ public class VexIntegrationTests
     [SkippableFact]
     public async Task Unfinished_statements_sort_ahead_of_settled_ones()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -102,7 +102,7 @@ public class VexIntegrationTests
     [SkippableFact]
     public async Task A_lead_dev_may_draft_but_not_publish_a_relieving_statement()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // Lead Dev drafts, InfoSec publishes. The split only means anything if
         // writing a SUPPRESSING status is what needs the publish capability.
@@ -125,7 +125,7 @@ public class VexIntegrationTests
     [SkippableFact]
     public async Task A_viewer_may_not_author_at_all()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -143,7 +143,7 @@ public class VexIntegrationTests
     [SkippableFact]
     public async Task A_second_active_statement_for_the_same_cve_is_refused()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // Two answers of record and no way to tell which one scoring used.
         var world = await SeedAsync();
@@ -165,7 +165,7 @@ public class VexIntegrationTests
     [SkippableFact]
     public async Task Retiring_hides_the_statement_without_deleting_it()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // "Why did this CVE stop counting in May?" is a question someone asks
         // years later, and a deleted row cannot answer it.
@@ -186,7 +186,7 @@ public class VexIntegrationTests
     [SkippableFact]
     public async Task Retiring_after_the_first_time_is_a_no_op_rather_than_a_second_audit_entry()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -208,7 +208,7 @@ public class VexIntegrationTests
     [SkippableFact]
     public async Task Publishing_a_relieving_statement_is_audited_as_a_risk_decision()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -228,7 +228,7 @@ public class VexIntegrationTests
     [SkippableFact]
     public async Task A_draft_is_not_audited_as_a_risk_decision()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // Work in progress is not a change to the risk picture, and classing it
         // as one would bury the real decisions an assessor reads first.

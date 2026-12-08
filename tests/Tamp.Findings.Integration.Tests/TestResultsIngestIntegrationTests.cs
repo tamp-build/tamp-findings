@@ -50,7 +50,7 @@ public class TestResultsIngestIntegrationTests
     [SkippableFact]
     public async Task Ingest_merges_suites_that_share_an_assembly_and_class()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var s = Guid.NewGuid().ToString("N")[..8];
         var (client, project, token) = await SeedProjectTokenAsync(s);
 
@@ -95,7 +95,7 @@ public class TestResultsIngestIntegrationTests
     [SkippableFact]
     public async Task Multiple_files_for_one_build_accumulate_and_replace_per_assembly()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var s = Guid.NewGuid().ToString("N")[..8];
         var (client, project, token) = await SeedProjectTokenAsync(s);
         var http = _fx.Factory!.CreateClient();
@@ -142,7 +142,7 @@ public class TestResultsIngestIntegrationTests
     [SkippableFact]
     public async Task Raw_trx_posts_the_file_and_lands_suites()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var s = Guid.NewGuid().ToString("N")[..8];
         var (client, project, token) = await SeedProjectTokenAsync(s);
 
@@ -171,7 +171,7 @@ public class TestResultsIngestIntegrationTests
     [SkippableFact]
     public async Task Raw_cobertura_posts_the_file_and_lands_coverage()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var s = Guid.NewGuid().ToString("N")[..8];
         var (client, project, token) = await SeedProjectTokenAsync(s);
 
@@ -205,7 +205,7 @@ public class TestResultsIngestIntegrationTests
     [SkippableFact]
     public async Task Raw_post_stores_the_original_file_as_an_artifact()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var s = Guid.NewGuid().ToString("N")[..8];
         var (client, project, token) = await SeedProjectTokenAsync(s);
         var http = _fx.Factory!.CreateClient();
@@ -257,7 +257,7 @@ public class TestResultsIngestIntegrationTests
     [SkippableFact]
     public async Task Raw_endpoint_rejects_an_unrecognised_document()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var s = Guid.NewGuid().ToString("N")[..8];
         var (client, project, token) = await SeedProjectTokenAsync(s);
 
@@ -274,7 +274,7 @@ public class TestResultsIngestIntegrationTests
     [SkippableFact]
     public async Task Evidence_for_one_commit_converges_on_one_build_despite_version_mismatch()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var s = Guid.NewGuid().ToString("N")[..8];
         var (client, project, token) = await SeedProjectTokenAsync(s);
 

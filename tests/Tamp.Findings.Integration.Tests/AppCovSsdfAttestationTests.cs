@@ -126,7 +126,7 @@ public class AppCovSsdfAttestationTests
     [SkippableFact]
     public async Task Missing_project_empty_project_and_unmatched_commit()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         using var scope = _fx.Scope();
         var db = _fx.Db(scope);
         var b = scope.ServiceProvider.GetRequiredService<SsdfAttestationBuilder>();
@@ -146,7 +146,7 @@ public class AppCovSsdfAttestationTests
     [SkippableFact]
     public async Task Bare_build_reports_no_and_partial_with_manual_rows()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var d = await BuildAsync(new Scenario { Tests = true, TestsFailed = 2, VdpEmail = "sec@example.test", Vuln = false }, "own");
         Assert.NotNull(d.Build);
         Assert.Equal("Manual", S(d, "PO.1.1"));
@@ -171,7 +171,7 @@ public class AppCovSsdfAttestationTests
     [SkippableFact]
     public async Task Fully_evidenced_build_attests_yes()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var d = await BuildAsync(new Scenario
         {
             Sbom = true, SbomTools = true, Provenance = "slsa", ProvenanceVerified = true, Sast = true, Iac = true, Dast = true, Tests = true,
@@ -201,7 +201,7 @@ public class AppCovSsdfAttestationTests
     [SkippableFact]
     public async Task Evidence_branches_for_provenance_licences_sast_dast_and_iac()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var unverified = await BuildAsync(new Scenario { Sbom = true, Provenance = "in-toto", Unknown = 4 });
         Assert.Equal("Partial", S(unverified, "PS.2.1"));
         Assert.Contains("NOT verified", E(unverified, "PS.2.1"));

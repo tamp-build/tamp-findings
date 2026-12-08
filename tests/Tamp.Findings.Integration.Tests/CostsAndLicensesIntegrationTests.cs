@@ -26,7 +26,7 @@ public class CostsAndLicensesIntegrationTests
     [SkippableFact]
     public async Task A_paid_vendor_in_the_sbom_is_matched()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -42,7 +42,7 @@ public class CostsAndLicensesIntegrationTests
     [SkippableFact]
     public async Task An_unpriced_product_is_counted_rather_than_treated_as_zero()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // The failure this screen exists to avoid. A product with no recorded
         // cost silently contributing zero would make the total read as complete
@@ -61,7 +61,7 @@ public class CostsAndLicensesIntegrationTests
     [SkippableFact]
     public async Task A_recorded_cost_reaches_the_total()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -80,7 +80,7 @@ public class CostsAndLicensesIntegrationTests
     [SkippableFact]
     public async Task Currencies_are_reported_separately_rather_than_summed()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // Adding USD to EUR because both are numbers is exactly the error a
         // budget screen must not make.
@@ -104,7 +104,7 @@ public class CostsAndLicensesIntegrationTests
     [SkippableFact]
     public async Task A_cost_recorded_long_ago_is_flagged_stale()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // A renewal estimate built on a three-year-old figure is worse than no
         // estimate, because it looks like one.
@@ -124,7 +124,7 @@ public class CostsAndLicensesIntegrationTests
     [SkippableFact]
     public async Task A_disabled_entry_stops_matching()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -142,7 +142,7 @@ public class CostsAndLicensesIntegrationTests
     [SkippableFact]
     public async Task A_package_in_two_components_is_one_licence_obligation()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // Counting it twice would make a single AGPL dependency look like an
         // epidemic, and the screen's job is to make the real one findable.
@@ -158,7 +158,7 @@ public class CostsAndLicensesIntegrationTests
     [SkippableFact]
     public async Task Denied_licences_sort_above_unknown_ones()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // Unknown is usually the longest list, and burying the denied rows
         // under it is how a denied row goes unread.
@@ -174,7 +174,7 @@ public class CostsAndLicensesIntegrationTests
     [SkippableFact]
     public async Task A_package_with_no_declared_licence_is_an_obligation_not_a_pass()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // A blank licence field is "nobody looked", not "permissive". Same rule
         // as a gate with no scan.
@@ -191,7 +191,7 @@ public class CostsAndLicensesIntegrationTests
     [SkippableFact]
     public async Task Permissive_packages_are_tallied_but_not_listed()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // The list has a job: say what places a condition on shipping. The
         // majority that does not belongs in a count, not in rows.
@@ -208,7 +208,7 @@ public class CostsAndLicensesIntegrationTests
     [SkippableFact]
     public async Task A_project_with_no_sbom_reports_nothing_rather_than_all_clear()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -227,7 +227,7 @@ public class CostsAndLicensesIntegrationTests
     [SkippableFact]
     public async Task An_over_broad_prefix_is_refused()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // A one-character prefix matches most of an SBOM, and this screen
         // reports what it matches as a cost.
@@ -244,7 +244,7 @@ public class CostsAndLicensesIntegrationTests
     [SkippableFact]
     public async Task A_built_in_entry_cannot_be_deleted()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // Deleting it would only bring it back on the next upgrade, with the
         // operator's recorded cost gone.
@@ -261,7 +261,7 @@ public class CostsAndLicensesIntegrationTests
     [SkippableFact]
     public async Task Re_seeding_does_not_overwrite_a_recorded_cost()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // An upgrade adds vendors. It must not undo what somebody entered about
         // their own contract.
@@ -283,7 +283,7 @@ public class CostsAndLicensesIntegrationTests
     [SkippableFact]
     public async Task Re_saving_an_unchanged_cost_does_not_refresh_its_date()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // Otherwise opening and saving the dialog launders a three-year-old
         // figure into a fresh one, and the staleness flag becomes decoration.
@@ -304,7 +304,7 @@ public class CostsAndLicensesIntegrationTests
     [SkippableFact]
     public async Task A_lead_dev_cannot_set_a_cost()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -321,7 +321,7 @@ public class CostsAndLicensesIntegrationTests
     [SkippableFact]
     public async Task With_no_approval_required_every_paid_product_reads_as_approved()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // Approved is true when the policy does not ask the question, so a
         // caller can read it without also checking ApprovalRequired.
@@ -338,7 +338,7 @@ public class CostsAndLicensesIntegrationTests
     [SkippableFact]
     public async Task An_unapproved_vendor_is_a_violation_when_the_policy_asks()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         await SetPolicyAsync(world, paid: new PaidComponentRules { RequireApproval = true });
@@ -355,7 +355,7 @@ public class CostsAndLicensesIntegrationTests
     [SkippableFact]
     public async Task An_approved_vendor_is_not_a_violation()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         await SetPolicyAsync(world, paid: new PaidComponentRules
@@ -377,7 +377,7 @@ public class CostsAndLicensesIntegrationTests
     [SkippableFact]
     public async Task Unapproved_products_sort_above_expensive_ones()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // A policy violation outranks how much anything costs.
         var world = await SeedAsync();
@@ -402,7 +402,7 @@ public class CostsAndLicensesIntegrationTests
     [SkippableFact]
     public async Task A_policy_denylist_reclassifies_a_permissive_licence()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // The screen and the score have to agree, and both now read the policy.
         var world = await SeedAsync();
@@ -420,7 +420,7 @@ public class CostsAndLicensesIntegrationTests
     [SkippableFact]
     public async Task A_policy_allowlist_clears_a_licence_the_table_denies()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         await SetPolicyAsync(world, licenses: new LicenseRules { Allow = ["AGPL-3.0"] });
