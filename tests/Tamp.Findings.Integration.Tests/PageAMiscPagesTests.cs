@@ -173,34 +173,33 @@ public class PageAMiscPagesTests
         await using var h = await PageAHost.ForAsync(_fx, w.Admin, "/c/x/p/y/build/abc1234");
         var scope = (RouteScope)h.Services.GetService(typeof(RouteScope))!;
 
-        // Portfolio scope: no project tabs.
+        // TFND-270: the header and account menu render STATICALLY in the real
+        // app, where @onclick is never wired. This renderer would happily run
+        // such handlers, which is how dead tabs passed this test before. So:
+        // nothing in either may carry an event handler; everything is a link.
         scope.Clear();
         var header = await h.OpenCascadedAsync<AppHeader>();
         header.Expect("copy link");
-        await header.ClickButtonAsync("comfortable");
-        await header.ClickButtonAsync("compact");
-        await header.ClickButtonAsync("copy link");
+        header.Expect("comfortable");
+        Assert.DoesNotContain(header.Tree().Descendants(), n => n.Events.Count > 0);
 
-        // Project + build scope: every tab, deltas toggle, canonical chip.
+        // Project + build scope: every tab is a link to its screen.
         scope.SetProject(w.Client.Name, w.Project.Name, "abc1234");
         header.Expect("anonical");
-        await header.ClickButtonAsync("comfortable");
-        foreach (var tab in new[] { "Portfolio", "Poam", "Vex", "Attestation", "Policy", "Keys", "System" })
-        {
-            var el = header.Tree().Descendants().FirstOrDefault(n => n.Events.ContainsKey("onclick") && n.Text.Contains(tab, StringComparison.OrdinalIgnoreCase) && n.Tag != "button" || (n.Tag == "button" && n.Text.Contains(tab, StringComparison.OrdinalIgnoreCase)));
-            if (el is not null) await header.ClickAsync(el.Text);
-        }
+        var tabs = header.Tree().Descendants().Where(n => n.Attr("role") == "tab").ToList();
+        Assert.All(tabs, t => Assert.Equal("a", t.Tag));
+        Assert.All(tabs, t => Assert.StartsWith("/", t.Attr("href")));
+        Assert.Contains(tabs, t => t.Attr("href") == "/portfolio");
         scope.SetExplorer("sast", null);
-        foreach (var btn in header.Tree().Descendants().Where(n => n.Tag == "button" && n.Events.ContainsKey("onclick")).Select(n => n.Text).Distinct().ToList())
-            await header.ClickAsync(btn);
+        Assert.Contains(header.Tree().Descendants(), n => n.Attr("role") == "tab" && n.Text == "sast");
+        Assert.DoesNotContain(header.Tree().Descendants(), n => n.Events.Count > 0);
 
-        // Account menu opens and closes.
+        // Account menu: a <details> the browser opens itself.
         var menu = await h.OpenCascadedAsync<AccountMenu>();
-        await menu.ClickRowAsync("button", w.Admin.Login);
         menu.Expect("Sign out");
-        await menu.ClickRowAsync("a", "Sign out");
+        Assert.Contains(menu.Tree().Descendants(), n => n.Tag == "details");
+        Assert.DoesNotContain(menu.Tree().Descendants(), n => n.Events.Count > 0);
         scope.Clear();
-        await menu.ClickRowAsync("button", w.Admin.Login);
         menu.Expect("Sign out");
 
         // Sidebar at three scope depths.

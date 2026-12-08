@@ -1,12 +1,16 @@
 @inherits LayoutComponentBase
 @inject ViewPreferences Prefs
-@implements IDisposable
 
 @* A flex row: fixed sidebar, main column filling the rest.
 
    Per ADR 0003 there is no min-width. Below the dense breakpoint the row
    becomes a column — sidebar above content — so the page reflows instead of
-   scrolling in two dimensions. *@
+   scrolling in two dimensions.
+
+   This layout renders STATICALLY: pages opt into interactivity one by one
+   and nothing here ever gets a circuit. So nothing in the shell may depend
+   on @onclick or OnAfterRender — the density class comes from a cookie the
+   server reads on the request (TFND-270). *@
 
 <div class="layout @Prefs.DensityClass">
     <Sidebar />
@@ -17,18 +21,3 @@
         </div>
     </main>
 </div>
-
-@code {
-    protected override void OnInitialized() => Prefs.Changed += Refresh;
-
-    protected override async Task OnAfterRenderAsync(bool firstRender)
-    {
-        // Only after the first INTERACTIVE render: during prerender there is
-        // no browser to read localStorage from and the interop call throws.
-        if (firstRender) await Prefs.LoadAsync();
-    }
-
-    private void Refresh() => InvokeAsync(StateHasChanged);
-
-    public void Dispose() => Prefs.Changed -= Refresh;
-}

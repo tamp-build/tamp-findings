@@ -244,6 +244,8 @@ code, kbd, samp, pre { font-family: var(--font-mono); }
   white-space: nowrap;
 }
 .tab:hover { color: var(--color-text); background: var(--hover-nav); }
+/* Header tabs are links (TFND-270): keep them looking like tabs, not links. */
+a.tab { display: inline-block; text-decoration: none; }
 .tab--active {
   background: var(--color-bg);
   color: var(--color-text);
@@ -524,6 +526,10 @@ code, kbd, samp, pre { font-family: var(--font-mono); }
   color: inherit; font: inherit;
 }
 .account__login { font-size: var(--text-secondary); }
+/* The trigger is a <summary> (TFND-270): drop the native disclosure marker. */
+summary.account__trigger { list-style: none; }
+summary.account__trigger::-webkit-details-marker { display: none; }
+summary.account__trigger:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
 
 .avatar {
   display: inline-flex; align-items: center; justify-content: center;
@@ -534,8 +540,6 @@ code, kbd, samp, pre { font-family: var(--font-mono); }
 }
 .avatar--lg { width: 32px; height: 32px; font-size: var(--text-secondary); }
 
-/* Sits under the menu so a click anywhere else closes it. */
-.account__scrim { position: fixed; inset: 0; z-index: 40; }
 
 .account__menu {
   position: absolute; right: 0; top: calc(100% + var(--space-2));

@@ -2,24 +2,39 @@
    and -1px bottom margin so it merges with the content below.
 
    System is marked separately because it is instance-level, outside any
-   client or project scope, and the design says so visually. *@
+   client or project scope, and the design says so visually.
+
+   A tab with an Href renders as a LINK, not a button. That is not a style
+   choice: the app header renders statically (no @rendermode on the layout,
+   ADR 0003's per-page interactivity), and an @onclick there is never wired
+   up — every header tab was dead until TFND-270. A link navigates in any
+   render mode. Tabs without an Href (in-page switchers on interactive pages)
+   keep the button and OnSelect. *@
 
 <div class="tabs @Class" role="tablist">
     @foreach (var item in Items)
     {
-        <button type="button" role="tab"
-                class="tab @(item.Key == Active ? "tab--active" : null) @(item.System ? "tab--system" : null)"
-                aria-selected="@((item.Key == Active).ToString().ToLowerInvariant())"
-                @onclick="() => OnSelect.InvokeAsync(item.Key)">
-            @item.Label
-        </button>
+        var css = $"tab {(item.Key == Active ? "tab--active" : null)} {(item.System ? "tab--system" : null)}";
+        var selected = (item.Key == Active).ToString().ToLowerInvariant();
+        if (item.Href is not null)
+        {
+            <a role="tab" class="@css" aria-selected="@selected" href="@item.Href"
+               aria-current="@(item.Key == Active ? "page" : null)">@item.Label</a>
+        }
+        else
+        {
+            <button type="button" role="tab" class="@css" aria-selected="@selected"
+                    @onclick="() => OnSelect.InvokeAsync(item.Key)">
+                @item.Label
+            </button>
+        }
     }
 </div>
 
 @code {
     // Label is a LocalizedString: tabs are chrome and their text always
     // comes from the catalogue.
-    public sealed record TabItem(string Key, Microsoft.Extensions.Localization.LocalizedString Label, bool System = false);
+    public sealed record TabItem(string Key, Microsoft.Extensions.Localization.LocalizedString Label, bool System = false, string? Href = null);
 
     [Parameter, EditorRequired] public IReadOnlyList<TabItem> Items { get; set; } = [];
     [Parameter] public string? Active { get; set; }
