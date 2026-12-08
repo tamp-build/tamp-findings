@@ -37,7 +37,7 @@ public class ApiBAgentTokenEndpointTests
     [SkippableFact]
     public async Task An_admin_mints_a_project_scoped_token_and_the_plaintext_comes_back_once()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var admin = await AdminAsync();
         var tree = await ClientProjectAsync(_fx);
 
@@ -61,7 +61,7 @@ public class ApiBAgentTokenEndpointTests
     [SkippableFact]
     public async Task A_client_scoped_token_can_be_minted_too()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var admin = await AdminAsync();
         var tree = await ClientProjectAsync(_fx);
 
@@ -76,7 +76,7 @@ public class ApiBAgentTokenEndpointTests
     [SkippableFact]
     public async Task The_minted_token_actually_works_at_the_mcp_endpoint()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // The point of the whole ticket: a token obtained WITHOUT a browser can
         // drive the agent surface. Anything less and the route is decoration.
@@ -101,7 +101,7 @@ public class ApiBAgentTokenEndpointTests
     [SkippableFact]
     public async Task A_role_can_be_asked_for_and_an_unknown_one_is_refused()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var admin = await AdminAsync();
         var tree = await ClientProjectAsync(_fx);
 
@@ -122,7 +122,7 @@ public class ApiBAgentTokenEndpointTests
     [SkippableFact]
     public async Task InfoSecOfficer_is_still_refused_over_HTTP()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // TFND-242 / ADR 0019 §6: no agent carries AcceptRisk, because accepting
         // risk is an Authorizing Official's signature. The guarantee was already
@@ -142,7 +142,7 @@ public class ApiBAgentTokenEndpointTests
     [SkippableFact]
     public async Task A_viewer_cannot_mint_one()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // Minting access needs AssignRoles — the capability that grants access,
         // not the one that manages CI keys. An agent token is a standing grant
@@ -159,7 +159,7 @@ public class ApiBAgentTokenEndpointTests
     [SkippableFact]
     public async Task An_anonymous_caller_cannot_mint_one()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var tree = await ClientProjectAsync(_fx);
 
         var response = await Http(_fx, null).PostAsJsonAsync(
@@ -171,7 +171,7 @@ public class ApiBAgentTokenEndpointTests
     [SkippableFact]
     public async Task A_blank_name_is_refused_because_a_revoke_decision_needs_a_label()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var admin = await AdminAsync();
         var tree = await ClientProjectAsync(_fx);
 
@@ -184,7 +184,7 @@ public class ApiBAgentTokenEndpointTests
     [SkippableFact]
     public async Task Revoking_stops_the_token_resolving()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var admin = await AdminAsync();
         var tree = await ClientProjectAsync(_fx);
 
@@ -206,7 +206,7 @@ public class ApiBAgentTokenEndpointTests
     [SkippableFact]
     public async Task Minting_is_audited_as_an_access_decision()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // An agent token is a standing grant, so issuing one is an access event
         // whichever surface issued it.

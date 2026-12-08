@@ -47,7 +47,7 @@ public class ComplianceProfileIntegrationTests
     [SkippableFact]
     public async Task A_profile_carries_the_framework_its_computed_controls_and_a_template()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var (projectId, _, _) = await SeedAsync(withFramework: true, withTemplate: true);
 
         using var scope = _fx.Scope();
@@ -78,7 +78,7 @@ public class ComplianceProfileIntegrationTests
     [SkippableFact]
     public async Task A_project_layer_assertion_dispositions_a_control()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var (projectId, _, _) = await SeedAsync(withFramework: true, withTemplate: false);
 
         // Pick a real in-scope control that starts Unmapped (no template layer here).
@@ -125,7 +125,7 @@ public class ComplianceProfileIntegrationTests
     [SkippableFact]
     public async Task A_project_with_no_framework_and_no_template_has_no_profile()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var (projectId, _, _) = await SeedAsync(withFramework: false, withTemplate: false);
 
         using var scope = _fx.Scope();
@@ -136,7 +136,7 @@ public class ComplianceProfileIntegrationTests
     [SkippableFact]
     public async Task The_endpoint_returns_the_profile_for_a_project_token()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var (projectId, _, userId) = await SeedAsync(withFramework: true, withTemplate: true);
         var plaintext = await MintProjectAsync(projectId, userId);
 
@@ -153,7 +153,7 @@ public class ComplianceProfileIntegrationTests
     [SkippableFact]
     public async Task The_endpoint_rejects_a_missing_token_with_401()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         using var http = _fx.Factory!.CreateClient();
         var resp = await http.GetAsync("/projects/self/compliance-profile");
         Assert.Equal(HttpStatusCode.Unauthorized, resp.StatusCode);
@@ -164,7 +164,7 @@ public class ComplianceProfileIntegrationTests
     {
         // 'self' is ambiguous for a client token — refused as not-found, never a
         // confirmation of which projects exist under the client.
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var (_, clientId, userId) = await SeedAsync(withFramework: true, withTemplate: true);
         string plaintext;
         using (var scope = _fx.Scope())

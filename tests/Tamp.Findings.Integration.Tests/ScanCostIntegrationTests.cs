@@ -15,7 +15,7 @@ public class ScanCostIntegrationTests
     [SkippableFact]
     public async Task Costs_usage_against_the_price_in_effect_when_it_ran()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var s = Guid.NewGuid().ToString("N")[..8];
         Guid projectId;
         using (var scope = _fx.Scope())
@@ -67,7 +67,7 @@ public class ScanCostIntegrationTests
     [SkippableFact]
     public async Task An_unpriced_model_is_surfaced_not_silently_zero()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var s = Guid.NewGuid().ToString("N")[..8];
         Guid projectId;
         using (var scope = _fx.Scope())

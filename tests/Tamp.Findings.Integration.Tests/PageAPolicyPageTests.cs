@@ -14,7 +14,7 @@ public class PageAPolicyPageTests
     [SkippableFact]
     public async Task Admin_duplicates_edits_previews_saves_and_deletes_a_policy()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageAWorld.SeedAsync(_fx);
         await using var h = await PageAHost.ForAsync(_fx, w.Admin, "/c/x/p/y/settings/policy");
         var page = await h.OpenAsync<Policy>(w.Of(w.Project));
@@ -96,7 +96,7 @@ public class PageAPolicyPageTests
     [SkippableFact]
     public async Task Architect_can_duplicate_but_not_edit_and_unknown_project_renders_empty()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageAWorld.SeedAsync(_fx);
         await using var h = await PageAHost.ForAsync(_fx, w.Architect, "/c/x/p/y/settings/policy");
         var page = await h.OpenAsync<Policy>(w.Of(w.Project));

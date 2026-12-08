@@ -35,7 +35,7 @@ public class PageASystemAdminTests
     [SkippableFact]
     public async Task Users_panel_renders_states_and_admin_actions_work()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var (admin, pending, lead, client) = await SeedAsync();
         await using var h = await PageAHost.ForAsync(_fx, admin, "/system/users");
         var page = await h.OpenAsync<SystemAdmin>(("Panel", "users"));
@@ -62,7 +62,7 @@ public class PageASystemAdminTests
     [SkippableFact]
     public async Task Non_admin_sees_read_only_users_panel()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var (_, _, lead, _) = await SeedAsync();
         await using var h = await PageAHost.ForAsync(_fx, lead, "/system/users");
         var page = await h.OpenAsync<SystemAdmin>(("Panel", "users"));
@@ -75,7 +75,7 @@ public class PageASystemAdminTests
     [SkippableFact]
     public async Task Anonymous_viewer_gets_read_only_panels()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         await using var h = await PageAHost.ForAsync(_fx, null, "/system/audit");
         var page = await h.OpenAsync<SystemAdmin>(("Panel", "audit"));
         page.Expect("READ ONLY");
@@ -84,7 +84,7 @@ public class PageASystemAdminTests
     [SkippableFact]
     public async Task Unknown_panel_offers_a_way_back()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var (admin, _, _, _) = await SeedAsync();
         await using var h = await PageAHost.ForAsync(_fx, admin, "/system/zzz");
         var page = await h.OpenAsync<SystemAdmin>(("Panel", "zzz"));
@@ -96,7 +96,7 @@ public class PageASystemAdminTests
     [SkippableFact]
     public async Task Authentication_panel_manages_providers_and_sign_in_policy()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var (admin, _, _, _) = await SeedAsync();
         await using var h = await PageAHost.ForAsync(_fx, admin, "/system/authentication");
         var page = await h.OpenAsync<SystemAdmin>(("Panel", "authentication"));
@@ -140,7 +140,7 @@ public class PageASystemAdminTests
     [SkippableFact]
     public async Task Scanners_panel_toggles_and_saves_expected_scanners()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var (admin, _, _, _) = await SeedAsync();
         await using var h = await PageAHost.ForAsync(_fx, admin, "/system/scanners");
         var page = await h.OpenAsync<SystemAdmin>(("Panel", "scanners"));
@@ -155,7 +155,7 @@ public class PageASystemAdminTests
     [SkippableFact]
     public async Task Paid_components_panel_edits_and_adds_vendors()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var (admin, _, _, _) = await SeedAsync();
         await using var h = await PageAHost.ForAsync(_fx, admin, "/system/paid-components");
         var page = await h.OpenAsync<SystemAdmin>(("Panel", "paid-components"));
@@ -187,7 +187,7 @@ public class PageASystemAdminTests
     [SkippableFact]
     public async Task Settings_panel_saves_and_audit_panel_filters()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var (admin, _, _, _) = await SeedAsync();
         await using var h = await PageAHost.ForAsync(_fx, admin, "/system/settings");
         var page = await h.OpenAsync<SystemAdmin>(("Panel", "settings"));

@@ -45,7 +45,7 @@ public class ApiASuppressionsTests
     [SkippableFact]
     public async Task Create_single_finding_suppression_binds_the_row_to_the_findings_project()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
 
         var resp = await w.Admin.PostAsJsonAsync("/suppressions", Req(SuppressionScope.SingleFinding, findingId: w.FindingId));
@@ -67,7 +67,7 @@ public class ApiASuppressionsTests
     [SkippableFact]
     public async Task Create_rule_scoped_suppressions_require_a_project_and_their_fields()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         var rule = "R-" + Sfx();
 
@@ -93,7 +93,7 @@ public class ApiASuppressionsTests
     [SkippableFact]
     public async Task Create_requires_reason_and_a_future_expiry()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
 
         var noReason = await w.Admin.PostAsJsonAsync("/suppressions", Req(SuppressionScope.SingleFinding, findingId: w.FindingId, reason: "  "));
@@ -112,7 +112,7 @@ public class ApiASuppressionsTests
     [SkippableFact]
     public async Task Create_is_gated_by_the_authenticated_users_capability_at_the_target_scope()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         var other = await SeedAsync();
 
@@ -145,7 +145,7 @@ public class ApiASuppressionsTests
     [SkippableFact]
     public async Task List_filters_active_rule_and_project_with_client_and_instance_wide_rows()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         var other = await SeedAsync();
         var rule = "LR-" + Sfx();
@@ -199,7 +199,7 @@ public class ApiASuppressionsTests
     [SkippableFact]
     public async Task Delete_withdraws_the_suppression_and_reopens_the_finding()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         var created = await BodyAsync(await w.Admin.PostAsJsonAsync("/suppressions", Req(SuppressionScope.SingleFinding, findingId: w.FindingId)));
         var id = created.GetProperty("id").GetGuid();

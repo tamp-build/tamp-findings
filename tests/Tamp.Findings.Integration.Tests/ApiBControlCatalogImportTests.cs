@@ -97,7 +97,7 @@ public class ApiBControlCatalogImportTests
     [SkippableFact]
     public async Task An_uploaded_catalog_becomes_the_current_one_and_reports_what_it_holds()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         await RestoringCatalogAsync(async () =>
         {
             var admin = await AdminAsync();
@@ -129,7 +129,7 @@ public class ApiBControlCatalogImportTests
     [SkippableFact]
     public async Task Re_uploading_the_same_bytes_changes_nothing_and_says_so()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         await RestoringCatalogAsync(async () =>
         {
             var admin = await AdminAsync();
@@ -155,7 +155,7 @@ public class ApiBControlCatalogImportTests
     [SkippableFact]
     public async Task The_prior_catalog_is_retained_so_a_signed_attestation_stays_reproducible()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         await RestoringCatalogAsync(async () =>
         {
             var admin = await AdminAsync();
@@ -183,7 +183,7 @@ public class ApiBControlCatalogImportTests
     [SkippableFact]
     public async Task Without_profiles_nothing_claims_baseline_membership()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         await RestoringCatalogAsync(async () =>
         {
             // Uploading a catalog alone is allowed — it still carries every control and
@@ -205,7 +205,7 @@ public class ApiBControlCatalogImportTests
     [SkippableFact]
     public async Task A_catalog_with_no_controls_is_refused()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         await RestoringCatalogAsync(async () =>
         {
             // It parses perfectly. Accepting it would retire the real catalog and quietly
@@ -228,7 +228,7 @@ public class ApiBControlCatalogImportTests
     [SkippableFact]
     public async Task A_file_that_is_not_an_OSCAL_catalog_is_refused_and_says_what_it_was_not()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         await RestoringCatalogAsync(async () =>
         {
             var admin = await AdminAsync();
@@ -249,7 +249,7 @@ public class ApiBControlCatalogImportTests
     [SkippableFact]
     public async Task A_request_with_no_file_is_refused()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var admin = await AdminAsync();
 
         var response = await admin.PostAsync("/system/control-catalog", new MultipartFormDataContent());
@@ -260,7 +260,7 @@ public class ApiBControlCatalogImportTests
     [SkippableFact]
     public async Task An_auditor_cannot_replace_the_catalog()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // Importing a catalog replaces instance-wide reference content that every client
         // and project resolves against — the same authority that applies a policy pack
@@ -278,7 +278,7 @@ public class ApiBControlCatalogImportTests
     [SkippableFact]
     public async Task An_anonymous_caller_cannot_replace_the_catalog()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var response = await Http(_fx, null).PostAsync("/system/control-catalog", Upload(Catalog));
 
@@ -288,7 +288,7 @@ public class ApiBControlCatalogImportTests
     [SkippableFact]
     public async Task The_import_is_audited_with_what_it_brought_in()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         await RestoringCatalogAsync(async () =>
         {
             var admin = await AdminAsync();

@@ -97,7 +97,7 @@ public class PageBClientDeleteTests : IDisposable
     [SkippableFact]
     public async Task An_admin_is_offered_the_delete()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var name = await SignInWithAClientAsync(admin: true);
 
         var page = RenderFor(name);
@@ -108,7 +108,7 @@ public class PageBClientDeleteTests : IDisposable
     [SkippableFact]
     public async Task An_architect_on_the_client_cannot_use_it()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // The page's other admin-ish gate (_canEdit) uses Capability.CreateProject, which
         // an Architect holds. Reusing it for delete would let whoever may add a project to
@@ -133,7 +133,7 @@ public class PageBClientDeleteTests : IDisposable
     [SkippableFact]
     public async Task The_confirm_button_stays_disabled_until_the_name_is_echoed_exactly()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var name = await SignInWithAClientAsync(admin: true);
         var page = RenderFor(name);
 

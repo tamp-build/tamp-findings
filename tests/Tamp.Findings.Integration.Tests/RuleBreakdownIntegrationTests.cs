@@ -22,7 +22,7 @@ public class RuleBreakdownIntegrationTests
     [SkippableFact]
     public async Task Findings_collapse_into_one_row_per_rule()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -37,7 +37,7 @@ public class RuleBreakdownIntegrationTests
     [SkippableFact]
     public async Task The_worst_rule_sorts_first_even_when_a_nit_is_more_common()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // Ordering by count alone would put 200 style nits above a single
         // critical, which is the exact failure mode of a severity-only count in
@@ -56,7 +56,7 @@ public class RuleBreakdownIntegrationTests
     [SkippableFact]
     public async Task A_rule_carries_its_own_title_rather_than_only_an_id()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // Nobody knows what S6966 is, and the scanner already told us.
         var world = await SeedAsync();
@@ -72,7 +72,7 @@ public class RuleBreakdownIntegrationTests
     [SkippableFact]
     public async Task A_rule_concentrated_in_one_file_is_flagged_as_such()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // It changes what the fix is: 40 hits in one file is usually one bad
         // pattern to correct once, the same count across 40 files is a habit.
@@ -94,7 +94,7 @@ public class RuleBreakdownIntegrationTests
     [SkippableFact]
     public async Task A_rule_counts_the_files_it_spans()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -109,7 +109,7 @@ public class RuleBreakdownIntegrationTests
     [SkippableFact]
     public async Task Scanners_outside_the_requested_set_are_excluded()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // Mixing a Roslyn rule and a ZAP alert in one ranked list invites
         // comparing counts that mean different things.
@@ -127,7 +127,7 @@ public class RuleBreakdownIntegrationTests
     [SkippableFact]
     public async Task Closed_findings_do_not_appear()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -141,7 +141,7 @@ public class RuleBreakdownIntegrationTests
     [SkippableFact]
     public async Task Drilling_into_a_rule_lists_every_occurrence_by_file()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // Within one rule the severity is usually constant, so severity
         // ordering would be arbitrary while file ordering lets a reader work
@@ -162,7 +162,7 @@ public class RuleBreakdownIntegrationTests
     [SkippableFact]
     public async Task A_rule_that_fires_nowhere_returns_nothing_rather_than_throwing()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();

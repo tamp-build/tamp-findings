@@ -48,7 +48,7 @@ public class ScoreSnapshotIntegrationTests
     [SkippableFact]
     public async Task RecordForBuild_writes_a_snapshot_with_score_and_policy()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var (projectId, _, builds) = await SeedTwoBuildsAsync();
 
         using (var scope = _fx.Scope())
@@ -70,7 +70,7 @@ public class ScoreSnapshotIntegrationTests
     [SkippableFact]
     public async Task Portfolio_trend_reads_the_snapshot_scores()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var (projectId, projectName, builds) = await SeedTwoBuildsAsync();
 
         double s0, s1;
@@ -96,7 +96,7 @@ public class ScoreSnapshotIntegrationTests
     [SkippableFact]
     public async Task A_snapshot_from_a_different_policy_is_ignored_and_recomputed()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var (projectId, projectName, builds) = await SeedTwoBuildsAsync();
 
         using (var scope = _fx.Scope())
@@ -123,7 +123,7 @@ public class ScoreSnapshotIntegrationTests
     [SkippableFact]
     public async Task Findings_ingest_writes_a_snapshot_for_the_build()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var s = Guid.NewGuid().ToString("N")[..8];
         Guid projectId, userId; string clientName, projectNm;
         using (var scope = _fx.Scope())

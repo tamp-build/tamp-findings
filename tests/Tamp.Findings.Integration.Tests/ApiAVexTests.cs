@@ -45,7 +45,7 @@ public class ApiAVexTests
     [SkippableFact]
     public async Task Create_and_list_statements_with_retired_filter()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         var url = $"/projects/{w.Tree.ProjectId}/vex-statements";
         var s = Sfx();
@@ -83,7 +83,7 @@ public class ApiAVexTests
     [SkippableFact]
     public async Task Create_enforces_validation_capabilities_and_uniqueness()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         var url = $"/projects/{w.Tree.ProjectId}/vex-statements";
         var s = Sfx();
@@ -114,7 +114,7 @@ public class ApiAVexTests
     [SkippableFact]
     public async Task Update_changes_status_in_place_and_refuses_retired_statements()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         var url = $"/projects/{w.Tree.ProjectId}/vex-statements";
         var s = Sfx();
@@ -150,7 +150,7 @@ public class ApiAVexTests
     [SkippableFact]
     public async Task Retire_requires_publish_capability_and_an_existing_statement()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         var url = $"/projects/{w.Tree.ProjectId}/vex-statements";
         var made = await BodyAsync(await w.Admin.PostAsJsonAsync(url, Draft($"CVE-R-{Sfx()}")));
@@ -167,7 +167,7 @@ public class ApiAVexTests
     [SkippableFact]
     public async Task Cyclonedx_import_maps_states_and_justifications_and_upserts()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         var url = $"/projects/{w.Tree.ProjectId}/vex-statements/ingest-cdx";
         var s = Sfx();
@@ -235,7 +235,7 @@ public class ApiAVexTests
     [SkippableFact]
     public async Task Cyclonedx_import_rejects_bad_documents_and_denied_actors()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         var url = $"/projects/{w.Tree.ProjectId}/vex-statements/ingest-cdx";
 

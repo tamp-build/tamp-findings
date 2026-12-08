@@ -76,7 +76,7 @@ public class BuildIdentityIntegrationTests
     [InlineData("linux")]   // flavored: the old (project, flavor, version) unique index would have rejected the second build
     public async Task Two_commits_with_the_same_version_string_are_two_builds_and_neither_overwrites_the_other(string? flavor)
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
 
         var first = await PostGateAsync(w, "2026.10", Sha('a'), "pass", flavor);
@@ -95,7 +95,7 @@ public class BuildIdentityIntegrationTests
     [SkippableFact]
     public async Task The_same_commit_under_different_version_strings_is_one_build()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         var full = "6648825947dbe6bc1dbbbed01f7ef2f37804a9e9";
 
@@ -110,7 +110,7 @@ public class BuildIdentityIntegrationTests
     [SkippableFact]
     public async Task A_build_created_before_its_commit_was_known_is_adopted_by_the_commit()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
 
         var noSha = await PostGateAsync(w, "3.0.0", null, "pass");
@@ -123,7 +123,7 @@ public class BuildIdentityIntegrationTests
     [SkippableFact]
     public async Task Without_a_commit_the_version_string_still_identifies_the_build()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
 
         var a = await PostGateAsync(w, "4.0.0", null, "pass");
@@ -136,7 +136,7 @@ public class BuildIdentityIntegrationTests
     [SkippableFact]
     public async Task A_pull_request_build_never_adopts_the_main_build_with_the_same_version()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
 
         var main = await PostGateAsync(w, "5.0.0", Sha('d'), "pass");

@@ -21,7 +21,7 @@ public class PageAExtraBranchTests
     [SkippableFact]
     public async Task Every_data_page_reports_unavailable_rather_than_an_empty_state_when_the_database_is_unreachable()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageAWorld.SeedAsync(_fx);
 
         var cases = new (Type Page, (string, object?)[] Args)[]
@@ -62,7 +62,7 @@ public class PageAExtraBranchTests
     [SkippableFact]
     public async Task Policy_preview_shows_before_after_bands_and_unscored_projects()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageAWorld.SeedAsync(_fx);
         await PageAIngest.IngestBuildAsync(_fx, w, $"{w.S}prev1");
 
@@ -112,7 +112,7 @@ public class PageAExtraBranchTests
     [SkippableFact]
     public async Task Project_key_card_recycles_directly_and_through_a_second_approver()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageAWorld.SeedAsync(_fx);
         ProjectRef project;
         using (var scope = _fx.Scope())
@@ -198,7 +198,7 @@ public class PageAExtraBranchTests
     [SkippableFact]
     public async Task Project_hub_shows_container_images_and_overdue_poam()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageAWorld.SeedAsync(_fx);
         var sha = $"{w.S}imgbuild";
         await PageAIngest.IngestBuildAsync(_fx, w, sha);
@@ -230,7 +230,7 @@ public class PageAExtraBranchTests
     [SkippableFact]
     public async Task Base_image_card_colours_age_bands_and_explains_missing_data()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageAWorld.SeedAsync(_fx);
         var now = DateTimeOffset.UtcNow;
         var rows = new List<ContainerImageRow>

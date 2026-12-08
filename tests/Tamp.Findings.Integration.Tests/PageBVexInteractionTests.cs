@@ -24,7 +24,7 @@ public sealed class PageBVexInteractionTests(DatabaseFixture fx)
     [SkippableFact]
     public async Task Author_edit_and_retire_a_statement()
     {
-        Skip.IfNot(_fx.Available, "TAMP_FINDINGS_TEST_DB not set");
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageBWorld.GetAsync(_fx);
         var (name, pid) = await w.NewProjectAsync("vexa");
         await using var page = await PageBRenderHost.RenderAsync<VexPage>(w, P(w, name));
@@ -79,7 +79,7 @@ public sealed class PageBVexInteractionTests(DatabaseFixture fx)
     [SkippableFact]
     public async Task Publication_request_is_decided_by_an_infosec_officer()
     {
-        Skip.IfNot(_fx.Available, "TAMP_FINDINGS_TEST_DB not set");
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageBWorld.GetAsync(_fx);
         var (name, pid) = await w.NewProjectAsync("vexr");
 
@@ -146,7 +146,7 @@ public sealed class PageBVexInteractionTests(DatabaseFixture fx)
     [SkippableFact]
     public async Task Viewer_and_missing_project()
     {
-        Skip.IfNot(_fx.Available, "TAMP_FINDINGS_TEST_DB not set");
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageBWorld.GetAsync(_fx);
         await using var viewer = await PageBRenderHost.RenderAsync<VexPage>(w, P(w, w.Rich), PageBWorld.Viewer);
         Assert.False(await viewer.ClickAsync("New statement"));

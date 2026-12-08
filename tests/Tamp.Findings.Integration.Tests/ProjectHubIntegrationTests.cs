@@ -20,7 +20,7 @@ public class ProjectHubIntegrationTests
     [SkippableFact]
     public async Task A_project_resolves_from_its_url_slugs()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var (client, project, _) = await SeedAsync();
         using var scope = _fx.Scope();
@@ -36,7 +36,7 @@ public class ProjectHubIntegrationTests
     [SkippableFact]
     public async Task Slug_resolution_is_case_insensitive()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // A link pasted from a chat window should not 404 on capitals. This is
         // exactly the kind of thing a contract test cannot see, because the
@@ -55,7 +55,7 @@ public class ProjectHubIntegrationTests
     [SkippableFact]
     public async Task A_project_with_no_builds_returns_null_rather_than_a_zero_score()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var (client, project, _) = await SeedAsync(withBuild: false);
         using var scope = _fx.Scope();
@@ -72,7 +72,7 @@ public class ProjectHubIntegrationTests
     [SkippableFact]
     public async Task A_seeded_build_produces_a_real_score_and_gate_evaluation()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var (client, project, _) = await SeedAsync();
         using var scope = _fx.Scope();
@@ -92,7 +92,7 @@ public class ProjectHubIntegrationTests
     [SkippableFact]
     public async Task An_unscanned_build_reports_unknown_gates_rather_than_passing_them()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // The end-to-end version of the ADR 0001 defect. Nothing has been
         // ingested against this build, so every severity gate must be

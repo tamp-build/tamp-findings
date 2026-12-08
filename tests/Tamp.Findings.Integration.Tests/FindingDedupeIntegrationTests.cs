@@ -34,7 +34,7 @@ public class FindingDedupeIntegrationTests
     [SkippableFact]
     public async Task An_open_sonar_row_collapses_its_roslyn_twin()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var (cv, _, roslyn) = await SeedAsync(FindingStatus.Open);
         using var scope = _fx.Scope();
         var dupes = await FindingDedupe.DuplicateIdsAsync(_fx.Db(scope), [cv], default);
@@ -44,7 +44,7 @@ public class FindingDedupeIntegrationTests
     [SkippableFact]
     public async Task A_closed_sonar_row_does_not_hide_a_live_roslyn_twin()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var (cv, _, roslyn) = await SeedAsync(FindingStatus.Accepted);
         using var scope = _fx.Scope();
         var dupes = await FindingDedupe.DuplicateIdsAsync(_fx.Db(scope), [cv], default);

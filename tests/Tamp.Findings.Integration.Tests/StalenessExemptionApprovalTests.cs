@@ -75,7 +75,7 @@ public class StalenessExemptionApprovalTests
     [SkippableFact]
     public async Task A_requested_exemption_does_not_relieve_the_score_until_it_is_approved()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         using var scope = _fx.Scope();
         var db = _fx.Db(scope);
@@ -95,7 +95,7 @@ public class StalenessExemptionApprovalTests
     [SkippableFact]
     public async Task Approving_it_creates_the_statement_and_greys_the_component()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         Guid approvalId;
         Guid requesterId;
@@ -128,7 +128,7 @@ public class StalenessExemptionApprovalTests
     [SkippableFact]
     public async Task Declining_it_writes_nothing_and_the_component_keeps_counting()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         using var scope = _fx.Scope();
         var db = _fx.Db(scope);
@@ -147,7 +147,7 @@ public class StalenessExemptionApprovalTests
     [SkippableFact]
     public async Task The_requester_cannot_approve_their_own_exemption()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         using var scope = _fx.Scope();
         var db = _fx.Db(scope);
@@ -168,7 +168,7 @@ public class StalenessExemptionApprovalTests
     [SkippableFact]
     public async Task A_second_request_for_the_same_component_is_refused()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         using var scope = _fx.Scope();
         var db = _fx.Db(scope);
@@ -194,7 +194,7 @@ public class StalenessExemptionApprovalTests
     [SkippableFact]
     public async Task An_exemption_for_all_versions_is_a_different_request_from_one_pinned_version()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         using var scope = _fx.Scope();
         var db = _fx.Db(scope);
@@ -218,7 +218,7 @@ public class StalenessExemptionApprovalTests
     [SkippableFact]
     public async Task An_approval_carrying_no_justification_creates_nothing()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         using var scope = _fx.Scope();
         var db = _fx.Db(scope);
@@ -240,7 +240,7 @@ public class StalenessExemptionApprovalTests
     [SkippableFact]
     public async Task A_statement_published_between_the_request_and_the_decision_is_not_duplicated()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         using var scope = _fx.Scope();
         var db = _fx.Db(scope);

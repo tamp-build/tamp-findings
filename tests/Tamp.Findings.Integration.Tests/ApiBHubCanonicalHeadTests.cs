@@ -67,7 +67,7 @@ public class ApiBHubCanonicalHeadTests
     [SkippableFact]
     public async Task The_default_head_is_main_even_when_a_pr_build_is_newer()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         using var scope = _fx.Scope();
         var hub = scope.ServiceProvider.GetRequiredService<ProjectHubQuery>();
@@ -82,7 +82,7 @@ public class ApiBHubCanonicalHeadTests
     [SkippableFact]
     public async Task The_default_head_matches_the_build_the_gate_judges()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // The actual property under test. Two surfaces, one answer.
         var w = await SeedAsync();
@@ -100,7 +100,7 @@ public class ApiBHubCanonicalHeadTests
     [SkippableFact]
     public async Task A_pr_build_is_still_viewable_and_is_labelled_as_not_gated()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // "Show me the branch I just pushed" survives the fix — it just has to
         // be asked for, and the result says what it is.
@@ -120,7 +120,7 @@ public class ApiBHubCanonicalHeadTests
     [SkippableFact]
     public async Task The_not_gated_note_names_the_pull_request()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // The sentence a reader sees. Computed on ProjectHubData rather than in
         // the Razor template, because a judgement about the evidence that lives
@@ -142,7 +142,7 @@ public class ApiBHubCanonicalHeadTests
     [SkippableFact]
     public async Task The_history_carries_no_pr_builds()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // A trend line mixing PR builds into main's history would show movement
         // nobody shipped.
@@ -160,7 +160,7 @@ public class ApiBHubCanonicalHeadTests
     [SkippableFact]
     public async Task A_project_with_only_pr_builds_reads_as_unscanned_rather_than_falling_back()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // Falling back to a PR build would reinstate the confusion this fixes.
         // "No scan" is the truth about main, and the hub already renders that

@@ -52,7 +52,7 @@ public class ConformanceGateIntegrationTests
     [SkippableFact]
     public async Task Only_reviewed_undispositioned_verified_findings_count()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
 
         using (var scope = _fx.Scope())
@@ -87,7 +87,7 @@ public class ConformanceGateIntegrationTests
     [SkippableFact]
     public async Task Vex_accept_clears_the_block_and_requires_accept_risk()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         Guid findingId;
         using (var scope = _fx.Scope())

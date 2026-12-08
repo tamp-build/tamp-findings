@@ -56,7 +56,7 @@ public class ApiASbomCoverageTests
     [SkippableFact]
     public async Task List_defaults_to_the_latest_snapshot_per_flavor_ordered_by_name_then_version()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedSbomAsync();
         var http = Http(_fx, w.Admin);
 
@@ -98,7 +98,7 @@ public class ApiASbomCoverageTests
     [SkippableFact]
     public async Task List_filters_by_ecosystem_health_license_and_search()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedSbomAsync();
         var http = Http(_fx, w.Admin);
         var p = $"projectId={w.Tree.ProjectId}";
@@ -134,7 +134,7 @@ public class ApiASbomCoverageTests
     [SkippableFact]
     public async Task List_paging_is_clamped()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedSbomAsync();
         var http = Http(_fx, w.Admin);
         var p = $"projectId={w.Tree.ProjectId}";
@@ -155,7 +155,7 @@ public class ApiASbomCoverageTests
     [SkippableFact]
     public async Task Detail_returns_vulnerabilities_and_dependency_edges_in_both_directions()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedSbomAsync();
         var http = Http(_fx, w.Admin);
         var alpha = w.New.ComponentIds[$"pkg:nuget/Alpha{w.S}"];
@@ -184,7 +184,7 @@ public class ApiASbomCoverageTests
     [SkippableFact]
     public async Task Detail_reports_unknown_ecosystem_for_malformed_purls()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var admin = await UserAsync(_fx, admin: true);
         var tree = await ClientProjectAsync(_fx);
         var cv = await VersionAsync(_fx, tree.ProjectId, "1." + Sfx(), branch: null);
@@ -265,7 +265,7 @@ public class ApiASbomCoverageTests
     [SkippableFact]
     public async Task Coverage_tree_folds_modules_and_classes_across_the_latest_reports()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedCoverageAsync();
         var http = Http(_fx, w.Admin);
 
@@ -299,7 +299,7 @@ public class ApiASbomCoverageTests
     [SkippableFact]
     public async Task Coverage_tree_is_unmeasured_for_an_empty_scope_and_class_detail_404s_when_missing()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var admin = await UserAsync(_fx, admin: true);
         var empty = await ClientProjectAsync(_fx);
         var http = Http(_fx, admin);
@@ -316,7 +316,7 @@ public class ApiASbomCoverageTests
     [SkippableFact]
     public async Task Coverage_class_detail_returns_source_and_line_maps()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedCoverageAsync();
         var http = Http(_fx, w.Admin);
 

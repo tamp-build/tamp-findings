@@ -50,7 +50,7 @@ public class PageAQualityAndBannerTests
     [SkippableFact]
     public async Task Quality_panel_renders_gate_findings_coverage_receipts_and_history()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageAWorld.SeedAsync(_fx);
 
         async Task<PageARenderer> Open(QualityOverview? o)
@@ -84,7 +84,7 @@ public class PageAQualityAndBannerTests
     [SkippableFact]
     public async Task New_build_banner_appears_when_the_project_publishes_and_refreshes_on_click()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageAWorld.SeedAsync(_fx);
         await using var h = await PageAHost.ForAsync(_fx, w.Admin, "/c/x/p/y/build/abc");
         var banner = await h.OpenAsync<NewBuildBanner>(("ProjectId", (Guid?)w.Project.Id));

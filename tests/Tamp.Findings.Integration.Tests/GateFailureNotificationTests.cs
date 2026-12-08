@@ -23,7 +23,7 @@ public class GateFailureNotificationTests
     [SkippableFact]
     public async Task A_blocked_build_records_a_gates_blocking_notification()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var (projectId, sha) = await SeedBlockedBuildAsync();
         using var scope = _fx.Scope();
@@ -47,7 +47,7 @@ public class GateFailureNotificationTests
     [SkippableFact]
     public async Task An_identical_notification_is_not_recorded_twice()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // Several scanners for one build each trigger this; an unchanged blocking
         // picture must not stack duplicate notifications.
@@ -66,7 +66,7 @@ public class GateFailureNotificationTests
     [SkippableFact]
     public async Task A_build_with_no_gates_enabled_records_nothing()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var (projectId, sha) = await SeedBlockedBuildAsync(enableGate: false);
         using var scope = _fx.Scope();

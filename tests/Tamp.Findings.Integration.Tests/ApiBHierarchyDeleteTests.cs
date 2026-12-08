@@ -53,7 +53,7 @@ public class ApiBHierarchyDeleteTests
     [SkippableFact]
     public async Task An_admin_deletes_a_project_and_everything_under_it_goes_with_it()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var admin = await AdminAsync();
         var (tree, cvId) = await PopulatedAsync();
 
@@ -81,7 +81,7 @@ public class ApiBHierarchyDeleteTests
     [SkippableFact]
     public async Task Deleting_a_client_takes_its_projects_with_it()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var admin = await AdminAsync();
         var (tree, cvId) = await PopulatedAsync();
 
@@ -104,7 +104,7 @@ public class ApiBHierarchyDeleteTests
     [SkippableFact]
     public async Task A_wrong_name_echo_deletes_nothing()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // The guard is enforced in the service, not only in the dialog: this endpoint is
         // reachable by curl and by anything holding an admin session, and an
@@ -128,7 +128,7 @@ public class ApiBHierarchyDeleteTests
     [SkippableFact]
     public async Task Surrounding_whitespace_is_forgiven_because_a_browser_adds_it()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var admin = await AdminAsync();
         var (tree, _) = await PopulatedAsync();
 
@@ -141,7 +141,7 @@ public class ApiBHierarchyDeleteTests
     [SkippableFact]
     public async Task An_architect_who_may_CREATE_a_project_may_not_delete_one()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // The deliberate authority choice. CreateProject is delegable to a
         // project-scoped role through Capability.CreateProject, and reusing that
@@ -165,7 +165,7 @@ public class ApiBHierarchyDeleteTests
     [SkippableFact]
     public async Task An_anonymous_caller_cannot_delete_anything()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var (tree, _) = await PopulatedAsync();
 
         var response = await Http(_fx, null).SendAsync(
@@ -180,7 +180,7 @@ public class ApiBHierarchyDeleteTests
     [SkippableFact]
     public async Task An_unknown_id_is_a_404_because_it_came_from_the_path()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var admin = await AdminAsync();
 
         Assert.Equal(HttpStatusCode.NotFound,
@@ -192,7 +192,7 @@ public class ApiBHierarchyDeleteTests
     [SkippableFact]
     public async Task The_service_refuses_an_id_that_is_already_gone()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // Unreachable through HTTP, because the endpoint answers 404 before the service is
         // called — so it is exercised directly. The branch still has to exist: two
@@ -217,7 +217,7 @@ public class ApiBHierarchyDeleteTests
     [SkippableFact]
     public async Task The_audit_row_outlives_the_thing_it_describes()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // The reason this route exists at all is that the kubectl delete left no trace.
         // So the audit entry has to survive its own subject — which it does because

@@ -20,7 +20,7 @@ public class AppCovAgentReadTests
     [SkippableFact]
     public async Task Scope_is_enforced_and_unscoped_or_unauthorised_agents_read_nothing()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         using var scope = _fx.Scope();
         var db = _fx.Db(scope);
         var actors = await AppCovSeed.UsersAsync(db);
@@ -64,7 +64,7 @@ public class AppCovAgentReadTests
     [SkippableFact]
     public async Task Findings_paging_filters_detail_and_source_context()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         using var scope = _fx.Scope();
         var db = _fx.Db(scope);
         var actors = await AppCovSeed.UsersAsync(db);
@@ -123,7 +123,7 @@ public class AppCovAgentReadTests
     [SkippableFact]
     public async Task Dependency_graph_and_suppression_state()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         using var scope = _fx.Scope();
         var db = _fx.Db(scope);
         var actors = await AppCovSeed.UsersAsync(db);

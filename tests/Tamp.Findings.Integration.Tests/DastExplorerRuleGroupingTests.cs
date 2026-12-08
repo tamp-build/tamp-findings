@@ -13,7 +13,7 @@ public sealed class DastExplorerRuleGroupingTests(DatabaseFixture fx)
     [SkippableFact]
     public async Task Grouping_by_rule_lists_the_dynamic_scan_rules_not_the_empty_state()
     {
-        Skip.IfNot(_fx.Available, "TAMP_FINDINGS_TEST_DB not set");
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageBWorld.GetAsync(_fx);
 
         var (status, body) = await w.GetAsync(w.Build("latest", "dast") + "?group=rule");
@@ -30,7 +30,7 @@ public sealed class DastExplorerRuleGroupingTests(DatabaseFixture fx)
     [InlineData("40012", "Cross site scripting")]
     public async Task Selecting_a_rule_lists_its_occurrences(string rule, string title)
     {
-        Skip.IfNot(_fx.Available, "TAMP_FINDINGS_TEST_DB not set");
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageBWorld.GetAsync(_fx);
 
         var (status, body) = await w.GetAsync(w.Build("latest", "dast/" + rule) + "?group=rule");
@@ -43,7 +43,7 @@ public sealed class DastExplorerRuleGroupingTests(DatabaseFixture fx)
     [SkippableFact]
     public async Task Grouping_by_path_still_lists_hosts_and_routes()
     {
-        Skip.IfNot(_fx.Available, "TAMP_FINDINGS_TEST_DB not set");
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageBWorld.GetAsync(_fx);
 
         var (status, body) = await w.GetAsync(w.Build("latest", "dast"));
@@ -56,7 +56,7 @@ public sealed class DastExplorerRuleGroupingTests(DatabaseFixture fx)
     [SkippableFact]
     public async Task A_build_with_no_dynamic_findings_still_says_so_in_either_grouping()
     {
-        Skip.IfNot(_fx.Available, "TAMP_FINDINGS_TEST_DB not set");
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageBWorld.GetAsync(_fx);
 
         var (_, byPath) = await w.GetAsync($"/c/{w.Client}/p/{w.Empty}/build/latest/dast");

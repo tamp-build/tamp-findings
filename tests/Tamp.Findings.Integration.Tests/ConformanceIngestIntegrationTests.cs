@@ -88,7 +88,7 @@ public class ConformanceIngestIntegrationTests
     [SkippableFact]
     public async Task A_conformance_verdict_binds_to_the_build_and_is_readable()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var (projectId, _, userId) = await SeedBuildAsync();
         using var http = Client(await MintProjectTokenAsync(projectId, userId));
 
@@ -113,7 +113,7 @@ public class ConformanceIngestIntegrationTests
     [SkippableFact]
     public async Task Non_conformance_events_are_skipped_not_stored()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var (projectId, _, userId) = await SeedBuildAsync();
         using var http = Client(await MintProjectTokenAsync(projectId, userId));
 
@@ -133,7 +133,7 @@ public class ConformanceIngestIntegrationTests
     [SkippableFact]
     public async Task Ndjson_body_is_accepted()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var (projectId, _, userId) = await SeedBuildAsync();
         using var http = Client(await MintProjectTokenAsync(projectId, userId));
 
@@ -153,7 +153,7 @@ public class ConformanceIngestIntegrationTests
     [SkippableFact]
     public async Task A_re_run_upserts_rather_than_duplicating()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var (projectId, _, userId) = await SeedBuildAsync();
         using var http = Client(await MintProjectTokenAsync(projectId, userId));
 
@@ -171,7 +171,7 @@ public class ConformanceIngestIntegrationTests
     [SkippableFact]
     public async Task A_verdict_for_an_unknown_commit_is_skipped()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var (projectId, _, userId) = await SeedBuildAsync();
         using var http = Client(await MintProjectTokenAsync(projectId, userId));
 
@@ -187,7 +187,7 @@ public class ConformanceIngestIntegrationTests
     [SkippableFact]
     public async Task A_missing_token_is_401()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         using var http = _fx.Factory!.CreateClient();
         var resp = await http.PostAsync("/ingest/conformance", Json($"[{Event("pass")}]"));
         Assert.Equal(HttpStatusCode.Unauthorized, resp.StatusCode);

@@ -30,7 +30,7 @@ public class AppCovGateDecisionTests
     [SkippableFact]
     public async Task Missing_project_and_project_without_builds()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         using var scope = _fx.Scope();
         var db = _fx.Db(scope);
         var svc = scope.ServiceProvider.GetRequiredService<GateDecisionService>();
@@ -46,7 +46,7 @@ public class AppCovGateDecisionTests
     [SkippableFact]
     public async Task Rich_build_is_scored_gated_and_compared_with_the_prior_canonical_build()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         Guid projectId;
         string currentSha, priorSha;
         using (var scope = _fx.Scope())
@@ -187,7 +187,7 @@ public class AppCovGateDecisionTests
     [SkippableFact]
     public async Task Quality_gate_pass_unparsable_conditions_and_first_build_without_prior()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         using var scope = _fx.Scope();
         var db = _fx.Db(scope);
         var (_, project) = await AppCovSeed.ClientProjectAsync(db, "gd-qg");

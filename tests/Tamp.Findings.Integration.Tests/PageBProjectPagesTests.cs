@@ -12,7 +12,7 @@ public sealed class PageBProjectPagesTests(DatabaseFixture fx)
     [SkippableFact]
     public async Task Poam_board_and_every_item_render()
     {
-        Skip.IfNot(_fx.Available, "TAMP_FINDINGS_TEST_DB not set");
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageBWorld.GetAsync(_fx);
         var (s, board) = await w.GetAsync(Proj(w, "poam"));
         Assert.Equal(HttpStatusCode.OK, s);
@@ -49,7 +49,7 @@ public sealed class PageBProjectPagesTests(DatabaseFixture fx)
     [SkippableFact]
     public async Task Vex_page_lists_statements_and_prefills_from_query()
     {
-        Skip.IfNot(_fx.Available, "TAMP_FINDINGS_TEST_DB not set");
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageBWorld.GetAsync(_fx);
         var (s, body) = await w.GetAsync(Proj(w, "vex"));
         Assert.Equal(HttpStatusCode.OK, s);
@@ -76,7 +76,7 @@ public sealed class PageBProjectPagesTests(DatabaseFixture fx)
     [SkippableFact]
     public async Task Attestation_renders_for_builds_with_and_without_evidence()
     {
-        Skip.IfNot(_fx.Available, "TAMP_FINDINGS_TEST_DB not set");
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageBWorld.GetAsync(_fx);
         foreach (var sha in new[] { w.ShaNew, w.ShaMid, w.ShaOld, "latest" })
         {
@@ -100,7 +100,7 @@ public sealed class PageBProjectPagesTests(DatabaseFixture fx)
     [SkippableFact]
     public async Task Project_settings_every_tab_renders_for_each_role()
     {
-        Skip.IfNot(_fx.Available, "TAMP_FINDINGS_TEST_DB not set");
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageBWorld.GetAsync(_fx);
         foreach (var who in new[] { PageBWorld.Admin, PageBWorld.Lead, PageBWorld.Viewer })
         foreach (var tab in new[] { "keys", "archetype", "report", "agents", "disclosure", "account", "bogus" })
@@ -130,7 +130,7 @@ public sealed class PageBProjectPagesTests(DatabaseFixture fx)
     [SkippableFact]
     public async Task Project_hub_renders_every_build_and_state()
     {
-        Skip.IfNot(_fx.Available, "TAMP_FINDINGS_TEST_DB not set");
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageBWorld.GetAsync(_fx);
         foreach (var sha in new[] { w.ShaNew, w.ShaMid, w.ShaOld, "latest" })
         {
@@ -156,7 +156,7 @@ public sealed class PageBProjectPagesTests(DatabaseFixture fx)
     [SkippableFact]
     public async Task Category_pages_for_empty_nobuild_hidden_and_unknown()
     {
-        Skip.IfNot(_fx.Available, "TAMP_FINDINGS_TEST_DB not set");
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageBWorld.GetAsync(_fx);
         foreach (var key in PageBCategoryTests.Keys.Append("bogusKey"))
         {

@@ -46,7 +46,7 @@ public class ApiBAuthTests
     [SkippableFact]
     public async Task Github_scheme_registers_only_when_credentials_are_configured()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var configured = WithGitHub();
 
         var schemes = configured.Services.GetRequiredService<IAuthenticationSchemeProvider>();
@@ -64,7 +64,7 @@ public class ApiBAuthTests
     [SkippableFact]
     public void Cookie_events_answer_with_status_codes_rather_than_redirects()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var cookie = _fx.Factory!.Services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>()
             .Get(AuthExtensions.CookieScheme);
         Assert.Equal("tamp.findings.auth", cookie.Cookie.Name);
@@ -86,7 +86,7 @@ public class ApiBAuthTests
     [SkippableFact]
     public async Task An_anonymous_api_call_is_401_not_a_redirect()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var resp = await NoRedirect(_fx.Factory!).GetAsync("/findings/dast-tree");
         Assert.Equal(HttpStatusCode.Unauthorized, resp.StatusCode);
     }
@@ -96,7 +96,7 @@ public class ApiBAuthTests
     [SkippableFact]
     public async Task Login_github_challenges_with_a_safe_return_url()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var http = NoRedirect(WithGitHub());
 
         var resp = await http.GetAsync("/auth/login/github?returnUrl=/projects&setupToken=tok");
@@ -114,7 +114,7 @@ public class ApiBAuthTests
     [SkippableFact]
     public async Task Login_provider_redirects_unknown_schemes_and_challenges_known_ones()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var factory = WithGitHub();
         var http = NoRedirect(factory);
 
@@ -130,7 +130,7 @@ public class ApiBAuthTests
     [SkippableFact]
     public async Task Me_reflects_the_database_row_and_drops_unapproved_users()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var s = ApiBSupport.Suffix();
         ApiBSupport.World w;
         Guid pendingId;
@@ -161,7 +161,7 @@ public class ApiBAuthTests
     [SkippableFact]
     public async Task Logout_is_anonymous_and_denied_page_explains_the_reason()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var http = _fx.Factory!.CreateClient();
 
         var logout = await http.PostAsync("/auth/logout", null);
@@ -179,7 +179,7 @@ public class ApiBAuthTests
     [SkippableFact]
     public async Task Database_providers_register_configure_list_and_disappear_when_disabled()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var s = ApiBSupport.Suffix();
         var ghScheme = $"apibgh{s}";
         var oidcScheme = $"apiboidc{s}";

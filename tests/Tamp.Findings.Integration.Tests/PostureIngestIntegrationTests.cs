@@ -65,7 +65,7 @@ public class PostureIngestIntegrationTests
     [SkippableFact]
     public async Task Posting_posture_records_it_and_re_posting_replaces_rather_than_duplicates()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         var http = Http(w);
 
@@ -87,7 +87,7 @@ public class PostureIngestIntegrationTests
     [SkippableFact]
     public async Task An_unknown_check_or_status_is_rejected_and_nothing_in_the_batch_is_written()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         var http = Http(w);
 
@@ -105,7 +105,7 @@ public class PostureIngestIntegrationTests
     [SkippableFact]
     public async Task A_token_for_another_project_cannot_report_posture()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var mine = await SeedAsync();
         var other = await SeedAsync();
         var http = Http(mine);
@@ -120,7 +120,7 @@ public class PostureIngestIntegrationTests
     [SkippableFact]
     public async Task Posture_flows_into_the_gate_inputs_and_an_unauthenticated_post_is_refused()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         Assert.True((await InputsAsync(w)).Posture is null or { Count: 0 });
 

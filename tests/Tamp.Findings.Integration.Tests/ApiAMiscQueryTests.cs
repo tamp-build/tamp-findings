@@ -42,7 +42,7 @@ public class ApiAMiscQueryTests
     [SkippableFact]
     public async Task Findings_by_component_version_returns_every_status_ordered_by_severity()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var (admin, _) = await AdminAsync();
         var tree = await ClientProjectAsync(_fx);
         var cv = await VersionAsync(_fx, tree.ProjectId, "1." + Sfx());
@@ -75,7 +75,7 @@ public class ApiAMiscQueryTests
     [SkippableFact]
     public async Task Scan_receipts_list_builds_newest_first_canonical_by_default()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var (admin, _) = await AdminAsync();
         var tree = await ClientProjectAsync(_fx);
         var now = DateTimeOffset.UtcNow;
@@ -125,7 +125,7 @@ public class ApiAMiscQueryTests
     [SkippableFact]
     public async Task Build_evaluation_scores_the_latest_canonical_build_against_the_gates()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var (admin, adminId) = await AdminAsync();
         var tree = await ClientProjectAsync(_fx);
         var now = DateTimeOffset.UtcNow;
@@ -188,7 +188,7 @@ public class ApiAMiscQueryTests
     [SkippableFact]
     public async Task Badge_keys_are_minted_by_admins_and_serve_an_anonymous_never_cached_svg()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var (admin, _) = await AdminAsync();
         var tree = await ClientProjectAsync(_fx);
         var viewer = await MemberAsync(tree.ClientId, ProjectRole.Auditor);
@@ -246,7 +246,7 @@ public class ApiAMiscQueryTests
     [SkippableFact]
     public async Task Provenance_read_returns_the_stored_attestation_or_empty()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var (admin, _) = await AdminAsync();
         var tree = await ClientProjectAsync(_fx);
         var cv = await VersionAsync(_fx, tree.ProjectId, "1." + Sfx());
@@ -277,7 +277,7 @@ public class ApiAMiscQueryTests
     [SkippableFact]
     public async Task Ssdf_attestation_builds_for_a_project_and_404s_otherwise()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var (admin, _) = await AdminAsync();
         var tree = await ClientProjectAsync(_fx);
         var cv = await VersionAsync(_fx, tree.ProjectId, "1." + Sfx());
@@ -293,7 +293,7 @@ public class ApiAMiscQueryTests
     [SkippableFact]
     public async Task Oscal_export_validates_model_authorizes_and_requires_a_build()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var (admin, _) = await AdminAsync();
         var tree = await ClientProjectAsync(_fx);
         var auditor = await MemberAsync(tree.ClientId, ProjectRole.Auditor);
@@ -333,7 +333,7 @@ public class ApiAMiscQueryTests
     [SkippableFact]
     public async Task Vdp_metadata_round_trips_and_trims_blanks()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var (admin, _) = await AdminAsync();
         var tree = await ClientProjectAsync(_fx);
         var viewer = await MemberAsync(tree.ClientId, ProjectRole.Auditor);
@@ -360,7 +360,7 @@ public class ApiAMiscQueryTests
     [SkippableFact]
     public async Task Raw_artifacts_list_metadata_and_download_the_original_bytes()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var (admin, _) = await AdminAsync();
         var tree = await ClientProjectAsync(_fx);
         var cv = await VersionAsync(_fx, tree.ProjectId, "1." + Sfx());
@@ -410,7 +410,7 @@ public class ApiAMiscQueryTests
     [SkippableFact]
     public async Task Admins_create_clients_and_projects_with_validation_and_conflicts()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var (admin, _) = await AdminAsync();
         var existing = await ClientProjectAsync(_fx);
         var viewer = await MemberAsync(existing.ClientId, ProjectRole.Auditor);
@@ -451,7 +451,7 @@ public class ApiAMiscQueryTests
     [SkippableFact]
     public async Task Conformance_disposition_needs_risk_acceptance_authority_and_a_real_finding()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var (admin, _) = await AdminAsync();
         var tree = await ClientProjectAsync(_fx);
         var cv = await VersionAsync(_fx, tree.ProjectId, "1." + Sfx());
@@ -494,7 +494,7 @@ public class ApiAMiscQueryTests
     [SkippableFact]
     public async Task Zt_profile_is_served_to_project_tokens_only()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var userId = await UserAsync(_fx, admin: true);
         var tree = await ClientProjectAsync(_fx);
         string projectToken, clientToken;

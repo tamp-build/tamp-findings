@@ -35,7 +35,7 @@ public class BuildEvidenceIntegrationTests
     [SkippableFact]
     public async Task The_token_that_posted_a_commit_reads_back_every_kind_of_evidence_it_holds()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageAWorld.SeedAsync(_fx);
         var sha = NewSha();
         await PageAIngest.IngestBuildAsync(_fx, w, sha, "4.5.6");
@@ -78,7 +78,7 @@ public class BuildEvidenceIntegrationTests
     [SkippableFact]
     public async Task A_short_sha_reads_the_same_build_as_the_full_one()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageAWorld.SeedAsync(_fx);
         var sha = NewSha();
         var http = Http(await PageAIngest.MintTokenAsync(_fx, w.Project.Id, w.Admin.Id));
@@ -98,7 +98,7 @@ public class BuildEvidenceIntegrationTests
     [SkippableFact]
     public async Task Two_commits_with_one_version_read_back_as_two_builds()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageAWorld.SeedAsync(_fx);
         var (a, b) = (NewSha(), NewSha());
         var http = Http(await PageAIngest.MintTokenAsync(_fx, w.Project.Id, w.Admin.Id));
@@ -116,7 +116,7 @@ public class BuildEvidenceIntegrationTests
     [SkippableFact]
     public async Task Every_flavor_of_a_commit_comes_back_and_flavor_narrows_to_one()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageAWorld.SeedAsync(_fx);
         var sha = NewSha();
         var http = Http(await PageAIngest.MintTokenAsync(_fx, w.Project.Id, w.Admin.Id));
@@ -135,7 +135,7 @@ public class BuildEvidenceIntegrationTests
     [SkippableFact]
     public async Task A_project_token_cannot_read_a_sibling_project_and_cannot_tell_it_exists()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageAWorld.SeedAsync(_fx);
         var sha = NewSha();
         var sibling = Http(await PageAIngest.MintTokenAsync(_fx, w.Project2.Id, w.Admin.Id));
@@ -153,7 +153,7 @@ public class BuildEvidenceIntegrationTests
     [SkippableFact]
     public async Task A_client_token_reads_any_project_under_its_client_by_name_and_nothing_outside_it()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageAWorld.SeedAsync(_fx);
         var sha = NewSha();
         var cli = Http(await ClientTokenAsync(w.Client.Id, w.Admin.Id));
@@ -173,7 +173,7 @@ public class BuildEvidenceIntegrationTests
     [SkippableFact]
     public async Task Reading_never_creates_a_project_the_way_ingest_would()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageAWorld.SeedAsync(_fx);
         var cli = Http(await ClientTokenAsync(w.Client.Id, w.Admin.Id));
         var name = $"never-made-{w.S}";
@@ -187,7 +187,7 @@ public class BuildEvidenceIntegrationTests
     [SkippableFact]
     public async Task Bad_requests_are_refused_before_anything_is_looked_up()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageAWorld.SeedAsync(_fx);
         var http = Http(await PageAIngest.MintTokenAsync(_fx, w.Project.Id, w.Admin.Id));
 

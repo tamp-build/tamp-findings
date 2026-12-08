@@ -24,6 +24,13 @@ public sealed class DatabaseFixture : IAsyncLifetime
 {
     public const string ConnectionEnvVar = "TAMP_FINDINGS_TEST_DB";
 
+    /// <summary>
+    /// The reason every database-gated test gives when it skips. A skip with no
+    /// reason is recorded as "Exception of type 'Xunit.SkipException' was thrown",
+    /// which told nobody why 800 tests did not run (TFND-273).
+    /// </summary>
+    public const string SkipReason = ConnectionEnvVar + " not set";
+
     public string? ConnectionString { get; private set; }
     public WebApplicationFactory<Program>? Factory { get; private set; }
 

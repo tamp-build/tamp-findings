@@ -41,7 +41,7 @@ public class AppCovPolicyServicesTests
     [SkippableFact]
     public async Task Template_save_applies_hardening_and_routes_loosening_to_approval()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var tpl = await NewTemplateAsync(Strict());
         using var scope = _fx.Scope();
         var sp = scope.ServiceProvider;
@@ -85,7 +85,7 @@ public class AppCovPolicyServicesTests
     [SkippableFact]
     public async Task Loosen_effect_ignores_missing_template_and_bad_payload()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         using var scope = _fx.Scope();
         var sp = scope.ServiceProvider;
         var db = _fx.Db(scope);
@@ -106,7 +106,7 @@ public class AppCovPolicyServicesTests
     [SkippableFact]
     public async Task Client_policy_load_save_and_template_switch()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var tplA = await NewTemplateAsync(Strict());
         var tplB = await NewTemplateAsync(new PolicyLayer());
         using var scope = _fx.Scope();
@@ -152,7 +152,7 @@ public class AppCovPolicyServicesTests
     [SkippableFact]
     public async Task Switch_effect_ignores_bad_targets()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         using var scope = _fx.Scope();
         var sp = scope.ServiceProvider;
         var db = _fx.Db(scope);
@@ -170,7 +170,7 @@ public class AppCovPolicyServicesTests
     [SkippableFact]
     public async Task License_resolution_upsert_clear_and_map()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         using var scope = _fx.Scope();
         var db = _fx.Db(scope);
         var actors = await AppCovSeed.UsersAsync(db);

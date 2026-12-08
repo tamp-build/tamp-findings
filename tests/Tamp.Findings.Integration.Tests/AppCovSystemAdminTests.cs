@@ -36,7 +36,7 @@ public class AppCovSystemAdminTests
     [SkippableFact]
     public async Task Users_approval_admin_flag_and_role_grants()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         using var scope = _fx.Scope();
         var db = _fx.Db(scope);
         var actors = await AppCovSeed.UsersAsync(db);
@@ -107,7 +107,7 @@ public class AppCovSystemAdminTests
     [SkippableFact]
     public async Task Scanner_registry_and_expected_scanners()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         await PreservingSettingsAsync(async () =>
         {
             using var scope = _fx.Scope();
@@ -150,7 +150,7 @@ public class AppCovSystemAdminTests
     [SkippableFact]
     public async Task Instance_settings_validation_save_and_audit()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         await PreservingSettingsAsync(async () =>
         {
             using var scope = _fx.Scope();
@@ -199,7 +199,7 @@ public class AppCovSystemAdminTests
     [SkippableFact]
     public async Task Audit_rows_resolve_scope_names()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         using var scope = _fx.Scope();
         var db = _fx.Db(scope);
         var actors = await AppCovSeed.UsersAsync(db);
@@ -222,7 +222,7 @@ public class AppCovSystemAdminTests
     [SkippableFact]
     public async Task Paid_component_registry_crud_and_seeding()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         using var scope = _fx.Scope();
         var db = _fx.Db(scope);
         var actors = await AppCovSeed.UsersAsync(db);

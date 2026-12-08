@@ -51,7 +51,7 @@ public class MandatePoamIntegrationTests
     [SkippableFact]
     public async Task Failing_mandate_raises_a_dated_poam_idempotently()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var (projectId, userId) = await SeedAsync(("mfa", ConformanceVerdict.Fail));
 
         using (var scope = _fx.Scope())
@@ -89,7 +89,7 @@ public class MandatePoamIntegrationTests
     [SkippableFact]
     public async Task Unknown_mandate_raises_a_poam_but_pass_does_not()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var (projectId, userId) = await SeedAsync(
             ("encrypt-in-transit", ConformanceVerdict.Unknown),
             ("encrypt-at-rest", ConformanceVerdict.Pass));
@@ -112,7 +112,7 @@ public class MandatePoamIntegrationTests
     [SkippableFact]
     public async Task Supply_chain_mandate_uses_the_supply_chain_source_kind()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var (projectId, userId) = await SeedAsync(("secure-software-attestation", ConformanceVerdict.Fail));
 
         using var scope = _fx.Scope();
@@ -126,7 +126,7 @@ public class MandatePoamIntegrationTests
     [SkippableFact]
     public async Task Draft_ruled_mandate_raises_no_poam()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var s = Guid.NewGuid().ToString("N")[..8];
         Guid projectId, userId;
         using (var scope = _fx.Scope())

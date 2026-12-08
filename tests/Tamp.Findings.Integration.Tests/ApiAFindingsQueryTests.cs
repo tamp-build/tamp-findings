@@ -75,7 +75,7 @@ public class ApiAFindingsQueryTests
     [SkippableFact]
     public async Task Findings_default_is_open_only_on_the_latest_builds_sorted_by_severity_then_recency()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         var http = Http(_fx, w.Admin);
 
@@ -107,7 +107,7 @@ public class ApiAFindingsQueryTests
     [SkippableFact]
     public async Task Findings_filters_by_severity_scanner_status_search_and_version()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         var http = Http(_fx, w.Admin);
         var p = $"projectId={w.Tree.ProjectId}";
@@ -149,7 +149,7 @@ public class ApiAFindingsQueryTests
     [SkippableFact]
     public async Task Findings_paging_clamps_take_and_skip()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         var http = Http(_fx, w.Admin);
         var p = $"projectId={w.Tree.ProjectId}";
@@ -177,7 +177,7 @@ public class ApiAFindingsQueryTests
     [SkippableFact]
     public async Task Findings_unfiltered_listing_is_narrowed_to_what_the_caller_can_see()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var mine = await SeedAsync();
         var theirs = await SeedAsync();
         var clientMember = await UserAsync(_fx, admin: false);
@@ -219,7 +219,7 @@ public class ApiAFindingsQueryTests
     [SkippableFact]
     public async Task Clients_and_projects_list_with_counts_and_respect_visibility()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var a = await SeedAsync();
         var a2 = await ClientProjectAsync(_fx, a.Tree.ClientId, a.Tree.ClientName);
         var b = await SeedAsync();
@@ -265,7 +265,7 @@ public class ApiAFindingsQueryTests
     [SkippableFact]
     public async Task Tree_groups_open_findings_by_module_and_normalises_paths()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         var http = Http(_fx, w.Admin);
 
@@ -293,7 +293,7 @@ public class ApiAFindingsQueryTests
     [SkippableFact]
     public async Task The_seed_is_stable_under_the_suppression_expiry_sweep()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         var http = Http(_fx, w.Admin);
 
@@ -311,7 +311,7 @@ public class ApiAFindingsQueryTests
     [SkippableFact]
     public async Task Tree_honours_rule_filter_latest_flag_and_empty_scopes()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         var http = Http(_fx, w.Admin);
         var p = $"projectId={w.Tree.ProjectId}";
@@ -342,7 +342,7 @@ public class ApiAFindingsQueryTests
     [SkippableFact]
     public async Task File_returns_findings_on_the_path_with_source_when_coverage_stored_it()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         using (var scope = _fx.Scope())
         {
@@ -385,7 +385,7 @@ public class ApiAFindingsQueryTests
     [SkippableFact]
     public async Task File_requires_a_path()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var admin = await UserAsync(_fx, admin: true);
         var http = Http(_fx, admin);
 

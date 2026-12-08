@@ -44,7 +44,7 @@ public sealed class PageBPoamInteractionTests(DatabaseFixture fx)
     [SkippableFact]
     public async Task Create_dialog_validates_then_creates_an_item()
     {
-        Skip.IfNot(_fx.Available, "TAMP_FINDINGS_TEST_DB not set");
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageBWorld.GetAsync(_fx);
         var (name, pid) = await w.NewProjectAsync("poamc");
         await using var page = await PageBRenderHost.RenderAsync<PoamPage>(w, P(w, name));
@@ -79,7 +79,7 @@ public sealed class PageBPoamInteractionTests(DatabaseFixture fx)
     [SkippableFact]
     public async Task Edit_cancel_and_row_navigation()
     {
-        Skip.IfNot(_fx.Available, "TAMP_FINDINGS_TEST_DB not set");
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageBWorld.GetAsync(_fx);
         var (name, pid) = await w.NewProjectAsync("poame");
         var id = await ItemAsync(w, pid, "Editable item");
@@ -104,7 +104,7 @@ public sealed class PageBPoamInteractionTests(DatabaseFixture fx)
     [SkippableFact]
     public async Task Transitions_extension_and_delete_flows()
     {
-        Skip.IfNot(_fx.Available, "TAMP_FINDINGS_TEST_DB not set");
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageBWorld.GetAsync(_fx);
         var (name, pid) = await w.NewProjectAsync("poamt");
         var id = await ItemAsync(w, pid, "Transition me", dueInDays: -5);
@@ -165,7 +165,7 @@ public sealed class PageBPoamInteractionTests(DatabaseFixture fx)
     [SkippableFact]
     public async Task Risk_acceptance_request_decide_and_signed_paths()
     {
-        Skip.IfNot(_fx.Available, "TAMP_FINDINGS_TEST_DB not set");
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageBWorld.GetAsync(_fx);
         var (name, pid) = await w.NewProjectAsync("poamr");
         var accept = await ItemAsync(w, pid, "Accept this");
@@ -231,7 +231,7 @@ public sealed class PageBPoamInteractionTests(DatabaseFixture fx)
     [SkippableFact]
     public async Task Viewer_cannot_create_and_missing_project_is_reported()
     {
-        Skip.IfNot(_fx.Available, "TAMP_FINDINGS_TEST_DB not set");
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageBWorld.GetAsync(_fx);
         await using var viewer = await PageBRenderHost.RenderAsync<PoamPage>(w, P(w, w.Rich), PageBWorld.Viewer);
         Assert.NotEmpty(viewer.Text);

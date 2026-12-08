@@ -11,7 +11,7 @@ public sealed class PageBEvidenceTests(DatabaseFixture fx)
     [SkippableFact]
     public async Task Every_evidence_key_renders_with_seeded_data()
     {
-        Skip.IfNot(_fx.Available, "TAMP_FINDINGS_TEST_DB not set");
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageBWorld.GetAsync(_fx);
         foreach (var sha in new[] { w.ShaNew, w.ShaMid, "latest" })
         foreach (var key in EvidenceKeys.All)
@@ -25,7 +25,7 @@ public sealed class PageBEvidenceTests(DatabaseFixture fx)
     [SkippableFact]
     public async Task Evidence_pages_show_the_seeded_facts()
     {
-        Skip.IfNot(_fx.Available, "TAMP_FINDINGS_TEST_DB not set");
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageBWorld.GetAsync(_fx);
 
         var (_, dast) = await w.GetAsync(w.Build(w.ShaNew, "evidence/dast"));
@@ -56,7 +56,7 @@ public sealed class PageBEvidenceTests(DatabaseFixture fx)
     [SkippableFact]
     public async Task Evidence_pages_render_for_a_build_with_no_evidence()
     {
-        Skip.IfNot(_fx.Available, "TAMP_FINDINGS_TEST_DB not set");
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageBWorld.GetAsync(_fx);
         foreach (var key in EvidenceKeys.All)
         {
@@ -71,7 +71,7 @@ public sealed class PageBEvidenceTests(DatabaseFixture fx)
     [SkippableFact]
     public async Task Evidence_for_unknown_project_or_hidden_from_viewer_says_so()
     {
-        Skip.IfNot(_fx.Available, "TAMP_FINDINGS_TEST_DB not set");
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageBWorld.GetAsync(_fx);
         var (s1, b1) = await w.GetAsync($"/c/{w.Client}/p/nope-{w.Tag}/build/latest/evidence/dast");
         Assert.Equal(HttpStatusCode.OK, s1);

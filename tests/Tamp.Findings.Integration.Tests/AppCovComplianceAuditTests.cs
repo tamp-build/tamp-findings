@@ -20,7 +20,7 @@ public class AppCovComplianceAuditTests
     [SkippableFact]
     public async Task Catalog_query_reads_current_catalog_and_frameworks()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         using var scope = _fx.Scope();
         var q = scope.ServiceProvider.GetRequiredService<ControlCatalogQuery>();
 
@@ -46,7 +46,7 @@ public class AppCovComplianceAuditTests
     [SkippableFact]
     public async Task Disposition_query_returns_null_until_a_framework_is_assigned()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         using var scope = _fx.Scope();
         var db = _fx.Db(scope);
         var q = scope.ServiceProvider.GetRequiredService<ControlDispositionQuery>();
@@ -82,7 +82,7 @@ public class AppCovComplianceAuditTests
     [SkippableFact]
     public async Task Audit_log_records_and_filters()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         using var scope = _fx.Scope();
         var db = _fx.Db(scope);
         var audit = scope.ServiceProvider.GetRequiredService<AuditLog>();

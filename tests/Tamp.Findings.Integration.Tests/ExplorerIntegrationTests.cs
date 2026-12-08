@@ -19,7 +19,7 @@ public class ExplorerIntegrationTests
     [SkippableFact]
     public async Task Findings_group_by_path_prefix_with_the_worst_severity_first()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -37,7 +37,7 @@ public class ExplorerIntegrationTests
     [SkippableFact]
     public async Task A_leaf_counts_every_finding_in_that_file()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -54,7 +54,7 @@ public class ExplorerIntegrationTests
     [SkippableFact]
     public async Task Detail_returns_the_findings_for_one_file_worst_first()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -69,7 +69,7 @@ public class ExplorerIntegrationTests
     [SkippableFact]
     public async Task A_finding_with_no_file_path_is_visible_rather_than_grouped_under_nothing()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // Silently bucketing these under "" would hide them entirely — the
         // reader would never know the finding existed.
@@ -85,7 +85,7 @@ public class ExplorerIntegrationTests
     [SkippableFact]
     public async Task Suppressed_and_closed_findings_do_not_appear()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();

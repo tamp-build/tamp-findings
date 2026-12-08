@@ -25,7 +25,7 @@ public sealed class PageBSettingsInteractionTests(DatabaseFixture fx)
     [SkippableFact]
     public async Task Ingest_tokens_mint_revoke_and_repository()
     {
-        Skip.IfNot(_fx.Available, "TAMP_FINDINGS_TEST_DB not set");
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageBWorld.GetAsync(_fx);
         var (name, pid) = await w.NewProjectAsync("setk");
         await using var page = await PageBRenderHost.RenderAsync<SettingsPage>(w, P(w, name, null));
@@ -60,7 +60,7 @@ public sealed class PageBSettingsInteractionTests(DatabaseFixture fx)
     [SkippableFact]
     public async Task Archetype_report_and_disclosure_tabs_save()
     {
-        Skip.IfNot(_fx.Available, "TAMP_FINDINGS_TEST_DB not set");
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageBWorld.GetAsync(_fx);
         var (name, pid) = await w.NewProjectAsync("setr");
 
@@ -115,7 +115,7 @@ public sealed class PageBSettingsInteractionTests(DatabaseFixture fx)
     [SkippableFact]
     public async Task Agent_tokens_mint_and_revoke()
     {
-        Skip.IfNot(_fx.Available, "TAMP_FINDINGS_TEST_DB not set");
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageBWorld.GetAsync(_fx);
         var (name, pid) = await w.NewProjectAsync("seta");
         await using var page = await PageBRenderHost.RenderAsync<SettingsPage>(w, P(w, name, "agents"));
@@ -142,7 +142,7 @@ public sealed class PageBSettingsInteractionTests(DatabaseFixture fx)
     [SkippableFact]
     public async Task Viewer_sees_settings_disabled_and_missing_project_is_reported()
     {
-        Skip.IfNot(_fx.Available, "TAMP_FINDINGS_TEST_DB not set");
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageBWorld.GetAsync(_fx);
         foreach (var who in new[] { PageBWorld.Viewer, PageBWorld.Lead })
         foreach (var tab in new[] { "keys", "archetype", "report", "agents", "disclosure", "account", "bogus" })

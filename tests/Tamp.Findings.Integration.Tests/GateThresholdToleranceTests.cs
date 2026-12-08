@@ -34,7 +34,7 @@ public class GateThresholdToleranceTests
     [SkippableFact]
     public async Task A_threshold_that_differs_only_by_floating_point_noise_is_not_a_change()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var (projectId, admin) = await SeedAsync();
         using var scope = _fx.Scope();
         var gates = scope.ServiceProvider.GetRequiredService<GateService>();
@@ -51,7 +51,7 @@ public class GateThresholdToleranceTests
     [SkippableFact]
     public async Task A_negative_threshold_on_an_enabled_gate_is_rejected_but_a_disabled_one_is_not()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var (projectId, admin) = await SeedAsync();
         using var scope = _fx.Scope();
         var gates = scope.ServiceProvider.GetRequiredService<GateService>();

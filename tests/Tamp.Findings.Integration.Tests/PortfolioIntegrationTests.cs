@@ -19,7 +19,7 @@ public class PortfolioIntegrationTests
     [SkippableFact]
     public async Task A_project_that_never_ingested_a_build_says_so_rather_than_scoring_zero()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var name = await SeedProjectAsync(withBuild: false);
         using var scope = _fx.Scope();
@@ -35,7 +35,7 @@ public class PortfolioIntegrationTests
     [SkippableFact]
     public async Task An_unscanned_project_outranks_a_merely_bad_one()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // "A project with a green score and no recent scan is not healthy."
         // An unmeasured project is an unanswered question, and the design puts
@@ -57,7 +57,7 @@ public class PortfolioIntegrationTests
     [SkippableFact]
     public async Task Blocking_reasons_are_prose_a_reader_can_act_on()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // "3 blocking" tells a security lead nothing. Every reason has to name
         // the thing that is wrong.

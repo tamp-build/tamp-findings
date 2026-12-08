@@ -46,7 +46,7 @@ public class ApiBControlDowngradeTests
     [SkippableFact]
     public async Task Authoring_a_downgrade_is_refused_and_names_what_it_would_weaken()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var tree = await LibraryAsync();
         var admin = Http(_fx, await UserAsync(_fx, admin: true));
 
@@ -75,7 +75,7 @@ public class ApiBControlDowngradeTests
     [SkippableFact]
     public async Task A_batch_containing_one_downgrade_writes_none_of_it()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var tree = await LibraryAsync();
         var admin = Http(_fx, await UserAsync(_fx, admin: true));
 
@@ -95,7 +95,7 @@ public class ApiBControlDowngradeTests
     [SkippableFact]
     public async Task A_fill_and_an_upgrade_still_go_straight_through()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var tree = await LibraryAsync();
         var admin = Http(_fx, await UserAsync(_fx, admin: true));
 
@@ -121,7 +121,7 @@ public class ApiBControlDowngradeTests
     [SkippableFact]
     public async Task Requesting_a_downgrade_files_an_approval_and_writes_nothing_yet()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var tree = await LibraryAsync();
         var admin = Http(_fx, await UserAsync(_fx, admin: true));
 
@@ -150,7 +150,7 @@ public class ApiBControlDowngradeTests
     [SkippableFact]
     public async Task Approving_it_writes_the_override_and_the_disposition_actually_changes()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var tree = await LibraryAsync();
         var admin = Http(_fx, await UserAsync(_fx, admin: true));
 
@@ -192,7 +192,7 @@ public class ApiBControlDowngradeTests
     [SkippableFact]
     public async Task Declining_it_leaves_the_stricter_default_in_place()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var tree = await LibraryAsync();
         var admin = Http(_fx, await UserAsync(_fx, admin: true));
 
@@ -220,7 +220,7 @@ public class ApiBControlDowngradeTests
     [SkippableFact]
     public async Task An_admin_cannot_approve_their_own_downgrade()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var tree = await LibraryAsync();
         var adminId = await UserAsync(_fx, admin: true);
 
@@ -251,7 +251,7 @@ public class ApiBControlDowngradeTests
     [SkippableFact]
     public async Task Requesting_something_that_is_not_a_downgrade_is_refused_as_pointless()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var tree = await LibraryAsync();
         var admin = Http(_fx, await UserAsync(_fx, admin: true));
 
@@ -269,7 +269,7 @@ public class ApiBControlDowngradeTests
     [SkippableFact]
     public async Task A_downgrade_request_needs_a_justification_and_a_real_kind()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var tree = await LibraryAsync();
         var admin = Http(_fx, await UserAsync(_fx, admin: true));
         var url = $"/projects/{tree.ProjectId}/control-dispositions/downgrades";
@@ -286,7 +286,7 @@ public class ApiBControlDowngradeTests
     [SkippableFact]
     public async Task A_second_request_for_the_same_control_is_refused()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var tree = await LibraryAsync();
         var admin = Http(_fx, await UserAsync(_fx, admin: true));
         var url = $"/projects/{tree.ProjectId}/control-dispositions/downgrades";
@@ -307,7 +307,7 @@ public class ApiBControlDowngradeTests
     [SkippableFact]
     public async Task A_non_admin_cannot_request_one()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var tree = await LibraryAsync();
         var userId = await UserAsync(_fx, admin: false);
         await GrantAsync(_fx, userId, ProjectRole.LeadDev, tree.ClientId, null);
@@ -322,7 +322,7 @@ public class ApiBControlDowngradeTests
     [SkippableFact]
     public async Task The_pending_lookup_finds_the_request_by_control_id()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var tree = await LibraryAsync();
         var admin = Http(_fx, await UserAsync(_fx, admin: true));
 

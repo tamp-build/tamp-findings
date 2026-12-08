@@ -18,7 +18,7 @@ public class ArchetypeSettingIntegrationTests
     [SkippableFact]
     public async Task Only_edit_gates_can_classify_and_it_reads_back()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var s = Guid.NewGuid().ToString("N")[..8];
         Guid projectId, clientId, userId; string login;
         using (var scope = _fx.Scope())

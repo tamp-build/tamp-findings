@@ -109,7 +109,7 @@ public class ApiBMcpToolsTests
     [SkippableFact]
     public async Task list_scope_returns_the_visible_projects_and_a_note_when_there_are_none()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         using var scope = _fx.Scope();
 
@@ -128,7 +128,7 @@ public class ApiBMcpToolsTests
     [SkippableFact]
     public async Task get_findings_filters_orders_caps_and_refuses_bad_filters()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         using var scope = _fx.Scope();
         var (reads, ctx) = Services(scope, Agent(ScopeTarget.Project(w.ClientId, w.ProjectId)));
@@ -163,7 +163,7 @@ public class ApiBMcpToolsTests
     [SkippableFact]
     public async Task get_findings_clamps_an_oversized_limit_rather_than_refusing()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         using var scope = _fx.Scope();
         var (reads, ctx) = Services(scope, Agent(ScopeTarget.Project(w.ClientId, w.ProjectId)));
@@ -175,7 +175,7 @@ public class ApiBMcpToolsTests
     [SkippableFact]
     public async Task get_finding_returns_detail_with_code_context_or_an_explanatory_note()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         using var scope = _fx.Scope();
         var (reads, ctx) = Services(scope, Agent(ScopeTarget.Project(w.ClientId, w.ProjectId)));
@@ -201,7 +201,7 @@ public class ApiBMcpToolsTests
     [SkippableFact]
     public async Task get_dependencies_returns_packages_edges_and_advisories_or_not_found()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         using var scope = _fx.Scope();
         var (reads, ctx) = Services(scope, Agent(ScopeTarget.Client(w.ClientId)));
@@ -223,7 +223,7 @@ public class ApiBMcpToolsTests
     [SkippableFact]
     public async Task get_suppressions_reports_suppressions_vex_and_marks_expired_ones()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         using var scope = _fx.Scope();
         var (reads, ctx) = Services(scope, Agent(ScopeTarget.Project(w.ClientId, w.ProjectId)));
@@ -248,7 +248,7 @@ public class ApiBMcpToolsTests
     [SkippableFact]
     public void A_tool_without_an_attached_identity_throws_rather_than_returning_nothing()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var ctx = new AgentContext();
 
         Assert.Throws<InvalidOperationException>(() => ctx.Require());

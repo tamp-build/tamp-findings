@@ -38,7 +38,7 @@ public class AppCovCategoryFindingsQueryTests
     [SkippableFact]
     public async Task Empty_project_returns_empty_everywhere()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var p = await NewProjectAsync(withCv: false);
         using var scope = _fx.Scope();
         var q = scope.ServiceProvider.GetRequiredService<CategoryFindingsQuery>();
@@ -63,7 +63,7 @@ public class AppCovCategoryFindingsQueryTests
     [SkippableFact]
     public async Task Build_without_any_data_returns_null_or_empty()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var p = await NewProjectAsync();
         using var scope = _fx.Scope();
         var q = scope.ServiceProvider.GetRequiredService<CategoryFindingsQuery>();
@@ -91,7 +91,7 @@ public class AppCovCategoryFindingsQueryTests
     [SkippableFact]
     public async Task Findings_filters_route_every_scanner_and_severity()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var p = await NewProjectAsync();
         using (var scope = _fx.Scope())
         {
@@ -137,7 +137,7 @@ public class AppCovCategoryFindingsQueryTests
     [SkippableFact]
     public async Task Sbom_cves_licenses_staleness_and_summary()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var p = await NewProjectAsync();
         var spurl = "";
         using (var scope = _fx.Scope())
@@ -208,7 +208,7 @@ public class AppCovCategoryFindingsQueryTests
     [SkippableFact]
     public async Task License_overview_applies_policy_and_knowledge_base()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var p = await NewProjectAsync();
         Guid policyId;
         string unkPurl;
@@ -249,7 +249,7 @@ public class AppCovCategoryFindingsQueryTests
     [SkippableFact]
     public async Task Coverage_tests_receipts_raw_and_histories()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var p = await NewProjectAsync();
         
         using (var scope = _fx.Scope())
@@ -370,7 +370,7 @@ public class AppCovCategoryFindingsQueryTests
     [SkippableFact]
     public async Task Quality_overview_tolerates_malformed_gate_json()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         foreach (var (cond, meas) in new[] { ("not json", "also not"), ("{\"a\":1}", "[1]"), ("", "") })
         {
             var p = await NewProjectAsync();

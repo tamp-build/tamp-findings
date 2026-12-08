@@ -16,7 +16,7 @@ public class PageAClientAndCostsTests
     [SkippableFact]
     public async Task Client_page_lists_projects_edits_settings_and_manages_agent_tokens()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageAWorld.SeedAsync(_fx);
         await PageAIngest.IngestBuildAsync(_fx, w, $"{w.S}clientbuild", full: false);
 
@@ -86,7 +86,7 @@ public class PageAClientAndCostsTests
     [SkippableFact]
     public async Task Portfolio_sorts_filters_and_creates_a_project()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageAWorld.SeedAsync(_fx);
         await PageAIngest.IngestBuildAsync(_fx, w, $"{w.S}pf1", "1.0.0", full: true);
         await PageAIngest.IngestBuildAsync(_fx, w, $"{w.S}pf2", "1.1.0", full: false);
@@ -126,7 +126,7 @@ public class PageAClientAndCostsTests
     [SkippableFact]
     public async Task Portfolio_for_a_user_who_can_see_nothing_is_empty_rather_than_clean()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageAWorld.SeedAsync(_fx);
         // Segmentation is on (the world has role assignments); a user with no role sees nothing.
         await using var h = await PageAHost.ForAsync(_fx, w.Nobody, "/portfolio");
@@ -185,7 +185,7 @@ public class PageAClientAndCostsTests
     [SkippableFact]
     public async Task Costs_page_reports_paid_products_licences_and_scan_cost()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var (w, vendor) = await CostsWorldAsync();
 
         await using var h = await PageAHost.ForAsync(_fx, w.Admin, "/c/x/p/y/costs");

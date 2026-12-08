@@ -17,7 +17,7 @@ public class PageAConformancePanelTests
     [SkippableFact]
     public async Task Conformance_panel_lists_verdicts_filters_by_control_and_accepts_risk()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageAWorld.SeedAsync(_fx);
         var infosec = PageAHarness.NewUser("i" + w.S, admin: false);
         using (var scope = _fx.Scope())

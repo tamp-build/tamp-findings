@@ -31,7 +31,7 @@ public class SuppressionScopeEscalationTests
     [SkippableFact]
     public async Task RuleEverywhere_with_no_project_authorizes_at_the_instance()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // THE escalation surface. RuleEverywhere carries no anchor of its own,
         // so with no project named it silences the rule for every client — and
@@ -54,7 +54,7 @@ public class SuppressionScopeEscalationTests
     [SkippableFact]
     public async Task RuleOnFile_authorizes_at_the_instance_even_when_a_finding_is_supplied()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // Same shape through the other unanchored scope. RuleOnFile matches on
         // rule id and path with no tenant in the predicate, so a finding id
@@ -76,7 +76,7 @@ public class SuppressionScopeEscalationTests
     [SkippableFact]
     public async Task RuleEverywhere_with_a_project_authorizes_at_that_project()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // The scope the matcher DOES bound must keep resolving to its anchor —
         // otherwise the fix for the escalation would quietly demand instance
@@ -99,7 +99,7 @@ public class SuppressionScopeEscalationTests
     [SkippableFact]
     public async Task SingleFinding_still_authorizes_at_the_findings_own_project()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
 
@@ -118,7 +118,7 @@ public class SuppressionScopeEscalationTests
     [SkippableFact]
     public async Task A_supplied_project_cannot_narrow_a_single_finding_away_from_its_own()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // A finding-scoped suppression is anchored by the FINDING. A project id
         // sent alongside it must not be what the check runs against, or the

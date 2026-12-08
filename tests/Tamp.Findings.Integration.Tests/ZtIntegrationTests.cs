@@ -18,7 +18,7 @@ public class ZtIntegrationTests
     [SkippableFact]
     public void Ztmm_model_and_mandate_pack_seed_on_startup()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         using var scope = _fx.Scope();
         var db = _fx.Db(scope);
 
@@ -35,7 +35,7 @@ public class ZtIntegrationTests
     [SkippableFact]
     public async Task Zt_profile_serves_the_model_and_only_ztt_mandates_with_in_force_status()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var s = Guid.NewGuid().ToString("N")[..8];
         Guid projectId;
 
@@ -68,7 +68,7 @@ public class ZtIntegrationTests
     [SkippableFact]
     public async Task System_with_no_client_maturity_model_has_no_zt_profile()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var s = Guid.NewGuid().ToString("N")[..8];
         using var scope = _fx.Scope();
         var db = _fx.Db(scope);
@@ -86,7 +86,7 @@ public class ZtIntegrationTests
     [SkippableFact]
     public async Task ForProject_resolves_the_linked_system_and_scores_it()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var s = Guid.NewGuid().ToString("N")[..8];
         Guid projectId; var sysName = $"sys-{s}";
 
@@ -127,7 +127,7 @@ public class ZtIntegrationTests
     [SkippableFact]
     public async Task ForProject_is_null_when_no_system_is_linked()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var s = Guid.NewGuid().ToString("N")[..8];
         using var scope = _fx.Scope();
         var db = _fx.Db(scope);
@@ -145,7 +145,7 @@ public class ZtIntegrationTests
     [SkippableFact]
     public async Task Score_derives_owned_evidence_honours_na_and_caps_inheritance()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var s = Guid.NewGuid().ToString("N")[..8];
         Guid systemId;
 

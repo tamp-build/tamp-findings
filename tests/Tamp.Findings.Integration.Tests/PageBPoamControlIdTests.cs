@@ -62,7 +62,7 @@ public sealed class PageBPoamControlIdTests(DatabaseFixture fx)
     [SkippableFact]
     public async Task Editing_a_row_from_the_board_keeps_the_finding_links()
     {
-        Skip.IfNot(_fx.Available, "TAMP_FINDINGS_TEST_DB not set");
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageBWorld.GetAsync(_fx);
         var (name, pid) = await w.NewProjectAsync("poamlinks");
 
@@ -89,7 +89,7 @@ public sealed class PageBPoamControlIdTests(DatabaseFixture fx)
     [SkippableFact]
     public async Task The_dialog_maps_controls_and_normalises_what_was_typed()
     {
-        Skip.IfNot(_fx.Available, "TAMP_FINDINGS_TEST_DB not set");
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageBWorld.GetAsync(_fx);
         var (name, pid) = await w.NewProjectAsync("poamctl");
         var id = await ItemAsync(w, pid, "Unmapped item");
@@ -111,7 +111,7 @@ public sealed class PageBPoamControlIdTests(DatabaseFixture fx)
     [SkippableFact]
     public async Task A_control_that_does_not_exist_is_refused_in_the_dialog()
     {
-        Skip.IfNot(_fx.Available, "TAMP_FINDINGS_TEST_DB not set");
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageBWorld.GetAsync(_fx);
         var (name, pid) = await w.NewProjectAsync("poamctlbad");
         var id = await ItemAsync(w, pid, "Item to misspell", controls: ["CM-6"]);

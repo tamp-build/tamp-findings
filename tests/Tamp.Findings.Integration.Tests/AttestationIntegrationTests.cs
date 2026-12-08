@@ -24,7 +24,7 @@ public class AttestationIntegrationTests
     [SkippableFact]
     public async Task The_document_names_the_build_it_actually_used()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -38,7 +38,7 @@ public class AttestationIntegrationTests
     [SkippableFact]
     public async Task A_sha_that_matches_nothing_does_not_silently_attest_the_latest_build()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // The single worst thing this document could do: attest a different
         // commit than the URL names.
@@ -54,7 +54,7 @@ public class AttestationIntegrationTests
     [SkippableFact]
     public async Task Every_practice_family_is_present()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -69,7 +69,7 @@ public class AttestationIntegrationTests
     [SkippableFact]
     public async Task Organizational_practices_read_as_manual_rather_than_as_failures()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // A tool that scored these would be inventing an answer the signatory
         // is the only person entitled to give.
@@ -86,7 +86,7 @@ public class AttestationIntegrationTests
     [SkippableFact]
     public async Task A_build_with_no_dast_cannot_reach_a_full_yes_on_pw_8_1()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // PW.8.1 is THE dynamic-analysis practice. Answering "Yes" off a
         // passing unit suite would assert a control that was never exercised.
@@ -106,7 +106,7 @@ public class AttestationIntegrationTests
     [SkippableFact]
     public async Task A_snapshot_reads_back_the_document_verbatim()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -126,7 +126,7 @@ public class AttestationIntegrationTests
     [SkippableFact]
     public async Task Changing_the_policy_afterwards_does_not_alter_a_snapshot()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // The acceptance criterion from TFND-103, and the reason the whole
         // document is stored rather than recomputed.
@@ -159,7 +159,7 @@ public class AttestationIntegrationTests
     [SkippableFact]
     public async Task A_snapshot_cannot_be_edited()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // A snapshot that can be edited is not evidence.
         var world = await SeedAsync();
@@ -180,7 +180,7 @@ public class AttestationIntegrationTests
     [SkippableFact]
     public async Task A_snapshot_cannot_be_deleted()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -199,7 +199,7 @@ public class AttestationIntegrationTests
     [SkippableFact]
     public async Task Recording_a_signature_is_the_one_permitted_change()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -220,7 +220,7 @@ public class AttestationIntegrationTests
     [SkippableFact]
     public async Task A_snapshot_can_only_be_signed_once()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // A second signature would overwrite the first and leave no record that
         // it existed.
@@ -242,7 +242,7 @@ public class AttestationIntegrationTests
     [SkippableFact]
     public async Task Two_snapshots_of_one_build_are_both_kept()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // Two statements about the same commit taken a month apart are two
         // different statements — the second may reflect a suppression written
@@ -264,7 +264,7 @@ public class AttestationIntegrationTests
     [SkippableFact]
     public async Task A_viewer_may_not_export()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -280,7 +280,7 @@ public class AttestationIntegrationTests
     [SkippableFact]
     public async Task An_auditor_may_export()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // Export is the auditor's whole job, and the only capability separating
         // an Auditor from a Viewer.
@@ -299,7 +299,7 @@ public class AttestationIntegrationTests
     [SkippableFact]
     public async Task Every_export_is_audited()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // "Who exported what, when" is a question that gets asked afterwards.
         var world = await SeedAsync();

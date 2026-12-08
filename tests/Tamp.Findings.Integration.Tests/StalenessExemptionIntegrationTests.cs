@@ -62,7 +62,7 @@ public class StalenessExemptionIntegrationTests
     [SkippableFact]
     public async Task A_filed_exemption_greys_the_component_and_leaves_the_rest_scored()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync(withExemption: true);
         using var scope = _fx.Scope();
         var q = scope.ServiceProvider.GetRequiredService<CategoryFindingsQuery>();
@@ -81,7 +81,7 @@ public class StalenessExemptionIntegrationTests
     [SkippableFact]
     public async Task A_version_bump_reflags_a_version_pinned_exemption()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync(withExemption: true);
         using var scope = _fx.Scope();
         var db = _fx.Db(scope);
@@ -99,7 +99,7 @@ public class StalenessExemptionIntegrationTests
     [SkippableFact]
     public async Task Closure_suggests_only_components_reachable_solely_through_the_same_roots()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync(withExemption: false);
         using var scope = _fx.Scope();
         var q = scope.ServiceProvider.GetRequiredService<CategoryFindingsQuery>();
@@ -115,7 +115,7 @@ public class StalenessExemptionIntegrationTests
     [SkippableFact]
     public async Task Closure_follows_the_producer_dev_flag_across_unrelated_roots()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync(withExemption: false);
         using var scope = _fx.Scope();
         var db = _fx.Db(scope);

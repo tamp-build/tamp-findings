@@ -35,7 +35,7 @@ public class IdentityProviderIntegrationTests
     [SkippableFact]
     public async Task A_secret_is_never_returned_by_the_listing()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // The strongest form of "never rendered back": ProviderRow has no shape
         // that could carry one, so this asserts the ciphertext is not hiding in
@@ -59,7 +59,7 @@ public class IdentityProviderIntegrationTests
     [SkippableFact]
     public async Task A_secret_is_encrypted_at_rest()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -77,7 +77,7 @@ public class IdentityProviderIntegrationTests
     [SkippableFact]
     public async Task A_blank_secret_on_an_edit_keeps_the_stored_one()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // Renaming a provider must not require re-typing a secret the operator
         // may no longer have — that is how people end up keeping secrets in a
@@ -103,7 +103,7 @@ public class IdentityProviderIntegrationTests
     [SkippableFact]
     public async Task A_new_provider_without_a_secret_is_refused()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // Creating one that cannot work is how an operator ends up with a
         // sign-in button that fails at the far end.
@@ -120,7 +120,7 @@ public class IdentityProviderIntegrationTests
     [SkippableFact]
     public async Task The_configuration_path_decrypts_the_secret()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // The one place a plaintext secret exists, and it has one caller: the
         // authentication layer.
@@ -141,7 +141,7 @@ public class IdentityProviderIntegrationTests
     [SkippableFact]
     public async Task A_disabled_provider_is_not_offered_for_registration()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // "Takes effect without a redeploy" begins here: the host rebuilds its
         // schemes from exactly this list.
@@ -160,7 +160,7 @@ public class IdentityProviderIntegrationTests
     [SkippableFact]
     public async Task A_disabled_provider_keeps_its_configuration()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // Turning one off during an incident should not mean re-entering a
         // client secret to turn it back on.
@@ -183,7 +183,7 @@ public class IdentityProviderIntegrationTests
     [SkippableFact]
     public async Task The_scheme_cannot_change_on_an_edit()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // It is in the callback URL registered with the provider at the far
         // end and in every bookmark. Changing it would break both, silently.
@@ -203,7 +203,7 @@ public class IdentityProviderIntegrationTests
     [SkippableFact]
     public async Task Two_providers_cannot_share_a_scheme()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -218,7 +218,7 @@ public class IdentityProviderIntegrationTests
     [SkippableFact]
     public async Task An_oidc_authority_must_be_https()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // Discovery over http would expose the token endpoint to whoever is
         // between this instance and the issuer.
@@ -236,7 +236,7 @@ public class IdentityProviderIntegrationTests
     [SkippableFact]
     public async Task A_provider_that_cannot_assert_mfa_cannot_be_marked_as_requiring_it()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // A requirement against a provider that cannot assert MFA would be a
         // control that silently does nothing — worse than no control, because
@@ -256,7 +256,7 @@ public class IdentityProviderIntegrationTests
     [SkippableFact]
     public async Task A_scheme_with_url_unsafe_characters_is_refused()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -271,7 +271,7 @@ public class IdentityProviderIntegrationTests
     [SkippableFact]
     public async Task The_last_enabled_provider_cannot_be_removed()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // An instance with no way in is recoverable only through the database,
         // and the person who did it is usually the one who cannot get back in.
@@ -293,7 +293,7 @@ public class IdentityProviderIntegrationTests
     [SkippableFact]
     public async Task An_incomplete_provider_is_flagged_rather_than_looking_healthy()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // Worse than being off: the sign-in button is there and the round-trip
         // fails at the far end, where the error is somebody else's.
@@ -318,7 +318,7 @@ public class IdentityProviderIntegrationTests
     [SkippableFact]
     public async Task A_provider_whose_secret_cannot_be_decrypted_is_skipped_rather_than_registered()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // An empty ClientSecret makes OAuthOptions.Validate throw on EVERY
         // request, including /health — so one unreadable secret would take the
@@ -344,7 +344,7 @@ public class IdentityProviderIntegrationTests
     [SkippableFact]
     public async Task Adding_a_provider_is_audited_as_an_access_change()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // A new way in is exactly what an assessor reads first.
         var world = await SeedAsync();
@@ -363,7 +363,7 @@ public class IdentityProviderIntegrationTests
     [SkippableFact]
     public async Task Disabling_a_provider_says_so_in_the_audit_detail()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -385,7 +385,7 @@ public class IdentityProviderIntegrationTests
     [SkippableFact]
     public async Task Rotating_a_secret_is_recorded_as_a_rotation()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -408,7 +408,7 @@ public class IdentityProviderIntegrationTests
     [SkippableFact]
     public async Task A_non_admin_cannot_touch_the_registry()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();

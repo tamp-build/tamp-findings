@@ -118,7 +118,7 @@ public class ApiBSbomEnrichmentTests
     [SkippableFact]
     public async Task Enrichment_updates_versions_licenses_and_counts_each_outcome()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var (snapId, token, _) = await SeedAsync();
         var handler = new ApiBFakeRegistryHandler();
         var http = WithFakeRegistries(handler).Bearer(token);
@@ -191,7 +191,7 @@ public class ApiBSbomEnrichmentTests
     [SkippableFact]
     public async Task The_endpoint_requires_a_bearer_token()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var anon = WithFakeRegistries(new ApiBFakeRegistryHandler()).CreateClient();
 
         Assert.Equal(HttpStatusCode.Unauthorized, (await anon.PostAsync("/sbom-components/enrich-versions", null)).StatusCode);
@@ -202,7 +202,7 @@ public class ApiBSbomEnrichmentTests
     [SkippableFact]
     public async Task A_snapshot_that_does_not_exist_is_a_404_not_an_empty_summary()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var (_, token, _) = await SeedAsync();
         var http = WithFakeRegistries(new ApiBFakeRegistryHandler()).Bearer(token);
 

@@ -36,7 +36,7 @@ public class ConformanceRulesIntegrationTests
     [SkippableFact]
     public async Task Push_then_fetch_returns_the_active_set()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var projectId = await NewProjectAsync();
 
         using (var scope = _fx.Scope())
@@ -69,7 +69,7 @@ public class ConformanceRulesIntegrationTests
     [SkippableFact]
     public async Task Re_push_retires_dropped_rules_and_never_hard_deletes()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var projectId = await NewProjectAsync();
 
         using (var scope = _fx.Scope())
@@ -104,7 +104,7 @@ public class ConformanceRulesIntegrationTests
     [SkippableFact]
     public async Task Review_promotes_rules_and_requires_edit_gates()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var s = Guid.NewGuid().ToString("N")[..8];
         Guid projectId, clientId, userId; string login;
         using (var scope = _fx.Scope())
@@ -164,7 +164,7 @@ public class ConformanceRulesIntegrationTests
     [SkippableFact]
     public async Task Content_change_forces_draft_and_supersedes_the_mandate_poam()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var s = Guid.NewGuid().ToString("N")[..8];
         Guid projectId, userId;
         using (var scope = _fx.Scope())
@@ -238,7 +238,7 @@ public class ConformanceRulesIntegrationTests
     [SkippableFact]
     public async Task Mapping_change_with_matching_rulessha_still_forces_draft()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var projectId = await NewProjectAsync();
 
         using (var scope = _fx.Scope())
@@ -271,7 +271,7 @@ public class ConformanceRulesIntegrationTests
     [SkippableFact]
     public async Task Unchanged_repush_keeps_review_and_leaves_the_poam_open()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var s = Guid.NewGuid().ToString("N")[..8];
         Guid projectId, userId;
         using (var scope = _fx.Scope())
@@ -320,7 +320,7 @@ public class ConformanceRulesIntegrationTests
     [SkippableFact]
     public async Task Re_pushing_a_previously_retired_rule_reactivates_it()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var projectId = await NewProjectAsync();
 
         using (var scope = _fx.Scope())

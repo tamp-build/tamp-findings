@@ -42,7 +42,7 @@ public class IngestResolvedBuildTests
     [SkippableFact]
     public async Task Every_single_build_ingest_names_the_build_it_landed_on()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var (http, client, project) = await SeedAsync();
         var sha = "f00dfeed" + new string('1', 32);
         var ctx = new { client, project, version = "9.9.9", commitSha = sha, branch = "main" };
@@ -77,7 +77,7 @@ public class IngestResolvedBuildTests
     [SkippableFact]
     public async Task The_echo_reveals_when_evidence_lands_on_a_build_created_under_another_version_string()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var (http, client, project) = await SeedAsync();
         var sha = "beadcafe" + new string('2', 32);
 

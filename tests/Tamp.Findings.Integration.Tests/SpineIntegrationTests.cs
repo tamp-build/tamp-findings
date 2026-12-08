@@ -22,7 +22,7 @@ public class SpineIntegrationTests
     [SkippableFact]
     public async Task Dependencies_group_by_ecosystem()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -39,7 +39,7 @@ public class SpineIntegrationTests
     [SkippableFact]
     public async Task Vulnerable_dependencies_sort_ahead_of_clean_ones()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -57,7 +57,7 @@ public class SpineIntegrationTests
     [SkippableFact]
     public async Task A_leaf_carries_the_worst_severity_across_its_advisories()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -73,7 +73,7 @@ public class SpineIntegrationTests
     [SkippableFact]
     public async Task A_kev_listed_advisory_sorts_above_a_higher_scored_one()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -90,7 +90,7 @@ public class SpineIntegrationTests
     [SkippableFact]
     public async Task A_justified_not_affected_statement_reads_as_suppressing()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -106,7 +106,7 @@ public class SpineIntegrationTests
     [SkippableFact]
     public async Task A_not_affected_statement_with_no_justification_does_not_suppress()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // The one that matters. Scoring ignores it (VexResolver), so the table
         // has to as well — otherwise someone writes half a statement, sees it
@@ -125,7 +125,7 @@ public class SpineIntegrationTests
     [SkippableFact]
     public async Task A_retired_statement_is_not_shown_as_the_answer()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -141,7 +141,7 @@ public class SpineIntegrationTests
     [SkippableFact]
     public async Task A_version_bare_statement_matches_the_versioned_purl()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // SbomComponent.Purl carries the version; VexStatement.Purl is bare
         // with the version in its own column. If the explorer compared them
@@ -158,7 +158,7 @@ public class SpineIntegrationTests
     [SkippableFact]
     public async Task A_dependency_behind_the_current_release_says_how_far()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // TFND-22. The gap already feeds the sbomStaleness category; a reader
         // deciding what to upgrade should not have to infer it from a category
@@ -178,7 +178,7 @@ public class SpineIntegrationTests
     [SkippableFact]
     public async Task A_registry_with_no_release_dates_reports_no_staleness_rather_than_zero()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // NuGet's flatcontainer API carries no release dates at all, so nuget
         // rows have nothing to compare. Rendering that as "0 days behind" would
@@ -198,7 +198,7 @@ public class SpineIntegrationTests
     [SkippableFact]
     public async Task A_dependency_only_slightly_behind_is_annotated_but_not_stale()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // The badge and the score agree about what "stale" means: 180 days, the
         // threshold the sbomStaleness category already uses.
@@ -218,7 +218,7 @@ public class SpineIntegrationTests
     [SkippableFact]
     public async Task Coverage_files_sort_worst_first()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -236,7 +236,7 @@ public class SpineIntegrationTests
     [SkippableFact]
     public async Task The_line_map_unions_every_class_in_the_file()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -254,7 +254,7 @@ public class SpineIntegrationTests
     [SkippableFact]
     public async Task A_line_covered_by_any_class_is_covered()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // Line 3 is visited by one partial class and unvisited by the other.
         // Reporting it as uncovered would tint a line the tests demonstrably
@@ -272,7 +272,7 @@ public class SpineIntegrationTests
     [SkippableFact]
     public async Task A_file_with_no_stored_source_returns_null_rather_than_an_empty_viewer()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -286,7 +286,7 @@ public class SpineIntegrationTests
     [SkippableFact]
     public async Task Assemblies_with_failures_sort_first_and_skips_second()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -304,7 +304,7 @@ public class SpineIntegrationTests
     [SkippableFact]
     public async Task Cases_show_failures_first_then_skips()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -319,7 +319,7 @@ public class SpineIntegrationTests
     [SkippableFact]
     public async Task A_skip_reason_survives_to_the_table()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // "Nobody wrote down why" is a finding of its own, and the table can
         // only say so if the reason actually reaches it.

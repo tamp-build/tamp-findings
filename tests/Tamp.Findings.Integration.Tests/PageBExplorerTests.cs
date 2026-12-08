@@ -29,7 +29,7 @@ public sealed class PageBExplorerTests(DatabaseFixture fx)
     [SkippableFact]
     public async Task Every_spine_renders_its_tree_and_each_selection()
     {
-        Skip.IfNot(_fx.Available, "TAMP_FINDINGS_TEST_DB not set");
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageBWorld.GetAsync(_fx);
         foreach (var spine in Spines.All)
         foreach (var sha in new[] { w.ShaNew, "latest" })
@@ -50,7 +50,7 @@ public sealed class PageBExplorerTests(DatabaseFixture fx)
     [SkippableFact]
     public async Task Sast_selection_shows_findings_and_source()
     {
-        Skip.IfNot(_fx.Available, "TAMP_FINDINGS_TEST_DB not set");
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageBWorld.GetAsync(_fx);
         var (_, body) = await w.GetAsync(w.Build("latest", "sast/" + PageBWorld.FileA));
         Assert.Contains("SQL injection in user lookup", body);
@@ -64,7 +64,7 @@ public sealed class PageBExplorerTests(DatabaseFixture fx)
     [SkippableFact]
     public async Task Rule_grouping_renders_rule_breakdown_and_detail()
     {
-        Skip.IfNot(_fx.Available, "TAMP_FINDINGS_TEST_DB not set");
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageBWorld.GetAsync(_fx);
         foreach (var spine in new[] { "sast", "dast" })
         {
@@ -90,7 +90,7 @@ public sealed class PageBExplorerTests(DatabaseFixture fx)
     [SkippableFact]
     public async Task Explorer_handles_empty_unknown_and_hidden()
     {
-        Skip.IfNot(_fx.Available, "TAMP_FINDINGS_TEST_DB not set");
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageBWorld.GetAsync(_fx);
         foreach (var spine in Spines.All)
         {

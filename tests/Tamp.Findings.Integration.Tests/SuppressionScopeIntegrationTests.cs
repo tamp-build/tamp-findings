@@ -25,7 +25,7 @@ public class SuppressionScopeIntegrationTests
     [SkippableFact]
     public async Task A_client_level_infosec_officer_can_author_anywhere_beneath()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync(grantAt: Tier.Client, ProjectRole.InfoSecOfficer);
         using var scope = _fx.Scope();
@@ -49,7 +49,7 @@ public class SuppressionScopeIntegrationTests
     [SkippableFact]
     public async Task A_user_with_no_assignment_is_a_viewer_and_cannot_author()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync(grantAt: Tier.None, ProjectRole.InfoSecOfficer);
         using var scope = _fx.Scope();
@@ -67,7 +67,7 @@ public class SuppressionScopeIntegrationTests
     [SkippableFact]
     public async Task A_narrow_grant_overrides_a_broader_one()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // The consequential rule from TFND-70, now proven end to end: an
         // organisation-wide InfoSec Officer who is made a Lead Dev on ONE
@@ -107,7 +107,7 @@ public class SuppressionScopeIntegrationTests
     [SkippableFact]
     public async Task An_unapproved_user_resolves_to_nothing_rather_than_to_a_viewer()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // Falling through to Viewer would let anyone who has signed in once
         // read everything while awaiting approval.

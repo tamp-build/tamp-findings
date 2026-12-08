@@ -20,7 +20,7 @@ public class SystemAdminIntegrationTests
     [SkippableFact]
     public async Task Pending_users_sort_ahead_of_approved_ones()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // A user waiting for access is the only row on this screen that
         // somebody is actively blocked by.
@@ -40,7 +40,7 @@ public class SystemAdminIntegrationTests
     [SkippableFact]
     public async Task Approving_a_user_is_audited_as_an_access_change()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -58,7 +58,7 @@ public class SystemAdminIntegrationTests
     [SkippableFact]
     public async Task The_last_administrator_cannot_remove_their_own_flag()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // Recovering from an instance with no admin needs database access, and
         // the person who did it is usually the one who cannot get back in.
@@ -80,7 +80,7 @@ public class SystemAdminIntegrationTests
     [SkippableFact]
     public async Task A_role_cannot_be_granted_at_instance_scope()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // Instance-wide access is the admin flag, not a role.
         var world = await SeedAsync();
@@ -97,7 +97,7 @@ public class SystemAdminIntegrationTests
     [SkippableFact]
     public async Task A_conflicting_grant_is_allowed_but_records_the_conflict()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // The advisory is recorded ON THE ASSIGNMENT so an assessor can see it
         // was a deliberate choice rather than an oversight.
@@ -118,7 +118,7 @@ public class SystemAdminIntegrationTests
     [SkippableFact]
     public async Task With_enforcement_on_a_conflicting_grant_is_refused_instead()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -139,7 +139,7 @@ public class SystemAdminIntegrationTests
     [SkippableFact]
     public async Task The_same_role_cannot_be_granted_twice_at_one_scope()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -155,7 +155,7 @@ public class SystemAdminIntegrationTests
     [SkippableFact]
     public async Task Assignments_list_narrowest_first_because_that_is_the_tier_that_wins()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -173,7 +173,7 @@ public class SystemAdminIntegrationTests
     [SkippableFact]
     public async Task A_non_admin_cannot_grant_roles_at_the_instance()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // Only the admin flag grants anything at instance scope, because every
         // ProjectRoleAssignment is scoped to at least a client.
@@ -191,7 +191,7 @@ public class SystemAdminIntegrationTests
     [SkippableFact]
     public async Task Every_scanner_this_build_understands_is_listed()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -205,7 +205,7 @@ public class SystemAdminIntegrationTests
     [SkippableFact]
     public async Task An_expected_scanner_that_has_never_reported_is_silent()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // The row that makes "no scan" distinguishable from "clean".
         var world = await SeedAsync();
@@ -231,7 +231,7 @@ public class SystemAdminIntegrationTests
     [SkippableFact]
     public async Task A_scanner_nobody_expects_is_never_silent_however_long_it_has_been_quiet()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // A scanner this deployment does not use is not a problem, and flagging
         // every unused one would drown the ones that matter.
@@ -247,7 +247,7 @@ public class SystemAdminIntegrationTests
     [SkippableFact]
     public async Task Removing_an_expectation_is_audited_as_a_risk_decision()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // It stops this instance noticing that a scanner went quiet.
         var world = await SeedAsync();
@@ -270,7 +270,7 @@ public class SystemAdminIntegrationTests
     [SkippableFact]
     public async Task Adding_an_expectation_is_not_a_risk_decision()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -294,7 +294,7 @@ public class SystemAdminIntegrationTests
     [SkippableFact]
     public async Task Retention_defaults_to_keeping_everything()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // The honest default for a compliance tool: an attestation signed three
         // years ago cites findings from three years ago.
@@ -311,7 +311,7 @@ public class SystemAdminIntegrationTests
     [SkippableFact]
     public async Task An_instance_url_that_is_not_a_url_is_refused()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -328,7 +328,7 @@ public class SystemAdminIntegrationTests
     [SkippableFact]
     public async Task Turning_separation_of_duties_on_is_audited_as_an_access_change()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // It changes who may hold which roles across every tenant.
         var world = await SeedAsync();
@@ -354,7 +354,7 @@ public class SystemAdminIntegrationTests
     [SkippableFact]
     public async Task The_audit_log_filters_by_class()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         // Risk acceptance, role grants and key changes are what an assessor
         // reads first — findable without knowing what word to type.
@@ -373,7 +373,7 @@ public class SystemAdminIntegrationTests
     [SkippableFact]
     public async Task An_audit_row_names_its_scope_rather_than_showing_a_guid()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
@@ -390,7 +390,7 @@ public class SystemAdminIntegrationTests
     [SkippableFact]
     public async Task An_instance_scoped_entry_says_instance()
     {
-        Skip.IfNot(_fx.Available);
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
         var world = await SeedAsync();
         using var scope = _fx.Scope();
