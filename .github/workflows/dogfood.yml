@@ -41,6 +41,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
 
+    # The test database, defined once for every step that runs the suite.
+    # TFND-273: the `Test and coverage` step (whose TRX and coverage get
+    # ingested) never had it, so a push-triggered run - where the nightly
+    # Sonar step does not run and re-test - ingested 838 skips and 29%
+    # coverage. Job-level rather than per step so the run that gets ingested
+    # can't be the one that forgot it, and so the connection string appears
+    # once (TruffleHog flags each copy). The fixtures suffix their own
+    # database names, so this never touches the app's `tamp_findings`.
+    env:
+      TAMP_FINDINGS_TEST_DB: "Host=localhost;Port=5432;Database=tamp_findings_test;Username=tamp;Password=tamp"
+
     # The app under dynamic scan needs a database. Reachable on localhost
     # because the app container below runs with --network host.
     services:
@@ -197,13 +208,8 @@ jobs:
       - name: Test and coverage
         if: steps.creds.outputs.configured == 'true'
         continue-on-error: true
-        # TFND-273: THIS is the run whose TRX and coverage get ingested, so it
-        # needs the database. Without it the integration suite skips itself
-        # and a push-triggered run (where the Sonar step below does not run
-        # and re-test) ingested 838 skips and 29% coverage. Separate database
-        # from the app's: the fixtures suffix their own (_integration etc.).
-        env:
-          TAMP_FINDINGS_TEST_DB: "Host=localhost;Port=5432;Database=tamp_findings_test;Username=tamp;Password=tamp"
+        # Needs TAMP_FINDINGS_TEST_DB (set once, job-level): this is the run
+        # whose TRX and coverage get ingested (TFND-273).
         run: dotnet run --project build -- Coverage --configuration Release
 
       # SonarQube Cloud nightly (TFND-227). Scheduled and manual runs only: a push to main is already
@@ -220,7 +226,6 @@ jobs:
         continue-on-error: true
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-          TAMP_FINDINGS_TEST_DB: "Host=localhost;Port=5432;Database=tamp_findings_test;Username=tamp;Password=tamp"
         run: |
           if [ -z "$SONAR_TOKEN" ]; then echo "::notice::SONAR_TOKEN not configured - skipping SonarCloud."; exit 0; fi
           dotnet tool install --global dotnet-sonarscanner --version 10.4.1
