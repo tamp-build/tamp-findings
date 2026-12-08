@@ -58,13 +58,13 @@ jobs:
           --health-retries 10
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # Scanners and the ingest context read git history for the commit
           # sha, branch and computed version.
           fetch-depth: 0
 
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
 
@@ -83,7 +83,7 @@ jobs:
 
       - name: Cache NuGet packages
         if: steps.creds.outputs.configured == 'true'
-        uses: actions/cache@v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.nuget/packages
           key: nuget-${{ runner.os }}-${{ hashFiles('Directory.Packages.props', '**/packages.lock.json') }}
@@ -183,7 +183,7 @@ jobs:
       # ScanAll target description). Cached across runs by date.
       - name: Cache Grype DB
         if: steps.creds.outputs.configured == 'true'
-        uses: actions/cache@v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/grype
           key: grype-db-${{ github.run_id }}
@@ -202,7 +202,7 @@ jobs:
       # SonarQube Cloud nightly (TFND-227). Scheduled and manual runs only: a push to main is already
       # analysed by ci.yml, and analysing the same commit twice just doubles the history. Best-effort like
       # every scan here: a Sonar problem is data, not a reason to stop the ingest below.
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         if: steps.creds.outputs.configured == 'true' && github.event_name != 'push'
         with:
           distribution: temurin
@@ -402,7 +402,7 @@ jobs:
 
       - name: Upload scan artifacts
         if: always() && steps.creds.outputs.configured == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: security-artifacts
           # Test results too: when a leg fails, the question is almost always
