@@ -1,0 +1,263 @@
+@* TFND-284: "what was found, and which build fixed it" — the findings of this category that are
+   no longer current, under the current ones. Loads in its own DI scope (the circuit-shared
+   DbContext is not safe to share with the page's own loads). Renders nothing for categories with
+   no per-item lifecycle (licences, coverage). Fixed, dismissed and not-rescanned are different
+   claims and are never merged: a dismissal is a person's call on something still reported, and
+   silence from a scan that never ran is not a fix. *@
+@using System.Globalization
+@using Microsoft.Extensions.DependencyInjection
+@using Tamp.Findings.Application.History
+@using Tamp.Findings.Domain.History
+@inject IServiceScopeFactory Scopes
+
+@if (_view is { Supported: true } v)
+{
+    var resolved = v.Rows.Where(r => r.Kind is not (HistoryKind.Reidentified or HistoryKind.NotRescanned)).ToList();
+    var unknown = v.Rows.Where(r => r.Kind == HistoryKind.NotRescanned).ToList();
+    var moved = v.Rows.Where(r => r.Kind == HistoryKind.Reidentified).ToList();
+    <Card Padded="false">
+        <div class="card-body">
+            <details>
+                <summary style="cursor: pointer">
+                    <h2 style="display: inline; font-size: 14px; margin: 0">@(Category == "tests" ? "Fixed tests" : "Resolved") <span class="muted mono" style="font-size: 12px">· @resolved.Count</span></h2>
+                    <span class="muted"> · @Caption(v)</span>
+                </summary>
+                @if (resolved.Count == 0)
+                {
+                    <p class="field__help">Nothing in this category was fixed, dismissed or reopened in this window.</p>
+                }
+                else
+                {
+                    @Table(resolved, "resolved")
+                }
+                @if (unknown.Count > 0)
+                {
+                    @* Present on the newest successful scan of their scanner, and nothing has scanned
+                       since: not fixed, not current — unknown. Every one of them is on the scanner's
+                       LAST scan, so after a commit that skipped a scanner this is that scan's whole
+                       result; it gets its own group rather than burying the real fixes. *@
+                    <details style="margin-top: var(--space-2)">
+                        <summary style="cursor: pointer">
+                            <span>Not rescanned <span class="muted mono" style="font-size: 12px">· @unknown.Count</span></span>
+                            <span class="muted"> — @Unknown(unknown)</span>
+                        </summary>
+                        @Table(unknown, "unknown")
+                    </details>
+                }
+                @if (moved.Count > 0)
+                {
+                    @* Same rule, same file, new identity on the same commit: a move, not a fix — kept
+                       out of the Resolved count so the list above is real fixes only. *@
+                    <details style="margin-top: var(--space-2)">
+                        <summary style="cursor: pointer">
+                            <span>Re-identified <span class="muted mono" style="font-size: 12px">· @moved.Count</span></span>
+                            <span class="muted"> — same rule and file reappeared under a new identity; usually a line move or the TFND-276 identity change</span>
+                        </summary>
+                        <table class="table table--rows" style="margin-top: var(--space-2)">
+                            <thead>
+                                <tr><th>Finding</th><th>First seen</th><th>Re-identified on</th><th>Now at</th></tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var r in moved.Take(_expanded.Contains("moved") ? int.MaxValue : PageSize))
+                                {
+                                    <tr @key="r.Key">
+                                        <td>
+                                            <div>
+                                                @if (r.Severity is { } sev) { <SeverityBadge Severity="sev" /> }
+                                                <span>@r.Title</span>
+                                            </div>
+                                            @if (r.Detail is { } d) { <div class="mono muted cat__rule">@d</div> }
+                                            @if (r.Location is { } loc) { <div class="mono muted cat__rule" title="@loc">@loc</div> }
+                                        </td>
+                                        <td class="mono">
+                                            @Commit(r.Introduced)
+                                            @if (r.IntroducedBeforeWindow) { <div class="muted" style="font-size: 11px">before this window</div> }
+                                        </td>
+                                        <td class="mono">@if (r.ResolvedBy is { } by) { @Commit(by, r.ResolvedAt) }</td>
+                                        <td class="mono muted cat__rule">@(r.MovedTo ?? "—")</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                        @if (!_expanded.Contains("moved") && moved.Count > PageSize)
+                        {
+                            <p><Button OnClick="@(() => _expanded.Add("moved"))">@($"Show all {moved.Count}")</Button></p>
+                        }
+                    </details>
+                }
+                <p class="field__help">
+                    @(Category == "tests"
+                        ? "A test is fixed only when a later commit's run PASSED it — skipped, or missing from the run, is not passed."
+                        : "Fixed means a later commit's scan by the same scanner SUCCEEDED and did not report it. A commit with no scan, or a failed one, proves nothing — those rows say “not rescanned”.")
+                    One row per commit, canonical builds only.
+                    @if (v.OlderCount > 0)
+                    {
+                        <span> @v.OlderCount more @(v.OlderCount == 1 ? "was" : "were") last seen before @Day(v.Since) and @(v.OlderCount == 1 ? "is" : "are") not listed.</span>
+                    }
+                </p>
+            </details>
+        </div>
+    </Card>
+}
+
+@code {
+    [Parameter, EditorRequired] public ProjectRef Project { get; set; } = default!;
+    [Parameter, EditorRequired] public string Category { get; set; } = "";
+
+    private const int PageSize = 100;
+    private FindingHistoryView? _view;
+    private (Guid, string)? _loadedFor;
+    private readonly HashSet<string> _expanded = [];
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (!FindingHistoryQuery.Supports(Category)) { _view = null; return; }
+        if (_loadedFor == (Project.ProjectId, Category)) return;
+        _loadedFor = (Project.ProjectId, Category);
+        _expanded.Clear();
+        using var scope = Scopes.CreateScope();
+        _view = await scope.ServiceProvider.GetRequiredService<FindingHistoryQuery>().LoadAsync(Project.ProjectId, Category);
+    }
+
+    private RenderFragment Table(List<FindingHistoryRow> rows, string group) => __builder =>
+    {
+        <table class="table table--rows" style="margin-top: var(--space-2)">
+            <thead>
+                <tr><th>@(Category == "tests" ? "Test" : "Finding")</th><th>First seen</th><th>Resolved</th><th>Open for</th><th>How</th></tr>
+            </thead>
+            <tbody>
+                @foreach (var r in rows.Take(_expanded.Contains(group) ? int.MaxValue : PageSize))
+                {
+                    <tr @key="r.Key">
+                        <td>
+                            <div>
+                                @if (r.Severity is { } sev) { <SeverityBadge Severity="sev" /> }
+                                @if (r.ReferenceUrl is { } u)
+                                {
+                                    <a class="mono" href="@u" target="_blank" rel="noopener">@r.Title</a>
+                                }
+                                else
+                                {
+                                    <span class="@(Category is "cve" or "tests" ? "mono" : null)">@r.Title</span>
+                                }
+                            </div>
+                            @if (r.Detail is { } d) { <div class="mono muted cat__rule">@d</div> }
+                            @if (r.Location is { } loc) { <div class="mono muted cat__rule" title="@loc">@loc</div> }
+                            @if (r.Note is { } n) { <div class="muted cat__rule">@n</div> }
+                        </td>
+                        <td class="mono">
+                            @Commit(r.Introduced)
+                            @if (r.IntroducedBeforeWindow) { <div class="muted" style="font-size: 11px">before this window</div> }
+                            @if (r.Lineage > 0) { <div class="muted" style="font-size: 11px">under an earlier identity</div> }
+                        </td>
+                        <td class="mono">
+                            @if (r.Kind == HistoryKind.Fixed && r.ResolvedBy is { } by)
+                            {
+                                @Commit(by, r.ResolvedAt)
+                                @if (r.ResolvedByRescan) { <div class="muted" style="font-size: 11px">rescan</div> }
+                            }
+                            else if (r.Kind == HistoryKind.Dismissed && r.Dismissal?.At is { } da)
+                            {
+                                <span>@Day(da)</span>
+                            }
+                            else
+                            {
+                                <span class="muted">—</span>
+                            }
+                        </td>
+                        <td class="mono">@OpenFor(r)</td>
+                        <td>@How(r)</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+        @if (!_expanded.Contains(group) && rows.Count > PageSize)
+        {
+            <p><Button OnClick="() => _expanded.Add(group)">@($"Show all {rows.Count}")</Button></p>
+        }
+    };
+
+    private RenderFragment Commit(HistoryCommit c, DateTimeOffset? at = null) => __builder =>
+    {
+        <span>@Day(at ?? c.At) · <a href="@Routes.Category(Project.ClientName, Project.ProjectName, c.Sha, Category)">@Short(c.Sha)</a></span>
+    };
+
+    private RenderFragment How(FindingHistoryRow r) => __builder =>
+    {
+        var tests = Category == "tests";
+        switch (r.Kind)
+        {
+            case HistoryKind.Fixed:
+                <span style="color: var(--color-pass)">@(tests ? "fixed — passed" : r.ResolvedByRescan ? "fixed — a rescan no longer reports it" : "fixed — no longer reported")</span>
+                @if (!r.ResolvedByRescan && r.ResolvedBy is { } by && Compare(r.LastSeen.Sha, by.Sha) is { } diff)
+                {
+                    <div><a href="@diff" target="_blank" rel="noopener" class="muted" style="font-size: 11px">changes @Short(r.LastSeen.Sha)…@Short(by.Sha)</a></div>
+                }
+                break;
+            case HistoryKind.Dismissed:
+                <span>dismissed — @r.Dismissal!.How@(r.Dismissal.By is { } who ? $" by {who}" : "")</span>
+                @if (!string.IsNullOrWhiteSpace(r.Dismissal.Reason)) { <div class="muted" style="font-size: 12px">@r.Dismissal.Reason</div> }
+                break;
+            case HistoryKind.NotRescanned:
+                <span style="color: var(--color-medium)">still unknown — not @(tests ? "run" : "rescanned") since @Short(r.LastSeen.Sha)</span>
+                <div class="muted" style="font-size: 11px">last seen @Day(r.LastSeen.At); no successful @(tests ? "run of it" : "scan") since</div>
+                break;
+            case HistoryKind.Reopened:
+                <span style="color: var(--color-high)">reopened — still open</span>
+                break;
+        }
+        @foreach (var e in r.Earlier)
+        {
+            <div class="muted" style="font-size: 11px">
+                earlier: @Short(e.From.Sha)–@Short(e.LastSeen.Sha), @(e.FixedBy is { } f ? (e.Reidentified ? $"re-identified on {Short(f.Sha)}" : e.ByRescan ? $"fixed on a rescan of {Short(f.Sha)}" : $"fixed by {Short(f.Sha)}") : "")
+            </div>
+        }
+        @if (r.Kind == HistoryKind.Reopened || (r.Earlier.Count > 0 && r.Kind == HistoryKind.Fixed))
+        {
+            <div class="muted" style="font-size: 11px">reopened @r.Earlier.Count× — a regression, not a new finding</div>
+        }
+        @if (r.Verdict is { } verdict && r.Kind != HistoryKind.Dismissed)
+        {
+            <div class="muted" style="font-size: 11px">@verdict</div>
+        }
+    };
+
+    // "Roslyn last succeeded on e4b3ede" — per scanner, since each one's last scan is its own.
+    private string Unknown(List<FindingHistoryRow> rows)
+    {
+        var tests = Category == "tests";
+        var by = rows.GroupBy(r => tests ? "the test run" : r.Detail?.Split(" · ")[0] ?? "the scanner")
+            .Select(g => $"{g.Key} last reported them on {Short(g.MaxBy(r => r.LastSeen.At)!.LastSeen.Sha)}");
+        return string.Join("; ", by) + (tests ? " and nothing has run them since" : ", and no commit since has a successful scan of it") + " — still open as far as anyone knows";
+    }
+
+    private string? Compare(string from, string to)
+    {
+        var repo = _view?.Repository;
+        if (string.IsNullOrWhiteSpace(repo) || repo.Split('/') is not { Length: 2 } parts || parts.Any(string.IsNullOrWhiteSpace)) return null;
+        return $"https://github.com/{Uri.EscapeDataString(parts[0])}/{Uri.EscapeDataString(parts[1])}/compare/{Uri.EscapeDataString(from)}...{Uri.EscapeDataString(to)}";
+    }
+
+    private static string OpenFor(FindingHistoryRow r) => r.OpenFor is not { } span
+        ? "—"
+        : (r.Kind == HistoryKind.NotRescanned ? "≥ " : "") + Duration(span);
+
+    internal static string Duration(TimeSpan t) =>
+        t.TotalDays >= 1 ? Plural((int)Math.Round(t.TotalDays), "day")
+        : t.TotalHours >= 1 ? Plural((int)Math.Round(t.TotalHours), "hour")
+        : "under an hour";
+
+    private static string Plural(int n, string unit) => n == 1 ? $"1 {unit}" : $"{n} {unit}s";
+
+    private static string Day(DateTimeOffset d) => d.ToUniversalTime().ToString("MMM d", CultureInfo.InvariantCulture);
+
+    private static string Short(string sha) => sha.Length > 7 ? sha[..7] : sha;
+
+    // "Sep 9 → Dec 8 · as of abc1234": a history with no stated span reads as "all of it" (TFND-271).
+    private static string Caption(FindingHistoryView v)
+    {
+        if (v.AsOf is not { } asOf) return "no canonical commits in the window";
+        var span = $"{Day(v.Since)} → {Day(DateTimeOffset.UtcNow)} · as of {Short(asOf.Sha)}";
+        return v.Truncated ? span + " (window holds more commits than shown)" : span;
+    }
+}
