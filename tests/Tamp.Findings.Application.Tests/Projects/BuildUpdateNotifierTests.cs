@@ -2,8 +2,17 @@ using Tamp.Findings.Application.Projects;
 
 namespace Tamp.Findings.Application.Tests.Projects;
 
+// The notifier debounces on a background task, so these wait for the expected
+// state (with a generous ceiling) instead of sleeping a fixed time: a fixed
+// 200 ms sleep failed on a loaded CI runner (PR #156) before the callback ran.
 public class BuildUpdateNotifierTests
 {
+    private static async Task Eventually(Func<bool> condition, int timeoutMs = 5000)
+    {
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        while (!condition() && sw.ElapsedMilliseconds < timeoutMs) await Task.Delay(10);
+    }
+
     [Fact]
     public async Task A_burst_of_publishes_coalesces_into_one_callback()
     {
@@ -13,7 +22,8 @@ public class BuildUpdateNotifierTests
         using var _ = n.Subscribe(project, () => { Interlocked.Increment(ref calls); return Task.CompletedTask; });
 
         for (var i = 0; i < 5; i++) n.Publish(project);
-        await Task.Delay(300);
+        await Eventually(() => Volatile.Read(ref calls) >= 1);
+        await Task.Delay(300); // room for a second (wrong) callback to show up
 
         Assert.Equal(1, calls);
     }
@@ -29,7 +39,8 @@ public class BuildUpdateNotifierTests
         n.Subscribe(a, () => { goneCalls++; return Task.CompletedTask; }).Dispose();
 
         n.Publish(a);
-        await Task.Delay(200);
+        await Eventually(() => Volatile.Read(ref aCalls) >= 1);
+        await Task.Delay(100);
 
         Assert.Equal((1, 0, 0), (aCalls, bCalls, goneCalls));
     }
@@ -44,7 +55,7 @@ public class BuildUpdateNotifierTests
         using var s2 = n.Subscribe(p, () => { ok++; return Task.CompletedTask; });
 
         n.Publish(p);
-        await Task.Delay(200);
+        await Eventually(() => Volatile.Read(ref ok) >= 1);
 
         Assert.Equal(1, ok);
     }
