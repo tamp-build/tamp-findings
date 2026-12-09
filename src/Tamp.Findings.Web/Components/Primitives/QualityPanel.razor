@@ -173,9 +173,9 @@ else
     {
         <Card Padded="false">
             <div class="card-body">
-                <h2 style="font-size: 14px; margin: 0 0 var(--space-2)">History</h2>
+                <h2 style="font-size: 14px; margin: 0 0 var(--space-2)">History <span class="muted">· one row per commit, last 90 days</span></h2>
                 <table class="table table--rows">
-                    <thead><tr><th>Build</th><th>Quality gate</th><th class="align-end">Issues</th></tr></thead>
+                    <thead><tr><th>Commit</th><th>Quality gate</th><th class="align-end">Issues</th></tr></thead>
                     <tbody>
                         @foreach (var h in o.History)
                         {

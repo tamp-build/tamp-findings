@@ -72,6 +72,18 @@ else
                                         scanned by <span class="mono">@(sca.ToolName ?? "SCA")@(string.IsNullOrWhiteSpace(sca.ToolVersion) ? "" : " " + sca.ToolVersion)</span>@(sca.CompletedAt is { } t ? $" · {t.ToUniversalTime():yyyy-MM-dd HH:mm} UTC" : "").
                                     </span>
                                 </div>
+                                @* TFND-271: make the zero believable — every severity, the scope it
+                                   spans, and the last time this scanner did find something. *@
+                                <p class="mono" style="margin: var(--space-2) 0 0">Critical 0 · High 0 · Medium 0 · Low 0</p>
+                                @if (_scaScope.Count > 0)
+                                {
+                                    <p class="field__help">
+                                        Covers the SBOM's components: @string.Join(" · ", _scaScope.Select(e => $"{e.Count:N0} {e.Ecosystem}")).
+                                        Not covered here: operating-system packages and the runtime inside the container image —
+                                        those are the image scan's job, not this one.
+                                    </p>
+                                }
+                                <p class="field__help">@TrackRecord()</p>
                                 @if (!string.IsNullOrWhiteSpace(sca.Notes))
                                 {
                                     <p class="field__help mono">@sca.Notes</p>
@@ -137,11 +149,11 @@ else
                     {
                         <Card Padded="false">
                             <div class="card-body">
-                                <h2 style="font-size: 14px; margin: 0 0 var(--space-2)">Scan history</h2>
+                                <h2 style="font-size: 14px; margin: 0 0 var(--space-2)">Scan history <span class="muted">· @WindowCaption(_cveHistory.Count, _cveHistoryPage?.Since, _cveHistoryPage?.Truncated ?? false)</span></h2>
                                 <table class="table table--rows">
                                     <thead>
                                         <tr>
-                                            <th>Build</th><th>Scanned</th><th>Scanner</th><th>Advisory DB</th><th class="align-end">CVEs</th>
+                                            <th>Commit</th><th>Scanned</th><th>Scanner</th>@if (ShowAdvisoryDb) { <th>Advisory DB</th> }<th class="align-end">CVEs</th>
                                         </tr>
                                     </thead>
                                     <tbody>
@@ -160,13 +172,13 @@ else
                                                     }
                                                 </td>
                                                 <td class="mono">@(h.Scanned ? $"{h.ScannerTool} {h.ScannerVersion}".Trim() : "—")</td>
-                                                <td class="mono muted">@(DbSummary(h.Notes) ?? "—")</td>
+                                                @if (ShowAdvisoryDb) { <td class="mono muted">@(DbSummary(h.Notes) ?? "—")</td> }
                                                 <td class="align-end mono">@(h.Scanned ? h.CveCount.ToString() : "—")</td>
                                             </tr>
                                         }
                                     </tbody>
                                 </table>
-                                <p class="field__help">Each row is the SCA scan behind that build's CVE result — provenance (scanner + advisory DB + build), not just that a scan happened.</p>
+                                <p class="field__help">One row per commit, all of its builds together. Each is the SCA scan behind that commit's CVE result — provenance (scanner + advisory DB), not just that a scan happened.</p>
                             </div>
                         </Card>
                     }
@@ -390,10 +402,10 @@ else
                         {
                             <Card Padded="false">
                                 <div class="card-body">
-                                    <h2 style="font-size: 14px; margin: 0 0 var(--space-2)">Test history</h2>
+                                    <h2 style="font-size: 14px; margin: 0 0 var(--space-2)">Test history <span class="muted">· @WindowCaption(_testHistory.Count, _testHistoryPage?.Since, _testHistoryPage?.Truncated ?? false)</span></h2>
                                     <table class="table table--rows">
                                         <thead>
-                                            <tr><th>Build</th><th>Ran</th><th>Tool</th><th class="align-end">Passed</th><th class="align-end">Failed</th><th class="align-end">Skipped</th><th class="align-end">Coverage</th></tr>
+                                            <tr><th>Commit</th><th>Ran</th><th>Tool</th><th class="align-end">Passed</th><th class="align-end">Failed</th><th class="align-end">Skipped</th><th class="align-end">Coverage</th></tr>
                                         </thead>
                                         <tbody>
                                             @foreach (var h in _testHistory)
@@ -419,7 +431,7 @@ else
                                             }
                                         </tbody>
                                     </table>
-                                    <p class="field__help">Each row is the test run behind that build — provenance and result, not just that tests ran.</p>
+                                    <p class="field__help">One row per commit, all of its builds together — the test run behind it, provenance and result, not just that tests ran.</p>
                                 </div>
                             </Card>
                         }
@@ -1042,12 +1054,48 @@ else
     private IReadOnlyList<Tamp.Findings.Application.Risk.CategoryFinding> _findings = [];
     private IReadOnlyList<Tamp.Findings.Application.Risk.CveRow> _cves = [];
     private IReadOnlyList<Tamp.Findings.Application.Risk.CveScanHistoryRow> _cveHistory = [];
+    private Tamp.Findings.Application.Risk.CommitHistoryPage<Tamp.Findings.Application.Risk.CveScanHistoryRow>? _cveHistoryPage;
+    private IReadOnlyList<Tamp.Findings.Application.Risk.EcosystemCount> _scaScope = [];
+
+    // The column exists only when a receipt says which advisory DB it checked; a column that is
+    // blank on every row reads as missing data rather than as "the scanner doesn't report this".
+    private bool ShowAdvisoryDb => _cveHistory.Any(h => !string.IsNullOrWhiteSpace(DbSummary(h.Notes)));
+
+    // "Last CVEs seen: 5 on 2026-10-13 (bea23a3), cleared by 9f1c2d0 on 2026-10-14." — proof the
+    // pipeline catches things, from the per-commit history (newest first).
+    private string TrackRecord()
+    {
+        var rows = _cveHistory;
+        var i = rows.ToList().FindIndex(r => r.Scanned && r.CveCount > 0);
+        var span = _cveHistoryPage is { } p ? $"since {p.Since.ToUniversalTime():yyyy-MM-dd}" : "in the history window";
+        if (i < 0)
+            return rows.Count(r => r.Scanned) is var n and > 0
+                ? $"No CVE found in any of the {n} scanned commit{(n == 1 ? "" : "s")} {span}."
+                : "";
+        var seen = rows[i];
+        var text = $"Last CVEs seen: {seen.CveCount} on {seen.BuiltAt.ToUniversalTime():yyyy-MM-dd} ({Short(seen.CommitSha)})";
+        var cleared = rows.Take(i).LastOrDefault(r => r.Scanned && r.CveCount == 0);
+        return cleared is null
+            ? text + "."
+            : text + $", cleared by {Short(cleared.CommitSha)} on {cleared.BuiltAt.ToUniversalTime():yyyy-MM-dd}.";
+    }
     private Tamp.Findings.Application.Risk.CoverageSummary? _coverage;
     private static string CovColor(double pct) => pct >= 80 ? "var(--color-pass)" : pct >= 50 ? "var(--color-high)" : "var(--color-critical)";
+    // "14 commits · Sep 9 → Dec 8": a history with no stated span reads as "all of it" (TFND-271).
+    private static string WindowCaption(int count, DateTimeOffset? since, bool truncated)
+    {
+        if (since is null) return "";
+        var from = since.Value.ToUniversalTime().ToString("MMM d", System.Globalization.CultureInfo.InvariantCulture);
+        var to = DateTimeOffset.UtcNow.ToString("MMM d", System.Globalization.CultureInfo.InvariantCulture);
+        var n = count == 1 ? "1 commit" : $"{count} commits";
+        return truncated ? $"newest {n} · {from} → {to} (window holds more)" : $"{n} · {from} → {to}";
+    }
+
     private static string CovShorten(string p) => p.Length <= 70 ? p : "…" + p[^69..];
     private Tamp.Findings.Application.Risk.TestsSummary? _tests;
     private IReadOnlyList<Tamp.Findings.Application.Risk.TestFailureRow> _testFailures = [];
     private IReadOnlyList<Tamp.Findings.Application.Risk.TestScanHistoryRow> _testHistory = [];
+    private Tamp.Findings.Application.Risk.CommitHistoryPage<Tamp.Findings.Application.Risk.TestScanHistoryRow>? _testHistoryPage;
     private Tamp.Findings.Application.Risk.BuildRawArtifacts? _testArtifacts;
     private IReadOnlyList<Tamp.Findings.Application.Risk.LicenseGroup> _licenses = [];
     private Tamp.Findings.Application.Risk.LicenseOverview? _licenseOverview;
@@ -1102,7 +1150,9 @@ else
                 {
                     _cves = await CategoryFindings.CvesAsync(_project.ProjectId, _commitSha);
                     _receipts = await CategoryFindings.ReceiptsAsync(_project.ProjectId, _commitSha);   // for the SCA scan-evidence panel
-                    _cveHistory = await CategoryFindings.CveScanHistoryAsync(_project.ProjectId);       // per-build scan provenance
+                    _cveHistoryPage = await CategoryFindings.CveScanHistoryAsync(_project.ProjectId);   // per-commit scan provenance (TFND-271)
+                    _cveHistory = _cveHistoryPage.Rows;
+                    _scaScope = await CategoryFindings.ScaScopeAsync(_project.ProjectId, _commitSha);
                 }
                 else if (Key == "coverage")
                     _coverage = await CategoryFindings.CoverageAsync(_project.ProjectId, _commitSha);
@@ -1110,7 +1160,8 @@ else
                 {
                     _tests = await CategoryFindings.TestsAsync(_project.ProjectId, _commitSha);
                     _testFailures = await CategoryFindings.TestFailuresAsync(_project.ProjectId, _commitSha);
-                    _testHistory = await CategoryFindings.TestScanHistoryAsync(_project.ProjectId);        // per-build run provenance
+                    _testHistoryPage = await CategoryFindings.TestScanHistoryAsync(_project.ProjectId);  // per-commit run provenance (TFND-271)
+                    _testHistory = _testHistoryPage.Rows;
                     _testArtifacts = await CategoryFindings.RawArtifactsAsync(_project.ProjectId, _commitSha, Tamp.Findings.Domain.Values.RawArtifactKind.TestResults);
                 }
                 else if (Key == "license")
@@ -1138,10 +1189,13 @@ else
             _findings = [];
             _cves = [];
             _cveHistory = [];
+            _cveHistoryPage = null;
+            _scaScope = [];
             _coverage = null;
             _tests = null;
             _testFailures = [];
             _testHistory = [];
+            _testHistoryPage = null;
             _testArtifacts = null;
             _licenses = [];
             _licenseOverview = null;
