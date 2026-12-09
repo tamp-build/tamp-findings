@@ -59,6 +59,8 @@ public static class ApplicationServiceCollectionExtensions
         services.AddScoped<Risk.BannedComponentService>();   // TFND-211
         services.AddScoped<Risk.EnforcementResolver>();
         services.AddScoped<Risk.CategoryFindingsQuery>();
+        services.AddScoped<Code.FindingCodeQuery>();   // TFND-276
+        services.AddScoped<ScanRuns.ScanRunQuery>();   // TFND-272: rescan history + scan receipts
         services.AddScoped<Evidence.EvidenceQuery>();
         services.AddScoped<Risk.GateDecisionService>();
         services.AddScoped<Risk.GateFailureNotifier>();   // TFND-122

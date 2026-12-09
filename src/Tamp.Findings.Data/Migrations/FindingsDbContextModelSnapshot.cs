@@ -1083,6 +1083,12 @@ namespace Tamp.Findings.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<string>("CodeContext")
+                        .HasColumnType("text");
+
+                    b.Property<int?>("CodeContextFirstLine")
+                        .HasColumnType("integer");
+
                     b.Property<Guid>("ComponentVersionId")
                         .HasColumnType("uuid");
 
@@ -2479,6 +2485,89 @@ namespace Tamp.Findings.Data.Migrations
                     b.ToTable("SbomSnapshots");
                 });
 
+            modelBuilder.Entity("Tamp.Findings.Domain.Entities.ScanRun", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AdvisorySource")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<string>("CommandLine")
+                        .HasMaxLength(1024)
+                        .HasColumnType("character varying(1024)");
+
+                    b.Property<DateTimeOffset>("CompletedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("ComponentVersionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Ecosystems")
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)");
+
+                    b.Property<int?>("ExitCode")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("FindingsCount")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("GateDetails")
+                        .HasMaxLength(4096)
+                        .HasColumnType("character varying(4096)");
+
+                    b.Property<string>("GateStatus")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<DateTimeOffset>("IngestedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(2048)
+                        .HasColumnType("character varying(2048)");
+
+                    b.Property<int?>("PackagesScanned")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("RawOutputPruned")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid?>("RawReportArtifactId")
+                        .HasColumnType("uuid");
+
+                    b.PrimitiveCollection<string>("ReportedAdvisories")
+                        .HasColumnType("jsonb");
+
+                    b.Property<int>("Scanner")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("StartedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ToolName")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<string>("ToolVersion")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RawReportArtifactId");
+
+                    b.HasIndex("ComponentVersionId", "Scanner", "CompletedAt");
+
+                    b.ToTable("ScanRuns");
+                });
+
             modelBuilder.Entity("Tamp.Findings.Domain.Entities.ScanRunReceipt", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2504,6 +2593,9 @@ namespace Tamp.Findings.Data.Migrations
 
                     b.Property<DateTimeOffset>("IngestedAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("LatestRunId")
+                        .HasColumnType("uuid");
 
                     b.Property<string>("Notes")
                         .HasMaxLength(2048)
@@ -3377,6 +3469,24 @@ namespace Tamp.Findings.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("ComponentVersion");
+                });
+
+            modelBuilder.Entity("Tamp.Findings.Domain.Entities.ScanRun", b =>
+                {
+                    b.HasOne("Tamp.Findings.Domain.Entities.ComponentVersion", "ComponentVersion")
+                        .WithMany()
+                        .HasForeignKey("ComponentVersionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Tamp.Findings.Domain.Entities.RawReportArtifact", "RawReportArtifact")
+                        .WithMany()
+                        .HasForeignKey("RawReportArtifactId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("ComponentVersion");
+
+                    b.Navigation("RawReportArtifact");
                 });
 
             modelBuilder.Entity("Tamp.Findings.Domain.Entities.ScanRunReceipt", b =>

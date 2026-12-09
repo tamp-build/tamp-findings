@@ -6,4 +6,6 @@ public enum RawArtifactKind
 {
     TestResults = 0,
     Coverage = 1,
+    // A scanner's own output, kept as the receipt of a scan run (TFND-272) — osv-scanner's JSON today.
+    ScanOutput = 2,
 }

@@ -339,8 +339,9 @@ public sealed class SsdfAttestationBuilder
     {
         if (i.SbomComponents == 0) return ("No", "no SBOM ingested");
         if (i.LicenseDenied > 0) return ("No", $"{i.LicenseDenied} denied-tier licenses in SBOM");
-        if (i.LicenseUnknown > i.SbomComponents / 4) return ("Partial", $"{i.LicenseUnknown}/{i.SbomComponents} unknown-license components");
-        return ("Yes", $"{i.SbomComponents} components vetted; {i.LicenseUnknown} unknown licenses");
+        var obligations = i.LicenseComponents ?? i.SbomComponents;   // TFND-275: first-party/CI actions are not obligations
+        if (i.LicenseUnknown > obligations / 4) return ("Partial", $"{i.LicenseUnknown}/{obligations} unknown-license components");
+        return ("Yes", $"{obligations} components vetted; {i.LicenseUnknown} unknown licenses");
     }
 
     // PS.2.1 evidence — release integrity verification.

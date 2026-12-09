@@ -170,7 +170,8 @@ public sealed class RiskInputsBuilder(FindingsDbContext db, VexResolver vexResol
             .Where(c => snapshotIds.Contains(c.SbomSnapshotId))
             .Select(c => new
             {
-                c.Purl, c.Version, c.LatestVersion, c.LatestReleasedAt, c.License,
+                c.Purl, c.Name, c.Version, c.LatestVersion, c.LatestReleasedAt, c.License, c.DevDependency,
+                ProjectName = c.SbomSnapshot!.ComponentVersion!.Project!.Name,
                 VulnCount = c.Vulnerabilities.Count,
             })
             .ToListAsync(ct);
@@ -186,7 +187,7 @@ public sealed class RiskInputsBuilder(FindingsDbContext db, VexResolver vexResol
         var compsCount = sbomComponents.Count;
         var staleCutoff = DateTimeOffset.UtcNow.AddDays(-180);
         int outdated = 0, stale = 0;
-        var denied = 0; var strong = 0; var unknown = 0;
+        var denied = 0; var strong = 0; var unknown = 0; var licenseObligations = 0;
         foreach (var c in sbomComponents)
         {
             // Vulnerable trumps outdated/stale in the health roll-up;
@@ -212,7 +213,13 @@ public sealed class RiskInputsBuilder(FindingsDbContext db, VexResolver vexResol
             // a score that still counts it as denied would be two answers to
             // one question, and the score is the one people act on.
             var effLicense = licenseMap.TryGetValue(c.Purl, out var resolved) ? resolved : c.License;
-            switch (LicensePolicy.Classify(effLicense, policy.Licenses))
+            var tier = LicensePolicy.Classify(effLicense, policy.Licenses);
+            // TFND-275: first-party projects and CI actions are not licence obligations;
+            // a declared-dev package still counts if its licence is denied/strong copyleft.
+            var scope = Licensing.LicenseScope.Classify(c.Purl, c.Name, c.DevDependency, c.ProjectName);
+            if (Licensing.LicenseScope.IsObligation(scope)) licenseObligations++;
+            if (!Licensing.LicenseScope.Counts(scope, tier)) continue;
+            switch (tier)
             {
                 case LicensePolicy.Tier.StrongCopyleft: strong++; break;
                 case LicensePolicy.Tier.Denied:         denied++; break;
@@ -394,7 +401,8 @@ public sealed class RiskInputsBuilder(FindingsDbContext db, VexResolver vexResol
             FingerprintExposures: exposures.Fingerprint,
             // Either lane answers the question; neither means nobody looked.
             RanExposureAnalysis: ranSecrets || ranDast,
-            ExposuresByClass: exposures.ByClass);
+            ExposuresByClass: exposures.ByClass,
+            LicenseComponents: licenseObligations);
     }
 
     // Per-policy severity ceiling. Default (no override) returns the

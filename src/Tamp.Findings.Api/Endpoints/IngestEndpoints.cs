@@ -91,18 +91,28 @@ public static class IngestEndpoints
         var closed = 0;
         var suppressed = 0;
 
-        foreach (var f in req.Findings)
+        // TFND-38: a dynamic scanner reports the request it made, not a
+        // place in the source tree, so it needs the route-based hash.
+        // Using the file/line hasher here would key on the raw URI —
+        // which for a dynamic scan carries the attack payload — and mint
+        // a fresh identity on every scan: nothing would ever dedup and
+        // FirstSeen would reset each run.
+        //
+        // TFND-276: static hashes are numbered by occurrence so the same rule
+        // on two identical lines of one file stays two findings once the
+        // snippet, not the line, is what identifies them.
+        var hashes = ScannerKinds.IsDynamic(req.Scanner)
+            ? req.Findings.Select(f => FindingHasher.ComputeForDynamic(req.Scanner, f.RuleId, f.FilePath)).ToArray()
+            : FindingHasher.AssignOccurrences(req.Findings
+                .Select(f => (FindingHasher.Compute(req.Scanner, f.RuleId, f.FilePath, f.Snippet, f.Line), f.Line))
+                .ToArray());
+
+        for (var i = 0; i < req.Findings.Count; i++)
         {
-            // TFND-38: a dynamic scanner reports the request it made, not a
-            // place in the source tree, so it needs the route-based hash.
-            // Using the file/line hasher here would key on the raw URI —
-            // which for a dynamic scan carries the attack payload — and mint
-            // a fresh identity on every scan: nothing would ever dedup and
-            // FirstSeen would reset each run.
-            var hash = ScannerKinds.IsDynamic(req.Scanner)
-                ? FindingHasher.ComputeForDynamic(req.Scanner, f.RuleId, f.FilePath)
-                : FindingHasher.Compute(req.Scanner, f.RuleId, f.FilePath, f.Snippet, f.Line);
+            var f = req.Findings[i];
+            var hash = hashes[i];
             incomingHashes.Add(hash);
+            var (context, contextFirstLine) = CodeContextOf(f);
 
             if (existing.TryGetValue(hash, out var current))
             {
@@ -116,6 +126,8 @@ public static class IngestEndpoints
                 current.SubCategory = f.Type ?? f.SubCategory;   // TFND-175: Type (the routing key) wins
                 current.Source = f.Source;
                 current.Purl = f.Purl;
+                current.CodeContext = context;
+                current.CodeContextFirstLine = contextFirstLine;
 
                 if (prev == FindingStatus.Accepted)
                 {
@@ -149,6 +161,8 @@ public static class IngestEndpoints
                 queued.SubCategory = f.Type ?? f.SubCategory;
                 queued.Source = f.Source;
                 queued.Purl = f.Purl;
+                queued.CodeContext = context;
+                queued.CodeContextFirstLine = contextFirstLine;
                 updated++;
             }
             else
@@ -168,6 +182,8 @@ public static class IngestEndpoints
                     SubCategory = f.Type ?? f.SubCategory,
                     Source = f.Source,
                     Purl = f.Purl,
+                    CodeContext = context,
+                    CodeContextFirstLine = contextFirstLine,
                     FirstSeen = now,
                     LastSeen = now,
                 };
@@ -258,6 +274,18 @@ public static class IngestEndpoints
             version.Id, inserted, updated, reopened, closed, suppressed,
             reconciled.Attached, reconciled.Unattached, ResolvedBuild.From(version)));
     }
+
+    // TFND-276: the producer's code context, kept only when it is usable and of a
+    // size a finding row should carry. The build caps it far below this; the cap
+    // is for producers that don't, since a context is stored on every finding of
+    // every build. Dropped rather than clipped — a clipped context with a first
+    // line number still reads as the whole picture.
+    internal const int MaxCodeContextChars = 16_000;
+
+    private static (string? Context, int? FirstLine) CodeContextOf(IngestFinding f) =>
+        f.CodeContext is { Length: > 0 and <= MaxCodeContextChars } text && f.CodeContextFirstLine is >= 1 and var first
+            ? (text, first)
+            : (null, null);
 
     /// <summary>
     /// Which project a component version belongs to (TFND-23).

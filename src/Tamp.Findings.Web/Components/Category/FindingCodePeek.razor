@@ -1,0 +1,103 @@
+@using Tamp.Findings.Application.Code
+@using Microsoft.Extensions.DependencyInjection
+@inject IServiceScopeFactory Scopes
+
+@* TFND-276: the code a finding points at, on demand under its row.
+
+   Loaded on click, not with the list: a SAST page lists hundreds of findings,
+   and each one's code is a query the reader will mostly never ask for.
+
+   Loads in its OWN scope. The page's circuit-shared DbContext is busy with the
+   page's own queries, and two concurrent operations on one context throw.
+
+   This is the minimal reading surface. TFND-277 replaces it with the expandable
+   detail row (code, rule, history, triage actions) and reuses FindingCodeQuery
+   as is. *@
+
+<div>
+    <Button Variant="Button.ButtonVariant.Text"
+            aria-expanded="@(_open ? "true" : "false")"
+            OnClick="ToggleAsync">@(_open ? "Hide code" : "Show code")</Button>
+
+    @if (_open)
+    {
+        @if (_loading)
+        {
+            <p class="field__help">Loading…</p>
+        }
+        else if (_code is null)
+        {
+            <p class="field__help">This finding is no longer in this project.</p>
+        }
+        else if (_code.Origin == CodeOrigin.Withheld)
+        {
+            <p class="field__help">Code is not shown for secret findings: the flagged lines are the secret.</p>
+        }
+        else
+        {
+            <div class="row mono cat__rule">
+                <span title="@_code.Path">@_code.Path@(_code.Line is { } ln ? $":{ln}" : "")</span>
+                @if (_code.Permalink is { } link)
+                {
+                    <a href="@link" target="_blank" rel="noopener noreferrer">View on GitHub at @Short(_code.CommitSha)</a>
+                }
+            </div>
+            @if (_lines.Count > 0)
+            {
+                <SourceViewer Lines="_lines" Flagged="_flagged" />
+            }
+            <p class="field__help">@OriginNote(_code.Origin)</p>
+        }
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public Guid ProjectId { get; set; }
+    [Parameter, EditorRequired] public Guid FindingId { get; set; }
+    [Parameter] public Severity Severity { get; set; } = Severity.Info;
+
+    private bool _open;
+    private bool _loading;
+    private bool _loaded;
+    private FindingCode? _code;
+    private List<SourceLine> _lines = [];
+    private IReadOnlyDictionary<int, Severity> _flagged = new Dictionary<int, Severity>();
+
+    private async Task ToggleAsync()
+    {
+        _open = !_open;
+        if (!_open || _loaded) return;
+
+        _loading = true;
+        try
+        {
+            await using var scope = Scopes.CreateAsyncScope();
+            _code = await scope.ServiceProvider.GetRequiredService<FindingCodeQuery>().LoadAsync(ProjectId, FindingId);
+            if (_code is { Lines.Count: > 0 } c)
+            {
+                // Tokenized as one block so a block comment spanning lines colours correctly,
+                // then renumbered to the file's own line numbers.
+                var offset = c.Lines[0].Number - 1;
+                _lines = SourceTokenizer.Tokenize(string.Join('\n', c.Lines.Select(l => l.Text)), c.Path)
+                    .Select(l => l with { Number = l.Number + offset })
+                    .ToList();
+                _flagged = c.Lines.Where(l => l.Flagged).ToDictionary(l => l.Number, _ => Severity);
+            }
+            _loaded = true;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private static string OriginNote(CodeOrigin origin) => origin switch
+    {
+        CodeOrigin.Ingested => "As captured by the build at the scanned commit.",
+        CodeOrigin.CoverageSource => "From this commit's coverage report — the build sent no code with the finding.",
+        CodeOrigin.SnippetOnly => "The flagged lines only; no surrounding code is held for this file.",
+        _ => "No code is held for this finding: the scanner sent none, and the file is not in this commit's coverage report.",
+    };
+
+    private static string Short(string? sha) => sha is { Length: > 7 } s ? s[..7] : sha ?? "";
+}

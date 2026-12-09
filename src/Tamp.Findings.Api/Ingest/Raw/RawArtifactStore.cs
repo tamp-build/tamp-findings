@@ -13,23 +13,28 @@ namespace Tamp.Findings.Api.Ingest.Raw;
 // coexist, and identical bytes are a no-op. Stored gzip-compressed; XML compresses ~10-20x.
 public static class RawArtifactStore
 {
-    public static async Task UpsertAsync(
+    // contentAddressed: slot by content even when a filename is given. A scanner writes the same
+    // filename on every run, so slotting scan output by name would make each rescan replace the last
+    // run's receipt (TFND-272); by content, identical output is shared and different output coexists.
+    public static async Task<RawReportArtifact> UpsertAsync(
         FindingsDbContext db, Guid componentVersionId, RawArtifactKind kind, string format,
-        string? fileName, string? toolName, byte[] raw, CancellationToken ct)
+        string? fileName, string? toolName, byte[] raw, CancellationToken ct, bool contentAddressed = false)
     {
         var sha = Convert.ToHexStringLower(SHA256.HashData(raw));
         // A named file supersedes by name; an unnamed one is content-addressed so distinct uploads
         // still coexist rather than clobbering each other under a shared default.
-        var slotKey = string.IsNullOrWhiteSpace(fileName) ? $"sha256:{sha}" : fileName.Trim();
+        var slotKey = contentAddressed || string.IsNullOrWhiteSpace(fileName) ? $"sha256:{sha}" : fileName.Trim();
 
-        var existing = await db.RawReportArtifacts
-            .FirstOrDefaultAsync(a => a.ComponentVersionId == componentVersionId && a.Kind == kind && a.SlotKey == slotKey, ct);
+        var existing = db.RawReportArtifacts.Local
+                .FirstOrDefault(a => a.ComponentVersionId == componentVersionId && a.Kind == kind && a.SlotKey == slotKey)
+            ?? await db.RawReportArtifacts
+                .FirstOrDefaultAsync(a => a.ComponentVersionId == componentVersionId && a.Kind == kind && a.SlotKey == slotKey, ct);
 
         if (existing is not null && existing.Sha256 == sha)
         {
             existing.IngestedAt = DateTimeOffset.UtcNow;   // identical re-post: touch, don't rewrite
             existing.ToolName = toolName ?? existing.ToolName;
-            return;
+            return existing;
         }
 
         var compressed = Gzip(raw);
@@ -42,10 +47,10 @@ public static class RawArtifactStore
             existing.CompressedBytes = compressed;
             existing.ToolName = toolName;
             existing.IngestedAt = DateTimeOffset.UtcNow;
-            return;
+            return existing;
         }
 
-        db.RawReportArtifacts.Add(new RawReportArtifact
+        var created = new RawReportArtifact
         {
             ComponentVersionId = componentVersionId,
             Kind = kind,
@@ -56,7 +61,9 @@ public static class RawArtifactStore
             SizeBytes = raw.Length,
             CompressedBytes = compressed,
             ToolName = toolName,
-        });
+        };
+        db.RawReportArtifacts.Add(created);
+        return created;
     }
 
     public static byte[] Gzip(byte[] raw)
