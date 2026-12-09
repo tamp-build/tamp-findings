@@ -318,6 +318,129 @@ namespace Tamp.Findings.Data.Migrations
                     b.ToTable("BannedComponents");
                 });
 
+            modelBuilder.Entity("Tamp.Findings.Domain.Entities.BuildRun", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Cancelled")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("ComponentVersionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<double?>("DurationMs")
+                        .HasColumnType("double precision");
+
+                    b.Property<int?>("ExitCode")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Failed")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset?>("FinishedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("FirstFailedTarget")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<DateTimeOffset>("IngestedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("NotRun")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(1024)
+                        .HasColumnType("character varying(1024)");
+
+                    b.PrimitiveCollection<string>("RequestedTargets")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<string>("RunId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("SchemaVersion")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<int>("Skipped")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset?>("StartedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<int>("Succeeded")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("TampBuildId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<int>("TargetsTotal")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ComponentVersionId", "RunId")
+                        .IsUnique();
+
+                    b.HasIndex("ComponentVersionId", "StartedAt");
+
+                    b.ToTable("BuildRuns");
+                });
+
+            modelBuilder.Entity("Tamp.Findings.Domain.Entities.BuildRunTarget", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("BuildRunId")
+                        .HasColumnType("uuid");
+
+                    b.Property<double?>("DurationMs")
+                        .HasColumnType("double precision");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<int>("Order")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(1024)
+                        .HasColumnType("character varying(1024)");
+
+                    b.Property<DateTimeOffset?>("StartedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BuildRunId", "Order");
+
+                    b.ToTable("BuildRunTargets");
+                });
+
             modelBuilder.Entity("Tamp.Findings.Domain.Entities.Client", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3312,6 +3435,28 @@ namespace Tamp.Findings.Data.Migrations
                     b.Navigation("ComponentVersion");
                 });
 
+            modelBuilder.Entity("Tamp.Findings.Domain.Entities.BuildRun", b =>
+                {
+                    b.HasOne("Tamp.Findings.Domain.Entities.ComponentVersion", "ComponentVersion")
+                        .WithMany()
+                        .HasForeignKey("ComponentVersionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("ComponentVersion");
+                });
+
+            modelBuilder.Entity("Tamp.Findings.Domain.Entities.BuildRunTarget", b =>
+                {
+                    b.HasOne("Tamp.Findings.Domain.Entities.BuildRun", "BuildRun")
+                        .WithMany("Targets")
+                        .HasForeignKey("BuildRunId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("BuildRun");
+                });
+
             modelBuilder.Entity("Tamp.Findings.Domain.Entities.Client", b =>
                 {
                     b.HasOne("Tamp.Findings.Domain.Entities.Framework", null)
@@ -3685,6 +3830,11 @@ namespace Tamp.Findings.Data.Migrations
             modelBuilder.Entity("Tamp.Findings.Domain.Entities.AnalysisCoverageReport", b =>
                 {
                     b.Navigation("Languages");
+                });
+
+            modelBuilder.Entity("Tamp.Findings.Domain.Entities.BuildRun", b =>
+                {
+                    b.Navigation("Targets");
                 });
 
             modelBuilder.Entity("Tamp.Findings.Domain.Entities.Client", b =>

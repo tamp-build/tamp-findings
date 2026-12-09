@@ -31,7 +31,23 @@ public sealed record BuildEvidence(
     AnalysisCoverageEvidence? AnalysisCoverage,
     ScanUsageEvidence? ScanUsage,
     int ConformanceVerdicts,
-    int Diagnostics);
+    int Diagnostics,
+    // TFND-291: tamp build runs posted for this build (null = none posted).
+    BuildRunEvidence? BuildRuns = null);
+
+/// <summary>Tamp build runs on this build (TFND-291): how many, and the latest one's outcome.</summary>
+/// <param name="Runs">Every run posted for this build: re-runs add, a re-post of the same runId replaces.</param>
+/// <param name="LatestStatus">succeeded | failed | cancelled | incomplete.</param>
+public sealed record BuildRunEvidence(
+    int Runs,
+    string LatestRunId,
+    string LatestStatus,
+    DateTimeOffset? LatestStartedAt,
+    DateTimeOffset? LatestFinishedAt,
+    double? LatestDurationMs,
+    int LatestTargets,
+    IReadOnlyList<string> LatestFailedTargets,
+    DateTimeOffset LatestIngestedAt);
 
 /// <summary>The stored test-coverage report. Module, source-file and class counts show how much of a large report was kept.</summary>
 public sealed record CoverageEvidence(
