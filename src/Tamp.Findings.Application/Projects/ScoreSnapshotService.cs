@@ -67,25 +67,42 @@ public sealed class ScoreSnapshotService(FindingsDbContext db, RiskInputsBuilder
         var coverage = built.CoverageMeasured ? built.SequenceCoveragePercent : (double?)null;
         var now = DateTimeOffset.UtcNow;
 
+        void Apply(ScoreSnapshot x)
+        {
+            x.Score = result.Score; x.Band = result.Band; x.CoveragePercent = coverage;
+            x.Breakdown = breakdown; x.BuiltAt = builtAt; x.ComputedAt = now; x.PolicyName = policyName;
+        }
+
         var snap = await db.ScoreSnapshots
             .FirstOrDefaultAsync(s => s.ProjectId == projectId && s.CommitSha == commitSha, ct);
-        if (snap is null)
+        if (snap is not null)
         {
-            snap = new ScoreSnapshot
-            {
-                ProjectId = projectId, CommitSha = commitSha,
-                Score = result.Score, Band = result.Band, CoveragePercent = coverage,
-                Breakdown = breakdown, BuiltAt = builtAt, ComputedAt = now, PolicyName = policyName,
-            };
-            db.ScoreSnapshots.Add(snap);
+            Apply(snap);
+            await db.SaveChangesAsync(ct);
+            return snap;
         }
-        else
+
+        snap = new ScoreSnapshot { ProjectId = projectId, CommitSha = commitSha };
+        Apply(snap);
+        db.ScoreSnapshots.Add(snap);
+        try
         {
-            snap.Score = result.Score; snap.Band = result.Band; snap.CoveragePercent = coverage;
-            snap.Breakdown = breakdown; snap.BuiltAt = builtAt; snap.ComputedAt = now; snap.PolicyName = policyName;
+            await db.SaveChangesAsync(ct);
+            return snap;
         }
-        await db.SaveChangesAsync(ct);
-        return snap;
+        catch (DbUpdateException)
+        {
+            // Lost an insert race on the unique (project, commit) index — since TFND-269 a trend
+            // backfill and an ingest (or two viewers) can both find no row and both insert. The
+            // row exists now: update it instead, so neither caller fails and there is still one.
+            db.Entry(snap).State = EntityState.Detached;
+            var existing = await db.ScoreSnapshots
+                .FirstOrDefaultAsync(s => s.ProjectId == projectId && s.CommitSha == commitSha, ct);
+            if (existing is null) throw;   // not a race: a real failure
+            Apply(existing);
+            await db.SaveChangesAsync(ct);
+            return existing;
+        }
     }
 
     private async Task<(RiskPolicyConfig Config, string Name)> ResolvePolicyAsync(Guid projectId, CancellationToken ct)

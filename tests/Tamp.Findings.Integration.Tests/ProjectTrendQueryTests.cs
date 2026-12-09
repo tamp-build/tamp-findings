@@ -115,6 +115,38 @@ public class ProjectTrendQueryTests
     }
 
     [SkippableFact]
+    public async Task Concurrent_viewers_backfill_one_snapshot_per_commit_without_failing()
+    {
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
+        var (projectId, shas) = await SeedAsync(4);
+
+        // Several viewers open the hub at once, all finding no snapshots, all inserting — plus an
+        // ingest re-recording one of the same commits. The unique (project, commit) index
+        // must turn the losers into updates, not errors or duplicates.
+        async Task<ProjectTrend> View()
+        {
+            using var scope = _fx.Scope();
+            return await scope.ServiceProvider.GetRequiredService<ProjectTrendQuery>().LoadAsync(projectId);
+        }
+        async Task Ingest()
+        {
+            using var scope = _fx.Scope();
+            await scope.ServiceProvider.GetRequiredService<ScoreSnapshotService>().RecordForCommitAsync(projectId, shas[^1]);
+        }
+        var views = Enumerable.Range(0, 4).Select(_ => View()).ToArray();
+        await Task.WhenAll(views.Cast<Task>().Append(Ingest()));
+
+        using (var scope = _fx.Scope())
+        {
+            var rows = await _fx.Db(scope).ScoreSnapshots.Where(x => x.ProjectId == projectId).Select(x => x.CommitSha).ToListAsync();
+            Assert.Equal(shas.Order(), rows.Order());   // exactly one per commit
+        }
+        // Whichever viewer lost a race still drew the point on a later load at worst; none threw.
+        var again = await View();
+        Assert.All(again.Points, p => Assert.NotNull(p.Score));
+    }
+
+    [SkippableFact]
     public async Task A_lone_commit_is_not_worth_a_live_score()
     {
         Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);

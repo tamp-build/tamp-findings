@@ -67,9 +67,9 @@ public sealed class ProjectTrendQuery(FindingsDbContext db, Risk.ScoringPolicyRe
             }
             catch (DbUpdateException ex)
             {
-                // Two readers backfilling the same commit at once: the unique (project, commit)
-                // index refuses the second insert. The other reader's row will serve the next
-                // load; detach ours so a later SaveChanges in this scope does not retry it.
+                // BackfillAsync already turns a lost insert race into an update; anything still
+                // failing must not take the page down. The point stays unscored for this load;
+                // detach so a later SaveChanges in this scope does not retry the write.
                 foreach (var entry in ex.Entries) entry.State = EntityState.Detached;
             }
         }
