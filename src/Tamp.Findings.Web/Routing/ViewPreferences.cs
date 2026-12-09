@@ -1,4 +1,4 @@
-using Microsoft.JSInterop;
+using Microsoft.AspNetCore.Http;
 
 namespace Tamp.Findings.Web.Routing;
 
@@ -20,87 +20,80 @@ public enum Density
 /// very different densities of information from the same data, and that was
 /// "the central design problem" — the old UI served the developer only.
 ///
-/// Persisted in <c>localStorage</c>, so this is per BROWSER rather than per
-/// user account. That is the right weight for a remembered convenience and it
-/// costs no schema change; a genuine per-user preference would need a column
-/// on User and would then follow the person between machines. If that is ever
-/// wanted, this is the seam to change and nothing above it moves.
+/// <para><b>Stored in cookies, read on the server (TFND-270).</b> This used to
+/// live in localStorage, loaded by the layout "after the first interactive
+/// render". The layout is never interactive — pages opt in one by one and the
+/// shell around them renders statically — so that load never ran, and the
+/// header toggles that wrote it were inert <c>@onclick</c>s. Both preferences
+/// were stuck on their defaults. A cookie arrives with every request, static or
+/// interactive (the circuit's own connection carries it), so every render sees
+/// the same answer with no JavaScript and no "load later" step.</para>
 ///
-/// Reads are best-effort. localStorage throws in a private window, when site
-/// data is blocked, and during prerender (there is no browser yet), so every
-/// access is guarded and falls back to the defaults rather than failing the
-/// render.
+/// <para>Per BROWSER, not per account, which is the right weight for a
+/// remembered convenience and costs no schema change. A malformed or missing
+/// cookie is the default, never an error.</para>
 /// </summary>
 public sealed class ViewPreferences
 {
-    private const string DensityKey = "tamp.findings.density";
-    private const string DeltasKey = "tamp.findings.deltas";
+    /// <summary>Cookie holding <see cref="Density"/>; absent = comfortable.</summary>
+    public const string DensityCookie = "tf.density";
 
-    private readonly IJSRuntime _js;
-    private bool _loaded;
+    /// <summary>Cookie holding the deltas toggle; absent = on.</summary>
+    public const string DeltasCookie = "tf.deltas";
 
-    public ViewPreferences(IJSRuntime js) => _js = js;
+    /// <summary>The endpoint the header links to; sets a cookie and redirects back.</summary>
+    public const string Endpoint = "/view/prefs";
 
-    public Density Density { get; private set; } = Density.Comfortable;
+    public ViewPreferences(IHttpContextAccessor http)
+    {
+        var cookies = http.HttpContext?.Request.Cookies;
+        if (cookies is null) return;
+
+        if (Enum.TryParse<Density>(cookies[DensityCookie], ignoreCase: true, out var d)) Density = d;
+        if (bool.TryParse(cookies[DeltasCookie], out var on)) ShowDeltas = on;
+    }
+
+    // Private on purpose: DI picks the public constructor with the most
+    // parameters it can satisfy, and defaulted parameters count — a public
+    // overload here would silently win and ignore the cookies.
+    private ViewPreferences(Density density, bool showDeltas)
+    {
+        Density = density;
+        ShowDeltas = showDeltas;
+    }
+
+    /// <summary>For tests and previews that have no request.</summary>
+    public static ViewPreferences Fixed(Density density = Density.Comfortable, bool showDeltas = true) =>
+        new(density, showDeltas);
+
+    public Density Density { get; } = Density.Comfortable;
 
     /// <summary>
     /// Deltas default ON. The brief's ninth problem was that nothing was
     /// time-aware; a build score with no comparison is the state the redesign
     /// set out to fix, so opting OUT is the deliberate act.
     /// </summary>
-    public bool ShowDeltas { get; private set; } = true;
-
-    public event Action? Changed;
+    public bool ShowDeltas { get; } = true;
 
     /// <summary>CSS class for the current density, applied at the shell.</summary>
     public string DensityClass => Density == Density.Compact ? "density-compact" : "";
 
+    /// <summary>Link that flips density and comes back to <paramref name="returnUrl"/>.</summary>
+    public string ToggleDensityHref(string returnUrl) =>
+        $"{Endpoint}?density={(Density == Density.Compact ? "comfortable" : "compact")}&returnUrl={Uri.EscapeDataString(returnUrl)}";
+
+    /// <summary>Link that flips the deltas toggle and comes back to <paramref name="returnUrl"/>.</summary>
+    public string ToggleDeltasHref(string returnUrl) =>
+        $"{Endpoint}?deltas={(ShowDeltas ? "false" : "true")}&returnUrl={Uri.EscapeDataString(returnUrl)}";
+
     /// <summary>
-    /// Call once from the shell after the first interactive render. Before
-    /// that there is no browser to read from — calling during prerender throws.
+    /// Only same-site paths are followed back to. <c>//evil.example</c> and
+    /// <c>/\evil.example</c> are protocol-relative to a browser, so a bare
+    /// "starts with /" test would make this endpoint an open redirect.
     /// </summary>
-    public async Task LoadAsync()
-    {
-        if (_loaded) return;
-        _loaded = true;
-
-        var density = await TryGetAsync(DensityKey);
-        if (Enum.TryParse<Density>(density, ignoreCase: true, out var parsed)) Density = parsed;
-
-        var deltas = await TryGetAsync(DeltasKey);
-        if (bool.TryParse(deltas, out var on)) ShowDeltas = on;
-
-        Changed?.Invoke();
-    }
-
-    public async Task SetDensityAsync(Density density)
-    {
-        if (Density == density) return;
-        Density = density;
-        Changed?.Invoke();
-        await TrySetAsync(DensityKey, density.ToString());
-    }
-
-    public async Task SetShowDeltasAsync(bool show)
-    {
-        if (ShowDeltas == show) return;
-        ShowDeltas = show;
-        Changed?.Invoke();
-        await TrySetAsync(DeltasKey, show ? "true" : "false");
-    }
-
-    // The preference is a convenience. Losing it must never break a render, so
-    // every failure mode — no browser yet, private window, blocked site data,
-    // a closed circuit — resolves to "use the default" rather than throwing.
-    private async Task<string?> TryGetAsync(string key)
-    {
-        try { return await _js.InvokeAsync<string?>("tampFindings.get", key); }
-        catch { return null; }
-    }
-
-    private async Task TrySetAsync(string key, string value)
-    {
-        try { await _js.InvokeVoidAsync("tampFindings.set", key, value); }
-        catch { /* preference not persisted; the in-memory value still applies */ }
-    }
+    public static string SafeReturnUrl(string? returnUrl) =>
+        returnUrl is { Length: > 0 } u && u[0] == '/'
+        && (u.Length == 1 || (u[1] != '/' && u[1] != '\\'))
+            ? u
+            : "/";
 }

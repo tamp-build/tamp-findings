@@ -10,18 +10,51 @@ window.tampFindings = {
     await navigator.clipboard.writeText(text);
   },
 
-  // View preferences (density, deltas). localStorage throws outright in some
-  // configurations — a private window, blocked site data — rather than merely
-  // returning null, so both accessors swallow. A lost preference is a
-  // convenience not working; a thrown one would break the render.
-  get: function (key) {
-    try { return window.localStorage.getItem(key); } catch { return null; }
-  },
-  set: function (key, value) {
-    try { window.localStorage.setItem(key, value); } catch { /* ignore */ }
-  }
-
 };
+
+// Header behaviour (TFND-270). The app shell renders statically, so Blazor
+// @onclick handlers there are never wired. These are delegated listeners on
+// the document: they work for markup rendered by any mode and survive enhanced
+// navigation replacing the header.
+(function () {
+  // Copy link: [data-copy-url] copies the ABSOLUTE url of the page — a
+  // relative path is not something anyone can paste into a ticket. The label
+  // only changes when the copy actually happened.
+  document.addEventListener('click', async function (e) {
+    const btn = e.target.closest && e.target.closest('[data-copy-url]');
+    if (!btn) return;
+    try {
+      await window.tampFindings.copyText(window.location.href);
+    } catch {
+      return; // refused (insecure origin, permission): leave the label alone
+    }
+    const label = btn.querySelector('[data-copy-label]');
+    if (!label) return;
+    const original = label.dataset.original || label.textContent;
+    label.dataset.original = original;
+    label.textContent = btn.dataset.copiedLabel || 'Copied';
+    clearTimeout(btn._tfTimer);
+    btn._tfTimer = setTimeout(function () { label.textContent = original; }, 2000);
+  });
+
+  // Menus are native <details data-menu>. The browser opens and closes them;
+  // a click outside, a click on one of their links, or Escape closes them too,
+  // so a menu opened by accident is never a trap.
+  function closeMenus(except) {
+    document.querySelectorAll('details[data-menu][open]').forEach(function (d) {
+      if (d !== except) d.removeAttribute('open');
+    });
+  }
+  document.addEventListener('click', function (e) {
+    const menu = e.target.closest && e.target.closest('details[data-menu]');
+    if (!menu) { closeMenus(null); return; }
+    if (e.target.closest('a')) menu.removeAttribute('open');
+    else closeMenus(menu);
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') closeMenus(null);
+  });
+})();
 
 // Hand a generated file to the browser (TFND-101).
 //

@@ -1497,7 +1497,10 @@ class Build : SecurityPipelineBuild
             .SetToken(SonarToken)
             // Build tooling is not shipped product code; EF migrations are generated.
             .SetProperty("sonar.exclusions", "build/**,docs/**,**/Migrations/**,**/obj/**,**/bin/**")
-            .SetProperty("sonar.coverage.exclusions", "build/**,docs/**,**/Migrations/**")
+            // wwwroot/*.js is the browser-side glue (clipboard, <details> menus): the suite is .NET-only, so
+            // nothing produces JS coverage and every new line reads as uncovered. It is still analysed for
+            // bugs and vulnerabilities (sonar.exclusions does not list it); only the coverage metric skips it.
+            .SetProperty("sonar.coverage.exclusions", "build/**,docs/**,**/Migrations/**,src/Tamp.Findings.Web/wwwroot/**/*.js")
             .SetProperty("sonar.cs.opencover.reportsPaths", $"{TestResults.Value}/**/coverage.opencover.xml")
             .SetProperty("sonar.cs.vstest.reportsPaths", $"{TestResults.Value}/**/*.trx")));
 

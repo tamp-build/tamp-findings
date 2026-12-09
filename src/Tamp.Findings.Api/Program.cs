@@ -242,6 +242,9 @@ builder.Services.AddScoped<Tamp.Findings.Web.Routing.RouteScope>();
 // screen-dependent — the four personas want very different densities of the
 // same data, which the brief called the central design problem (TFND-66).
 builder.Services.AddScoped<Tamp.Findings.Web.Routing.ViewPreferences>();
+// ViewPreferences reads its cookies off the current request — the page request
+// for static renders, the circuit's connection for interactive ones (TFND-270).
+builder.Services.AddHttpContextAccessor();
 
 // The signed-in user resolved to a Principal at a scope. Every gated screen
 // needs it, because the design disables an action and says why rather than
@@ -657,6 +660,35 @@ app.MapGet("/version", () => Results.Ok(Tamp.Findings.Api.Contracts.VersionRespo
    .WithName("Version")
    .WithSummary("Which build of tamp.findings this instance runs: product version, git commit, build time. Anonymous. Quote 'display' when reporting an issue. See docs/VERSIONING.md.")
    .Produces<Tamp.Findings.Api.Contracts.VersionResponse>(StatusCodes.Status200OK)
+   .AllowAnonymous();
+
+// VIEW PREFERENCES (TFND-270). The header's density and deltas toggles are plain links here: the header
+// renders statically, so it cannot run a click handler. Sets a cookie and goes back where the reader was.
+// Anonymous: it touches nothing but the caller's own cookie. The return URL must be a same-site path, or this
+// would be an open redirect.
+app.MapGet(Tamp.Findings.Web.Routing.ViewPreferences.Endpoint,
+        (HttpContext ctx, string? density, string? deltas, string? returnUrl) =>
+        {
+            var options = new CookieOptions
+            {
+                Path = "/",
+                HttpOnly = true,
+                // Always Secure: behind the Cloudflare tunnel the app sees plain HTTP, so IsHttps would drop it.
+                // Browsers still accept Secure cookies on http://localhost for local development.
+                Secure = true,
+                SameSite = SameSiteMode.Lax,
+                MaxAge = TimeSpan.FromDays(365),
+                IsEssential = true,
+            };
+            if (Enum.TryParse<Tamp.Findings.Web.Routing.Density>(density, ignoreCase: true, out var d)
+                && Enum.IsDefined(d))
+                ctx.Response.Cookies.Append(Tamp.Findings.Web.Routing.ViewPreferences.DensityCookie, d.ToString(), options);
+            if (bool.TryParse(deltas, out var on))
+                ctx.Response.Cookies.Append(Tamp.Findings.Web.Routing.ViewPreferences.DeltasCookie, on ? "true" : "false", options);
+            return Results.LocalRedirect(Tamp.Findings.Web.Routing.ViewPreferences.SafeReturnUrl(returnUrl));
+        })
+   .WithName("SetViewPreference")
+   .ExcludeFromDescription()
    .AllowAnonymous();
 
 // READINESS (TFND-13 / F12.1). Can this instance actually serve a request?

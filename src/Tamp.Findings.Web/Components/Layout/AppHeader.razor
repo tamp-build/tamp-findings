@@ -3,43 +3,57 @@
    The URL chip is the visible proof that deep linking works — problem 1 on the
    brief's list was that nothing was addressable. Showing the link, and making
    it copyable, is what turns "the router exists" into something a user can
-   act on. *@
+   act on.
+
+   STATIC RENDER (TFND-270). The layout has no @rendermode, so this header is
+   plain HTML: an @onclick here is never wired to anything. Every control is
+   therefore something the browser does on its own —
+     * tabs are links;
+     * density / deltas are links to /view/prefs, which sets a cookie and
+       comes back (full reload, so interactive pages pick the cookie up too);
+     * copy link is a data-copy-url button handled by interop.js.
+   Do not reintroduce @onclick in this file; it will render and do nothing. *@
 
 @inject RouteScope Scope
 @inject NavigationManager Nav
-@inject IJSRuntime Js
 @inject ViewPreferences Prefs
 @inject IStringLocalizer<UiStrings> L
 @implements IDisposable
 
 <header class="appheader">
-    <Tabs Items="TabItems" Active="@ActiveTab" OnSelect="GoToTab" />
+    <Tabs Items="TabItems" Active="@ActiveTab" />
 
     <div class="urlrow">
         <div class="urlchip">
             <code class="mono urlchip__path" title="@CurrentPath">@CurrentPath</code>
-            <Button Variant="Button.ButtonVariant.Text" OnClick="CopyLink" Class="urlchip__copy">
-                <Icon Name="@(_copied ? "check" : "copy")" Size="12" />
-                <span>@(_copied ? L["Header.Copied"] : L["Header.CopyLink"])</span>
-            </Button>
+            <button type="button" class="btn btn--text urlchip__copy"
+                    data-copy-url data-copied-label="@L["Header.Copied"]">
+                <Icon Name="copy" Size="12" />
+                <span data-copy-label>@L["Header.CopyLink"]</span>
+            </button>
         </div>
 
         <div class="urlrow__right">
             @* Persona controls. Deltas only mean something with a build to
-               compare, so the toggle is absent rather than inert outside one. *@
+               compare, so the toggle is absent rather than inert outside one.
+               data-enhance-nav="false": a full load, so interactive pages
+               (their circuit reads the cookie when it starts) re-render with
+               the new value instead of keeping the old one. *@
             @if (Scope.Build is not null)
             {
-                <Button Variant="Button.ButtonVariant.Text" OnClick="ToggleDeltas"
-                        title="@(Prefs.ShowDeltas ? L["Header.HideDeltas"] : L["Header.ShowDeltas"])">
+                <a class="btn btn--text" data-enhance-nav="false" rel="nofollow"
+                   href="@Prefs.ToggleDeltasHref(CurrentPathAndQuery)"
+                   title="@(Prefs.ShowDeltas ? L["Header.HideDeltas"] : L["Header.ShowDeltas"])">
                     <Icon Name="activity" Size="12" />
                     <span>@(Prefs.ShowDeltas ? L["Header.DeltasOn"] : L["Header.DeltasOff"])</span>
-                </Button>
+                </a>
             }
-            <Button Variant="Button.ButtonVariant.Text" OnClick="ToggleDensity"
-                    title="@L["Header.RowDensity"]">
+            <a class="btn btn--text" data-enhance-nav="false" rel="nofollow"
+               href="@Prefs.ToggleDensityHref(CurrentPathAndQuery)"
+               title="@L["Header.RowDensity"]">
                 <Icon Name="@(Prefs.Density == Density.Compact ? "chevron-down" : "chevron-right")" Size="12" />
                 <span>@(Prefs.Density == Density.Compact ? L["Header.Compact"] : L["Header.Comfortable"])</span>
-            </Button>
+            </a>
 
             @if (Scope.Build is not null)
             {
@@ -54,25 +68,37 @@
 </header>
 
 @code {
-    private bool _copied;
+    // The page sets the scope after this header has first rendered (pages
+    // render inside the layout), so the header re-renders when it changes.
+    // That works during the static render too: the HTML is only written once
+    // the tree is quiet.
+    protected override void OnInitialized() => Scope.Changed += Refresh;
+    private void Refresh() => InvokeAsync(StateHasChanged);
+    public void Dispose() => Scope.Changed -= Refresh;
 
     private string CurrentPath
     {
         get
         {
             var rel = "/" + Nav.ToBaseRelativePath(Nav.Uri);
+            var q = rel.IndexOfAny(['?', '#']);
+            if (q >= 0) rel = rel[..q];
             return rel == "/" ? "/" : rel.TrimEnd('/');
         }
     }
 
+    // The preference toggles come back to exactly where the reader was,
+    // query string included (an explorer selection lives there).
+    private string CurrentPathAndQuery => "/" + Nav.ToBaseRelativePath(Nav.Uri);
+
     // The strip mirrors the nav: only what the current scope can reach. The
     // active explorer spine takes its own tab so the reader can see which of
     // the five they are in without opening the sidebar.
-    private IReadOnlyList<Tabs.TabItem> TabItems
+    internal IReadOnlyList<Tabs.TabItem> TabItems
     {
         get
         {
-            var items = new List<Tabs.TabItem> { new("portfolio", L["Nav.Portfolio"]) };
+            var items = new List<Tabs.TabItem> { Tab("portfolio", L["Nav.Portfolio"]) };
             var c = Scope.Client;
             var p = Scope.Project;
             var b = Scope.Build;
@@ -81,23 +107,26 @@
             {
                 if (b is not null)
                 {
-                    items.Add(new("hub", L["Nav.ProjectHub"]));
+                    items.Add(Tab("hub", L["Nav.ProjectHub"]));
                     if (Scope.Spine is not null) // The spine name is DATA, not copy: "sast" is an identifier
                         // used in URLs, config and ingest payloads, and translating
                         // it would break the mapping to what the API accepts.
-                        items.Add(new("spine", UiText.Data(Scope.Spine)));
+                        items.Add(Tab("spine", UiText.Data(Scope.Spine)));
                 }
-                items.Add(new("poam", L["Nav.Poam"]));
-                items.Add(new("vex", L["Tab.Vex"]));
-                if (b is not null) items.Add(new("attestation", L["Nav.Attestation"]));
-                items.Add(new("policy", L["Nav.PolicyAndGates"]));
-                items.Add(new("keys", L["Nav.IngestKeys"]));
+                items.Add(Tab("poam", L["Nav.Poam"]));
+                items.Add(Tab("vex", L["Tab.Vex"]));
+                if (b is not null) items.Add(Tab("attestation", L["Nav.Attestation"]));
+                items.Add(Tab("policy", L["Nav.PolicyAndGates"]));
+                items.Add(Tab("keys", L["Nav.IngestKeys"]));
             }
 
-            items.Add(new("system", L["Tab.System"], System: true));
+            items.Add(Tab("system", L["Tab.System"], system: true));
             return items;
         }
     }
+
+    private Tabs.TabItem Tab(string key, LocalizedString label, bool system = false) =>
+        new(key, label, system, TabHref(key));
 
     private string ActiveTab
     {
@@ -116,13 +145,13 @@
         }
     }
 
-    private void GoToTab(string key)
+    private string TabHref(string key)
     {
         var c = Scope.Client;
         var p = Scope.Project;
         var b = Scope.Build;
 
-        var url = key switch
+        return key switch
         {
             "portfolio" => Routes.Portfolio,
             "system" => Routes.System(),
@@ -136,54 +165,5 @@
             "keys" when c is not null && p is not null => Routes.Keys(c, p),
             _ => Routes.Portfolio,
         };
-        Nav.NavigateTo(url);
-    }
-
-    private async Task CopyLink()
-    {
-        // Copies the ABSOLUTE url — a relative path is not something anyone can
-        // paste into a ticket or a message, which is the whole point of the
-        // affordance.
-        try
-        {
-            await Js.InvokeVoidAsync("tampFindings.copyText", Nav.Uri);
-            _copied = true;
-            StateHasChanged();
-        }
-        catch (JSException)
-        {
-            // Clipboard access can be refused (insecure origin, permissions).
-            // Failing silently would leave the button looking broken, so leave
-            // the label unchanged and let the user select the chip text.
-            _copied = false;
-        }
-    }
-
-    private Task ToggleDensity() =>
-        Prefs.SetDensityAsync(Prefs.Density == Density.Compact ? Density.Comfortable : Density.Compact);
-
-    private Task ToggleDeltas() => Prefs.SetShowDeltasAsync(!Prefs.ShowDeltas);
-
-    protected override void OnInitialized()
-    {
-        Scope.Changed += Refresh;
-        Prefs.Changed += Refresh;
-        Nav.LocationChanged += OnLocationChanged;
-    }
-
-    private void Refresh() => InvokeAsync(StateHasChanged);
-
-    private void OnLocationChanged(object? _, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs __)
-    {
-        // A new location means the previous "copied" confirmation is stale.
-        _copied = false;
-        Refresh();
-    }
-
-    public void Dispose()
-    {
-        Scope.Changed -= Refresh;
-        Prefs.Changed -= Refresh;
-        Nav.LocationChanged -= OnLocationChanged;
     }
 }

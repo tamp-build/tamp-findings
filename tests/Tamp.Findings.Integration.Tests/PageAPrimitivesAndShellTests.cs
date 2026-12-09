@@ -99,7 +99,7 @@ public class PageAPrimitivesAndShellTests
     }
 
     [SkippableFact]
-    public async Task Main_layout_wraps_a_body_and_reloads_preferences_on_change()
+    public async Task Main_layout_wraps_a_body_and_offers_the_density_toggle_as_a_link()
     {
         Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageAWorld.SeedAsync(_fx);
@@ -107,8 +107,10 @@ public class PageAPrimitivesAndShellTests
         var layout = await h.OpenCascadedAsync<MainLayout>(("Body", (RenderFragment)(b => b.AddContent(0, "page body here"))));
         layout.Expect("page body here");
         layout.Expect("tamp");
-        await layout.ClickButtonAsync("comfortable");
-        await layout.ClickButtonAsync("compact");
+        // TFND-270: the shell is static in the real app; the toggle is a link
+        // to the preference endpoint, not a click handler.
+        Assert.Contains(layout.Tree().Descendants(),
+            n => n.Tag == "a" && (n.Attr("href") ?? "").StartsWith("/view/prefs?density=compact", StringComparison.Ordinal));
     }
 
     [SkippableFact]
