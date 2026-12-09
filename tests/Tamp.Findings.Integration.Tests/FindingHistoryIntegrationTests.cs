@@ -177,6 +177,35 @@ public class FindingHistoryIntegrationTests
     }
 
     [SkippableFact]
+    public async Task A_sast_wont_fix_is_dismissed_and_a_confirm_is_not()
+    {
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
+        var w = await SeedAsync();
+        string a = NewSha(), b = NewSha();
+        await ScanAsync(w, a, "OpenGrep", null, F("og.accepted"), F("og.confirmed", path: "src/C.cs"));
+
+        async Task TriageAsync(string rule, string path, TriageAction action, string reason, DateTimeOffset? due = null)
+        {
+            using var scope = _fx.Scope();
+            var key = new TriageKey(ScannerKind.OpenGrep, rule, FindingHasher.Compute(ScannerKind.OpenGrep, rule, path, "var x = Danger();", 10));
+            var result = await scope.ServiceProvider.GetRequiredService<FindingTriageService>().ApplyAsync(
+                Principal.For(w.Admin.Id, w.Admin.Login, true, []), w.ProjectId, "sastSevere", key, action, reason, due);
+            Assert.True(result.Success, result.Error);
+        }
+        await TriageAsync("og.accepted", "src/A.cs", TriageAction.WontFix, "internal tool, input is trusted", DateTimeOffset.UtcNow.AddDays(30));
+        await TriageAsync("og.confirmed", "src/C.cs", TriageAction.Acknowledge, "real, fixing next sprint");
+        await ScanAsync(w, b, "OpenGrep", null, F("og.accepted"), F("og.confirmed", path: "src/C.cs"));
+
+        // Confirmed still counts: it is a current finding, not history.
+        var row = Assert.Single((await HistoryAsync(w, "sastSevere")).Rows);
+        Assert.Equal("OpenGrep · og.accepted", row.Detail);
+        Assert.Equal(HistoryKind.Dismissed, row.Kind);
+        Assert.Equal("won't fix", row.Dismissal!.How);
+        Assert.Equal(w.Admin.Login, row.Dismissal.By);
+        Assert.Equal("internal tool, input is trusted", row.Dismissal.Reason);
+    }
+
+    [SkippableFact]
     public async Task A_finding_that_comes_back_is_reopened_with_both_stretches()
     {
         Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
