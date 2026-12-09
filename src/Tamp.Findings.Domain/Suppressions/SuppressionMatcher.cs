@@ -87,25 +87,9 @@ public static class SuppressionMatcher
     }
 
     // SARIF emitters disagree on whether file paths are URI-encoded (e.g.,
-    // "file:///C:/repos/...") or plain. Normalize both sides before
-    // comparing so a suppression authored against "src/Foo.cs" matches a
-    // finding whose location URI is "file:///C:/repos/x/src/Foo.cs".
+    // "file:///C:/repos/...") or plain; RepoPath normalises both sides, so a
+    // suppression authored against "src/Foo.cs" matches a finding whose
+    // location URI is "file:///C:/repos/x/src/Foo.cs".
     private static bool PathsMatch(string? suppressionPath, string? findingPath)
-    {
-        if (string.IsNullOrEmpty(suppressionPath) || string.IsNullOrEmpty(findingPath)) return false;
-        var a = NormalizePath(suppressionPath);
-        var b = NormalizePath(findingPath);
-        if (a == b) return true;
-        // Tolerate trailing-suffix matches: suppression "src/Foo.cs" should
-        // match finding "/C:/repos/x/src/Foo.cs".
-        return b.EndsWith("/" + a, StringComparison.Ordinal) || a.EndsWith("/" + b, StringComparison.Ordinal);
-    }
-
-    private static string NormalizePath(string p)
-    {
-        var s = p.Replace('\\', '/');
-        if (s.StartsWith("file:///", StringComparison.OrdinalIgnoreCase)) s = s[8..];
-        else if (s.StartsWith("file://", StringComparison.OrdinalIgnoreCase)) s = s[7..];
-        return s.Trim('/');
-    }
+        => RepoPath.Matches(suppressionPath, findingPath);
 }

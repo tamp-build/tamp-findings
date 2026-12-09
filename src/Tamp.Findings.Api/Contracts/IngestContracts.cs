@@ -60,7 +60,13 @@ public sealed record IngestFinding(
     string? Type = null,
     // Opaque native-tool provenance (severityRaw, MQR impacts, effort, analysisId),
     // stored verbatim for drill-down. Findings does not parse it.
-    string? Source = null);
+    string? Source = null,
+    // TFND-276: the flagged lines with a few lines of context either side, and
+    // the line number of its first line, for display. Not part of the finding's
+    // identity (Snippet is). Optional; without it the UI falls back to the
+    // build's coverage source, then to the snippet alone.
+    string? CodeContext = null,
+    int? CodeContextFirstLine = null);
 
 public sealed record IngestResponse(
     Guid ComponentVersionId,

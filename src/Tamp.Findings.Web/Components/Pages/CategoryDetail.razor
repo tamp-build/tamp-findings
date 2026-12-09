@@ -821,6 +821,7 @@ else
                                         <td>
                                             <div>@f.Title</div>
                                             <div class="mono muted cat__rule">@f.Scanner · @f.RuleId</div>
+                                            @if (Key is "sastSevere" or "sastLow") { <Tamp.Findings.Web.Components.Category.FindingCodePeek ProjectId="_project!.ProjectId" FindingId="f.Id" Severity="f.Severity" /> }
                                         </td>
                                         <td class="mono">
                                             @if (f.FilePath is { } path)

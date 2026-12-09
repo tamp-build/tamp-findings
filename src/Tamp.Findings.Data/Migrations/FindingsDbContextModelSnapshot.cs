@@ -1083,6 +1083,12 @@ namespace Tamp.Findings.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<string>("CodeContext")
+                        .HasColumnType("text");
+
+                    b.Property<int?>("CodeContextFirstLine")
+                        .HasColumnType("integer");
+
                     b.Property<Guid>("ComponentVersionId")
                         .HasColumnType("uuid");
 

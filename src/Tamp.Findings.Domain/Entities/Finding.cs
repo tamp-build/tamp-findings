@@ -21,6 +21,16 @@ public sealed class Finding
     public int? Line { get; set; }
     public string? Snippet { get; set; }
 
+    // TFND-276: the flagged lines with a few lines either side, for display.
+    // Separate from Snippet because Snippet is part of the identity hash and
+    // context must not be — an edit two lines away is not a different finding.
+    // Separate from Source because Source is opaque producer provenance (JSON
+    // for SonarQube and Tamp's Roslyn emitter), and a reader cannot tell code
+    // from provenance by looking. Null when the producer sent none; display then
+    // falls back to the build's stored coverage source.
+    public string? CodeContext { get; set; }
+    public int? CodeContextFirstLine { get; set; }
+
     // TFND-17: Trivy emits secrets / misconfigurations / vulnerabilities all
     // under one scanner name. SARIF rule tags distinguish them; the value
     // here is null for scanners that don't sub-categorise.
