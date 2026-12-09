@@ -51,6 +51,31 @@ public static class CommitHistory
     public static bool IsCanonical(string? branch, string? pullRequestRef) =>
         pullRequestRef == null && (branch == null || branch == "main" || branch == "master");
 
+    private static IQueryable<Domain.Entities.ComponentVersion> Canonical(FindingsDbContext db, Guid projectId) =>
+        db.ComponentVersions.AsNoTracking()
+            .Where(cv => cv.ProjectId == projectId && cv.CommitSha != null
+                && cv.PullRequestRef == null
+                && (cv.BranchName == null || cv.BranchName == "main" || cv.BranchName == "master"));
+
+    /// <summary>
+    /// When each canonical commit since <paramref name="since"/> was first
+    /// ingested, plus the project's first canonical ingest ever — the inputs to
+    /// the hub's activity heatmap (TFND-268). Times only and uncapped: a year of
+    /// timestamps is small, and <see cref="MaxCommits"/> would silently flatten
+    /// the busiest project's grid.
+    /// </summary>
+    public static async Task<(IReadOnlyList<DateTimeOffset> FirstIngested, DateTimeOffset? FirstEver)> CanonicalCommitTimesAsync(
+        FindingsDbContext db, Guid projectId, DateTimeOffset since, CancellationToken ct = default)
+    {
+        var heads = Canonical(db, projectId)
+            .GroupBy(cv => cv.CommitSha!)
+            .Select(g => g.Min(cv => cv.CreatedAt));
+
+        var times = await heads.Where(t => t >= since).ToListAsync(ct);
+        var first = await heads.Select(t => (DateTimeOffset?)t).MinAsync(ct);
+        return (times, first);
+    }
+
     /// <summary>
     /// Canonical commits ingested since <paramref name="since"/> (default: now − <see cref="DefaultWindow"/>),
     /// newest first.
@@ -60,10 +85,7 @@ public static class CommitHistory
     {
         var from = since ?? DateTimeOffset.UtcNow - DefaultWindow;
 
-        var canonical = db.ComponentVersions.AsNoTracking()
-            .Where(cv => cv.ProjectId == projectId && cv.CommitSha != null
-                && cv.PullRequestRef == null
-                && (cv.BranchName == null || cv.BranchName == "main" || cv.BranchName == "master"));
+        var canonical = Canonical(db, projectId);
 
         // Grouped BEFORE the window is applied: a commit is dated by its first
         // ingest, so one first ingested before the window and given another

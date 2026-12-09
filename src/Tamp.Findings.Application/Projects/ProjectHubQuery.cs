@@ -78,6 +78,18 @@ public sealed class ProjectHubQuery
     }
 
     /// <summary>
+    /// The header's build-activity heatmap (TFND-268): canonical commits per
+    /// day or week up to <paramref name="today"/> (UTC). Independent of which
+    /// build is on screen — it is the project's cadence, not the build's.
+    /// </summary>
+    public async Task<BuildActivity.ActivityGrid> ActivityAsync(ProjectRef project, DateOnly today, CancellationToken ct = default)
+    {
+        var from = new DateTimeOffset(BuildActivity.FetchFrom(today).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+        var (times, first) = await CommitHistory.CanonicalCommitTimesAsync(_db, project.ProjectId, from, ct);
+        return BuildActivity.Build(times, first, today);
+    }
+
+    /// <summary>
     /// Score and gates for a build, or for the latest canonical build when
     /// <paramref name="commitSha"/> is null.
     ///
