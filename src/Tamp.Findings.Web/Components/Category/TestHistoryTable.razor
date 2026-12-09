@@ -1,0 +1,80 @@
+@* Test history, one row per canonical commit over a time window (TFND-271), each with a small
+   pass/fail/skip bar so a run like be159b0 stands out against its neighbours (TFND-274). The row
+   of the build being viewed is marked; a commit with no test run says so rather than reading 0. *@
+
+<Card>
+    <div class="testsec__head">
+        <h2 id="tests-hist-h">History</h2>
+        <span class="testsec__note">@Caption</span>
+    </div>
+    <ScrollBox Label="Test history">
+        <table class="table table--top testhist" aria-labelledby="tests-hist-h">
+            <colgroup><col style="width: 22%" /><col style="width: 36%" /><col style="width: 10%" /><col style="width: 8%" /><col style="width: 10%" /><col style="width: 14%" /></colgroup>
+            <thead>
+                <tr>
+                    <th scope="col">Commit</th><th scope="col">Passed / failed / skipped</th><th scope="col" class="align-end">Passed</th>
+                    <th scope="col" class="align-end">Failed</th><th scope="col" class="align-end">Skipped</th><th scope="col" class="align-end">Coverage</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var h in Page.Rows)
+                {
+                    var current = h.CommitSha is not null && string.Equals(h.CommitSha, CurrentSha, StringComparison.OrdinalIgnoreCase);
+                    var when = h.BuiltAt.ToUniversalTime().ToString("MMM d HH:mm", Inv);
+                    var incomplete = h.Measured && TestRunAssessment.Classify(h.Total, h.Failed, h.Skipped) == TestRunState.Incomplete;
+                    <tr class="@(current ? "is-current" : null)" aria-current="@(current ? "true" : null)">
+                        <td class="mono">
+                            @if (current)
+                            {
+                                <span class="testhist__sha">@TestRunText.Short(h.CommitSha)</span> <span class="testhist__when">@when · viewing</span>
+                            }
+                            else
+                            {
+                                <a href="@Routes.Category(Client, Project, h.CommitSha ?? "", "tests")">@TestRunText.Short(h.CommitSha)</a> <span class="testhist__when muted">@when</span>
+                            }
+                        </td>
+                        <td>
+                            @if (h.Measured)
+                            {
+                                <TestBar Small Total="h.Total" Passed="h.Passed" Failed="h.Failed" Skipped="h.Skipped" />
+                            }
+                            else
+                            {
+                                <span style="color: var(--color-high)">no run</span>
+                            }
+                        </td>
+                        <td class="num align-end">@(h.Measured ? TestRunText.N(h.Passed) : "—")</td>
+                        <td class="num align-end" style="color: @TestRunText.CountTone(h.Failed, "var(--color-critical)")">@(h.Measured ? TestRunText.N(h.Failed) : "—")</td>
+                        <td class="num align-end" style="color: @TestRunText.CountTone(h.Skipped, "var(--color-medium)")">@(h.Measured ? TestRunText.N(h.Skipped) : "—")</td>
+                        @* Coverage from an incomplete run measured a fraction of the suite — dimmed to the
+                           skip colour so 28% does not read as a coverage regression. *@
+                        <td class="num align-end" style="@(incomplete && h.CoveragePercent is not null ? "color: var(--color-medium)" : null)">@(h.CoveragePercent is { } cp ? cp.ToString("F1", Inv) + "%" : "—")</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </ScrollBox>
+</Card>
+
+@code {
+    private static readonly System.Globalization.CultureInfo Inv = System.Globalization.CultureInfo.InvariantCulture;
+
+    [Parameter, EditorRequired] public CommitHistoryPage<TestScanHistoryRow> Page { get; set; } = default!;
+    /// <summary>The full sha of the build being viewed; its row is marked.</summary>
+    [Parameter] public string? CurrentSha { get; set; }
+    [Parameter, EditorRequired] public string Client { get; set; } = "";
+    [Parameter, EditorRequired] public string Project { get; set; } = "";
+
+    // "One row per commit · last 90 days · Sep 9 → Dec 8" — a history with no stated span reads as
+    // "all of it" (TFND-271).
+    private string Caption
+    {
+        get
+        {
+            var days = (int)Math.Round(Tamp.Findings.Application.Projects.CommitHistory.DefaultWindow.TotalDays);
+            var span = $"{Page.Since.ToUniversalTime().ToString("MMM d", Inv)} → {DateTimeOffset.UtcNow.ToString("MMM d", Inv)}";
+            var text = $"One row per commit · last {days} days · {span}";
+            return Page.Truncated ? text + $" · newest {TestRunText.N(Page.Rows.Count)} shown" : text;
+        }
+    }
+}

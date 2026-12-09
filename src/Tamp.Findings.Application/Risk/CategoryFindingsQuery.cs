@@ -17,7 +17,7 @@ namespace Tamp.Findings.Application.Risk;
 /// sbomStaleness and missingScanners have their own data sources and their own
 /// queries; this returns an empty list for them.
 /// </summary>
-public sealed class CategoryFindingsQuery(FindingsDbContext db, Licensing.LicenseResolutionService licenses)
+public sealed partial class CategoryFindingsQuery(FindingsDbContext db, Licensing.LicenseResolutionService licenses)
 {
     // The build's CV set: the requested commit, or the latest canonical one.
     internal async Task<Guid[]> ResolveCvIdsAsync(Guid projectId, string? commitSha, CancellationToken ct)

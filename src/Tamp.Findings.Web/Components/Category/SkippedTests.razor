@@ -1,0 +1,64 @@
+@* Skipped tests grouped by WHY (TFND-274), biggest group first, each a native <details> collapsed
+   by default — no round trip to expand. A skip with no reason (or only .NET's default exception
+   text) is labelled as such in the warning colour: 782 skips that cannot explain themselves are
+   the finding, not a footnote. *@
+
+<Card>
+    <div class="testsec__head">
+        <h2 id="tests-skipped-h">Skipped <span style="color: var(--color-medium)">@($"· {TestRunText.Plural(SkippedCases, "test", "tests")}, {TestRunText.Plural(Groups.Count, "reason", "reasons")}")</span></h2>
+        @if (PerProject.Count > 0)
+        {
+            <span class="testsec__note mono">@string.Join(" · ", PerProject)</span>
+        }
+    </div>
+    <div class="testskips" aria-labelledby="tests-skipped-h">
+        @foreach (var g in Groups)
+        {
+            <details class="testskip">
+                <summary>
+                    <svg class="testskip__chev" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M3 1.5 L7 5 L3 8.5" fill="none" stroke="currentColor" stroke-width="1.5"></path></svg>
+                    <span class="testskip__n">@TestRunText.N(g.Count)</span>
+                    @if (g.Reasonless)
+                    {
+                        <span class="testskip__label">
+                            <span class="testskip__none">@g.Label</span>
+                            @if (g.RawText is { } raw) { <span class="testskip__raw"> · "@raw"</span> }
+                        </span>
+                        <span class="testsec__note">a skip that can't explain itself</span>
+                    }
+                    else
+                    {
+                        <span class="testskip__label mono">@g.Label</span>
+                    }
+                </summary>
+                <div class="testskip__body">
+                    @foreach (var c in g.Classes)
+                    {
+                        <div class="testskip__class" title="@c.Assembly">@TestNames.ShortClass(c.ClassName) <span class="testprefix">· @TestRunText.Unprefixed(c.Assembly, Prefix)</span></div>
+                        <ul class="testskip__tests">
+                            @foreach (var t in c.Tests) { <li>@t</li> }
+                        </ul>
+                    }
+                    @if (g.Count > g.Listed)
+                    {
+                        <div class="testsec__note">@($"+{TestRunText.N(g.Count - g.Listed)} more")</div>
+                    }
+                </div>
+            </details>
+        }
+    </div>
+</Card>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<SkipReasonGroup> Groups { get; set; } = [];
+    [Parameter] public int SkippedCases { get; set; }
+    /// <summary>The run's per-project counts, for the "Integration.Tests 819 · Api.Tests 19" line.</summary>
+    [Parameter] public IReadOnlyList<TestAssemblyRow> Assemblies { get; set; } = [];
+    [Parameter] public string Prefix { get; set; } = "";
+
+    private List<string> PerProject => Assemblies
+        .Where(a => a.Skipped > 0)
+        .OrderByDescending(a => a.Skipped).ThenBy(a => a.Assembly, StringComparer.Ordinal)
+        .Select(a => $"{TestRunText.Unprefixed(a.Assembly, Prefix)} {TestRunText.N(a.Skipped)}")
+        .ToList();
+}

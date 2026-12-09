@@ -1,0 +1,35 @@
+@* Per test project (= assembly) totals with a small bar each — the "what actually ran" surface.
+   Kept from the pre-TFND-274 page; the bar makes a project that barely ran stand out. *@
+
+<Card>
+    <h2 id="tests-proj-h" class="testsec__title">By test project</h2>
+    <ScrollBox Label="Tests by project">
+        <table class="table table--top testproj" aria-labelledby="tests-proj-h">
+            <colgroup><col style="width: 30%" /><col style="width: 9%" /><col style="width: 9%" /><col style="width: 9%" /><col style="width: 9%" /><col style="width: 34%" /></colgroup>
+            <thead>
+                <tr>
+                    <th scope="col">Test project</th><th scope="col" class="align-end">Tests</th><th scope="col" class="align-end">Passed</th>
+                    <th scope="col" class="align-end">Failed</th><th scope="col" class="align-end">Skipped</th><th scope="col">Ran</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var a in Assemblies)
+                {
+                    <tr>
+                        <th scope="row" class="mono testproj__name" title="@a.Assembly">@TestRunText.Unprefixed(a.Assembly, Prefix)</th>
+                        <td class="num align-end">@TestRunText.N(a.Total)</td>
+                        <td class="num align-end">@TestRunText.N(a.Passed)</td>
+                        <td class="num align-end" style="color: @TestRunText.CountTone(a.Failed, "var(--color-critical)")">@TestRunText.N(a.Failed)</td>
+                        <td class="num align-end" style="color: @TestRunText.CountTone(a.Skipped, "var(--color-medium)")">@TestRunText.N(a.Skipped)</td>
+                        <td><TestBar Small Total="a.Total" Passed="a.Passed" Failed="a.Failed" Skipped="a.Skipped" /></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </ScrollBox>
+</Card>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<TestAssemblyRow> Assemblies { get; set; } = [];
+    [Parameter] public string Prefix { get; set; } = "";
+}

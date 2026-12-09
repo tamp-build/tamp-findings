@@ -1,0 +1,66 @@
+@* The run in one card (TFND-274): a status that says whether this build was actually tested,
+   the three counts, one proportional bar, and the run's provenance. A run that skipped most of
+   its suite reads INCOMPLETE here, not green — see TestRunAssessment for the thresholds. *@
+
+@{
+    var s = Summary;
+    var state = TestRunAssessment.Classify(s.Total, s.Failed, s.Skipped);
+}
+<Card>
+    <div class="testrun">
+        <div class="testrun__status">
+            <Chip Label="@TestRunText.StateLabel(state)" Tone="@TestRunText.StateTone(state)" Style="Chip.ChipStyle.Solid" />
+            <span>@Sentence(state)</span>
+        </div>
+        <div class="testrun__counts">
+            <div><span class="testrun__n" style="color: @TestRunText.CountTone(s.Passed, "var(--color-pass)")">@TestRunText.N(s.Passed)</span> <span class="testrun__unit">passed</span></div>
+            <div><span class="testrun__n" style="color: @TestRunText.CountTone(s.Failed, "var(--color-critical)")">@TestRunText.N(s.Failed)</span> <span class="testrun__unit">failed</span></div>
+            <div><span class="testrun__n" style="color: @TestRunText.CountTone(s.Skipped, "var(--color-medium)")">@TestRunText.N(s.Skipped)</span> <span class="testrun__unit">skipped</span></div>
+            <div class="muted">of <span class="mono">@TestRunText.N(s.Total)</span> tests</div>
+        </div>
+        <TestBar Total="s.Total" Passed="s.Passed" Failed="s.Failed" Skipped="s.Skipped" />
+        @* Provenance — what produced the evidence, how much it covered, how long, when. A count with
+           no provenance is not evidence (TFND-217). *@
+        <div class="testrun__prov">
+            @(s.ToolName ?? "test run")@(string.IsNullOrWhiteSpace(s.ToolVersion) ? "" : " " + s.ToolVersion)
+            · @TestRunText.Plural(s.AssemblyCount, "test project", "test projects")
+            · @TestRunText.Plural(s.SuiteCount, "class", "classes")
+            @if (s.DurationMs > 0) { <text> · @TestRunText.Duration(s.DurationMs)</text> }
+            @if (s.CompletedAt is { } at) { <text> · @at.ToUniversalTime().ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture) UTC</text> }
+        </div>
+    </div>
+</Card>
+
+@code {
+    [Parameter, EditorRequired] public TestsSummary Summary { get; set; } = default!;
+    /// <summary>The run's shared assembly prefix, dropped when naming a project in the sentence.</summary>
+    [Parameter] public string Prefix { get; set; } = "";
+
+    private string Sentence(TestRunState state)
+    {
+        var s = Summary;
+        switch (state)
+        {
+            case TestRunState.Complete:
+                return "Every test ran and passed.";
+            case TestRunState.PassedWithSkips:
+                return $"Every test that ran passed; {TestRunText.Plural(s.Skipped, "test was", "tests were")} skipped.";
+            case TestRunState.Failing:
+                return $"{TestRunText.Plural(s.Failed, "test", "tests")} failed.";
+            case TestRunState.Incomplete:
+                var pct = (int)Math.Round(100 * TestRunAssessment.SkipShare(s.Total, s.Skipped), MidpointRounding.AwayFromZero);
+                var text = $"{pct}% of the suite did not run.";
+                // Name the projects that barely ran: "45% skipped" is a number, "Integration.Tests was
+                // skipped almost entirely" is the reason the build was not tested end to end.
+                var mostly = (s.Assemblies ?? [])
+                    .Where(a => a.Total > 0 && TestRunAssessment.SkipShare(a.Total, a.Skipped) >= TestRunAssessment.MostlySkippedShare)
+                    .Select(a => TestRunText.Unprefixed(a.Assembly, Prefix))
+                    .ToList();
+                if (mostly.Count > 0)
+                    text += $" {string.Join(", ", mostly)} {(mostly.Count == 1 ? "was" : "were")} skipped almost entirely.";
+                return text;
+            default:
+                return "The run reported no tests.";
+        }
+    }
+}

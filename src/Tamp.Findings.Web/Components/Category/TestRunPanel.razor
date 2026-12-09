@@ -1,0 +1,170 @@
+@* The Tests category page body (TFND-274): a results summary, not a debugger. Loads its own data
+   in its own DI scope — never the circuit-shared DbContext (a concurrent render on it is the hub
+   500) — and renders summary → failed → skipped → by project → raw reports → history. *@
+
+@using Microsoft.Extensions.DependencyInjection
+@using Microsoft.Extensions.Logging
+@inject IServiceScopeFactory Scopes
+@inject ILogger<TestRunPanel> Log
+
+@if (_loading)
+{
+    <p class="muted">Loading test results…</p>
+}
+else if (_error)
+{
+    <Card>
+        <div class="row">
+            <Chip Label="Unavailable" Tone="var(--color-high)" Style="Chip.ChipStyle.Dashed" Glyph="—" />
+            <span>The test results for this build could not be loaded.</span>
+        </div>
+        <p class="field__help">Not the same as a passing run — reload to try again.</p>
+    </Card>
+}
+else if (_summary is null)
+{
+    <div class="testpanel">
+        <Card>
+            <div class="row">
+                <Chip Label="Not measured" Tone="var(--color-high)" Style="Chip.ChipStyle.Dashed" Glyph="—" />
+                <span>No test run was ingested for this build.</span>
+            </div>
+            <p class="field__help">A missing test run is not a passing one.</p>
+        </Card>
+        @if (_history is { Rows.Count: > 0 } emptyHist)
+        {
+            <TestHistoryTable Page="emptyHist" CurrentSha="@CommitSha" Client="@Client" Project="@Project" />
+        }
+    </div>
+}
+else
+{
+    var s = _summary;
+    var p = _problems;
+    var failedEmpty = s.Failed == 0 && p.FailedCases == 0;
+    var skippedEmpty = s.Skipped == 0 && p.SkippedCases == 0;
+    <div class="testpanel">
+        <TestRunSummary Summary="s" Prefix="@_prefix" />
+
+        @if (p.Failed.Count > 0)
+        {
+            <FailedTests Methods="p.Failed" FailedCases="p.FailedCases" Truncated="p.FailedTruncated" Prefix="@_prefix" />
+        }
+        @if (p.Failed.Count == 0 || p.Skipped.Count == 0)
+        {
+            @* Empty sections collapse to one line, so a clean run stays short. A count with no stored
+               per-test rows (an older ingest) says so instead of pretending to be none. *@
+            <Card>
+                <div class="testclean">
+                    @if (p.Failed.Count == 0)
+                    {
+                        <div><span class="testclean__title">Failed</span> <span class="muted">· @(failedEmpty ? "none" : $"{TestRunText.N(s.Failed)}, no per-test detail ingested")</span></div>
+                    }
+                    @if (p.Skipped.Count == 0)
+                    {
+                        <div><span class="testclean__title">Skipped</span> <span class="muted">· @(skippedEmpty ? "none" : $"{TestRunText.N(s.Skipped)}, no per-test detail ingested")</span></div>
+                    }
+                </div>
+            </Card>
+        }
+        @if (p.Skipped.Count > 0)
+        {
+            <SkippedTests Groups="p.Skipped" SkippedCases="p.SkippedCases" Assemblies="@(s.Assemblies ?? [])" Prefix="@_prefix" />
+        }
+
+        @if (s.Assemblies is { Count: > 0 } asms)
+        {
+            <TestProjectTable Assemblies="asms" Prefix="@_prefix" />
+        }
+
+        @* Raw report download — the original .trx/junit files, stored verbatim (ADR 0014, TFND-209).
+           The evidence of record: an auditor can re-parse the exact bytes we did. *@
+        @if (_raw is { Artifacts.Count: > 0 } raw)
+        {
+            <Card>
+                <h2 class="testsec__title">
+                    Raw test reports <span class="muted mono" style="font-size: var(--text-secondary)">· @TestRunText.Plural(raw.Artifacts.Count, "file", "files") · @Bytes(raw.Artifacts.Sum(a => a.SizeBytes)) total</span>
+                </h2>
+                @* No nested scrollbox — an inner scroll region traps the wheel. A few inline, the rest
+                   behind a plain expander. *@
+                <ul class="testraw">
+                    @for (var i = 0; i < raw.Artifacts.Count && i < RawInline; i++) { @RawItem(raw, i) }
+                </ul>
+                @if (raw.Artifacts.Count > RawInline)
+                {
+                    <details>
+                        <summary class="muted" style="cursor: pointer; padding: var(--space-1) 0">Show all @raw.Artifacts.Count files</summary>
+                        <ul class="testraw">
+                            @for (var i = RawInline; i < raw.Artifacts.Count; i++) { @RawItem(raw, i) }
+                        </ul>
+                    </details>
+                }
+                <p class="field__help">Stored verbatim at ingest — the same bytes the server parsed. Re-parse them to reproduce every count above.</p>
+            </Card>
+        }
+
+        @if (_history is { Rows.Count: > 0 } hist)
+        {
+            <TestHistoryTable Page="hist" CurrentSha="@CommitSha" Client="@Client" Project="@Project" />
+        }
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public Guid ProjectId { get; set; }
+    /// <summary>The build's full commit sha (null = latest canonical build).</summary>
+    [Parameter] public string? CommitSha { get; set; }
+    [Parameter, EditorRequired] public string Client { get; set; } = "";
+    [Parameter, EditorRequired] public string Project { get; set; } = "";
+
+    private const int RawInline = 8;
+
+    private bool _loading = true;
+    private bool _error;
+    private (Guid, string?)? _loaded;
+    private TestsSummary? _summary;
+    private TestProblems _problems = TestProblems.None;
+    private CommitHistoryPage<TestScanHistoryRow>? _history;
+    private BuildRawArtifacts? _raw;
+    private string _prefix = "";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        // The parent page re-renders on its own interactions; only a different build is a reload.
+        if (_loaded == (ProjectId, CommitSha)) return;
+        _loaded = (ProjectId, CommitSha);
+        _loading = true;
+        _error = false;
+        try
+        {
+            using var scope = Scopes.CreateScope();
+            var q = scope.ServiceProvider.GetRequiredService<CategoryFindingsQuery>();
+            _summary = await q.TestsAsync(ProjectId, CommitSha);
+            _problems = _summary is null ? TestProblems.None : await q.TestProblemsAsync(ProjectId, CommitSha);
+            _history = await q.TestScanHistoryAsync(ProjectId);   // per-commit (TFND-271)
+            _raw = _summary is null ? null : await q.RawArtifactsAsync(ProjectId, CommitSha, RawArtifactKind.TestResults);
+            _prefix = TestNames.CommonPrefix((_summary?.Assemblies ?? []).Select(a => a.Assembly));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Log.LogError(ex, "Loading test results for project {ProjectId} at {CommitSha} failed", ProjectId, CommitSha);
+            _error = true;
+            _loaded = null;   // let the next render retry
+        }
+        _loading = false;
+    }
+
+    private static string RawHref(Guid id, Guid cvId) => $"/raw-artifacts/{id}?componentVersionId={cvId}";
+
+    private static string Bytes(long b) =>
+        b >= 1_048_576 ? $"{b / 1_048_576.0:F1} MB" : b >= 1_024 ? $"{b / 1_024.0:F0} KB" : $"{b} B";
+
+    private static RenderFragment RawItem(BuildRawArtifacts raw, int i) => __builder =>
+    {
+        var art = raw.Artifacts[i];
+        <li>
+            <a class="mono" href="@RawHref(art.Id, raw.ComponentVersionId)" download>⭳ @(art.FileName ?? $"{art.Format}-report-{i + 1:D3}.xml")</a>
+            <span class="muted mono" style="font-size: var(--text-secondary)"> · @art.Format · @Bytes(art.SizeBytes) · @art.IngestedAt.ToUniversalTime().ToString("yyyy-MM-dd HH:mm") UTC</span>
+        </li>
+    };
+}
