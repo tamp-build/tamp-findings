@@ -83,6 +83,7 @@ public sealed class HubRenderConcurrencyTests : IAsyncLifetime
     [InlineData("/poam")]
     [InlineData("/vex")]
     [InlineData("/costs")]
+    [InlineData("/builds")]    // TFND-292: build history
     public async Task Project_pages_render_against_a_real_database(string suffix)
     {
         Skip.IfNot(_available, "TAMP_FINDINGS_TEST_DB not set");

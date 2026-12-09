@@ -140,6 +140,7 @@
                     new(new Microsoft.Extensions.Localization.LocalizedString("Undocumented decisions", "Undocumented decisions"), Routes.Decisions(c!, p!)),
                     new(new Microsoft.Extensions.Localization.LocalizedString("Zero Trust maturity", "Zero Trust maturity"), Routes.ZeroTrust(c!, p!)),
                     new(L["Nav.Costs"], Routes.Costs(c!, p!)),
+                    new(L["Nav.Builds"], Routes.Builds(c!, p!)),
                 };
                 if (b is not null) evidence.Add(new(L["Nav.Attestation"], Routes.Attestation(c!, p!, b)));
                 groups.Add(new(L["Nav.Group.Evidence"], evidence));

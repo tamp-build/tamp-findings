@@ -1,0 +1,90 @@
+@* The hub's build-runs summary (TFND-292): did this commit's tamp build pass, how long builds take over
+   the window, and the way into the full build history.
+
+   Loads in its OWN DI scope: the hub's circuit-shared DbContext may be mid-query (TFND-286). Reloads
+   whenever the hub hands it new data, so a live ingest refreshes it with the rest of the page. *@
+@using Microsoft.Extensions.DependencyInjection
+@using Tamp.Findings.Application.BuildRuns
+@inject IServiceScopeFactory Scopes
+
+<Card>
+    <div class="row row--between">
+        <h2>Build runs</h2>
+        <a href="@Routes.Builds(Data.Project.ClientName, Data.Project.ProjectName)">Build history →</a>
+    </div>
+
+    @if (_error is not null)
+    {
+        <p class="field__help">Could not load build runs — whether this build passed is unknown. @_error</p>
+    }
+    else if (_history is null)
+    {
+        <p class="muted">Loading…</p>
+    }
+    else
+    {
+        @if (_commit is { Latest: { } latest } c)
+        {
+            <div class="row">
+                <BuildRunChip Run="latest" />
+                <span>
+                    <span class="mono">@ShortSha</span> · @BuildRunQuery.FormatDuration(latest.DurationMs) · @c.Summary()
+                </span>
+            </div>
+            @if (latest.Explanation is { } why)
+            {
+                <p class="field__help">@why</p>
+            }
+        }
+        else if (_commit is not null)
+        {
+            <div class="row">
+                <Chip Label="No run" Tone="var(--color-high)" Style="Chip.ChipStyle.Dashed" Glyph="?" />
+                <span>No tamp build run was recorded for <span class="mono">@ShortSha</span>.</span>
+            </div>
+            <p class="field__help">A build with no recorded run is not a passing build.</p>
+        }
+        else
+        {
+            <p class="field__help">
+                <span class="mono">@ShortSha</span> is not in the canonical history of the last @Days days, so its runs are not summarised here.
+            </p>
+        }
+
+        @if (_history.HasRuns)
+        {
+            <BuildDurationTrend Runs="_history.Runs" Height="64" ShowTable="false" HighlightSha="@Data.CommitSha" />
+        }
+    }
+</Card>
+
+@code {
+    [Parameter, EditorRequired] public ProjectHubData Data { get; set; } = default!;
+
+    private static int Days => (int)CommitHistory.DefaultWindow.TotalDays;
+
+    private object? _loadedFor;
+    private BuildRunHistory? _history;
+    private CommitBuildRuns? _commit;
+    private string? _error;
+
+    private string ShortSha => Data.CommitSha is { Length: > 7 } s ? s[..7] : Data.CommitSha ?? "this build";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (ReferenceEquals(_loadedFor, Data)) return;
+        _loadedFor = Data;
+        try
+        {
+            await using var scope = Scopes.CreateAsyncScope();
+            _history = await scope.ServiceProvider.GetRequiredService<BuildRunQuery>()
+                .HistoryAsync(Data.Project.ProjectId, includeTargetTimings: false);
+            _commit = _history.Commits.FirstOrDefault(c => c.CommitSha == Data.CommitSha);
+            _error = null;
+        }
+        catch (Exception ex)
+        {
+            (_history, _commit, _error) = (null, null, ex.GetType().Name);
+        }
+    }
+}

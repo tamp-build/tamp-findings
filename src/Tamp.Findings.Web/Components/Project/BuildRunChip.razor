@@ -1,0 +1,32 @@
+@* A build run's outcome (TFND-292), always written out. Only "succeeded" is green. Incomplete is dashed —
+   the same mark as a missing scan, because it is the same thing: no outcome was reported, so nothing
+   passed. An unrecognised status is shown verbatim, never mapped to success. *@
+@using Tamp.Findings.Application.BuildRuns
+
+<Chip Label="@Run.Outcome" Tone="@Tone" Glyph="@Glyph" Style="@Shape" />
+
+@code {
+    [Parameter, EditorRequired] public BuildRunView Run { get; set; } = default!;
+
+    private string Tone => Run.Status switch
+    {
+        BuildRunStatus.Succeeded => "var(--color-pass)",
+        BuildRunStatus.Failed => "var(--color-critical)",
+        BuildRunStatus.Cancelled => "var(--color-medium)",
+        _ => "var(--color-high)",
+    };
+
+    private string Glyph => Run.Status switch
+    {
+        BuildRunStatus.Succeeded => "✓",
+        BuildRunStatus.Failed => "✕",
+        BuildRunStatus.Cancelled => "–",
+        _ => "?",
+    };
+
+    private Chip.ChipStyle Shape => Run.Status switch
+    {
+        BuildRunStatus.Succeeded or BuildRunStatus.Failed or BuildRunStatus.Cancelled => Chip.ChipStyle.Outlined,
+        _ => Chip.ChipStyle.Dashed,
+    };
+}

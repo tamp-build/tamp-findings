@@ -1,7 +1,15 @@
 namespace Tamp.Findings.Web.Components.Primitives;
 
 /// <summary>One measured value of a series: a commit, when it was built, and the number.</summary>
-public sealed record TrendDatum(DateTimeOffset At, string Sha, double Value);
+/// <param name="Id">
+/// Set when a commit has several points — one per build run (TFND-292). Each distinct id is its own x
+/// position; without one, a point is its commit.
+/// </param>
+public sealed record TrendDatum(DateTimeOffset At, string Sha, double Value, string? Id = null)
+{
+    /// <summary>What makes this an x position of its own: the run when there is one, else the commit.</summary>
+    public string Key => Id ?? Sha;
+}
 
 /// <summary>
 /// A named line on a <see cref="DatedTrend"/>. Colour is the series' identity only — text
