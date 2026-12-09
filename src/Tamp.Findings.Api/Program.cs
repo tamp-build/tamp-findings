@@ -794,6 +794,7 @@ app.MapIngest();
 app.MapSbomIngest();
 app.MapCoverageIngest();
 app.MapScanRunIngest();
+app.MapBuildRunIngest();
 app.MapAnalysisCoverageIngest();
 app.MapQualityGateIngest();
 app.MapPostureIngest();

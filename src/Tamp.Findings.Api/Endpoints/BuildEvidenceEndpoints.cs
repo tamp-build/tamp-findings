@@ -198,7 +198,22 @@ public static class BuildEvidenceEndpoints
         var conformance = await db.ConformanceFindings.CountAsync(c => c.ComponentVersionId == id, ct);
         var diagnostics = await db.DecisionDiagnostics.CountAsync(d => d.ComponentVersionId == id, ct);
 
+        BuildRunEvidence? buildRuns = null;
+        var runCount = await db.BuildRuns.CountAsync(r => r.ComponentVersionId == id, ct);
+        if (runCount > 0)
+        {
+            // Latest by when the run started (falling back to upload time): an old run re-posted later is not "latest".
+            var latest = await db.BuildRuns.AsNoTracking().Include(r => r.Targets)
+                .Where(r => r.ComponentVersionId == id)
+                .OrderByDescending(r => r.StartedAt ?? r.IngestedAt).ThenByDescending(r => r.IngestedAt)
+                .FirstAsync(ct);
+            buildRuns = new BuildRunEvidence(runCount, latest.RunId, latest.Status, latest.StartedAt, latest.FinishedAt,
+                latest.DurationMs, latest.Targets.Count,
+                latest.Targets.Where(t => t.Status == "failure").OrderBy(t => t.Order).Select(t => t.Name).ToList(),
+                latest.IngestedAt);
+        }
+
         return new BuildEvidence(ResolvedBuild.From(b), coverage, tests, sbom, findings, scanRuns, gate, image,
-            analysis, usage, conformance, diagnostics);
+            analysis, usage, conformance, diagnostics, buildRuns);
     }
 }

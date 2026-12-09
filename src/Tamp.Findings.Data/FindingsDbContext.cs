@@ -36,6 +36,8 @@ public sealed class FindingsDbContext(DbContextOptions<FindingsDbContext> option
     public DbSet<CoverageClass> CoverageClasses => Set<CoverageClass>();
     public DbSet<ScanRunReceipt> ScanRunReceipts => Set<ScanRunReceipt>();
     public DbSet<ScanRun> ScanRuns => Set<ScanRun>();
+    public DbSet<BuildRun> BuildRuns => Set<BuildRun>();
+    public DbSet<BuildRunTarget> BuildRunTargets => Set<BuildRunTarget>();
     public DbSet<TestRunReport> TestRunReports => Set<TestRunReport>();
     public DbSet<TestSuiteResult> TestSuiteResults => Set<TestSuiteResult>();
     public DbSet<TestCaseResult> TestCaseResults => Set<TestCaseResult>();
@@ -601,6 +603,33 @@ public sealed class FindingsDbContext(DbContextOptions<FindingsDbContext> option
             e.HasOne(x => x.RawReportArtifact).WithMany().HasForeignKey(x => x.RawReportArtifactId).OnDelete(DeleteBehavior.SetNull);
             // Append-only (TFND-272): a build's runs of one scanner, read newest first.
             e.HasIndex(x => new { x.ComponentVersionId, x.Scanner, x.CompletedAt });
+        });
+
+        // TFND-290: tamp build runs (the former tamp-beacon role). Append-only per run; a re-post of the same
+        // tamp runId replaces that run, hence the unique (build, runId).
+        b.Entity<BuildRun>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.Property(x => x.RunId).HasMaxLength(64).IsRequired();
+            e.Property(x => x.TampBuildId).HasMaxLength(64).IsRequired();
+            e.Property(x => x.SchemaVersion).HasMaxLength(16).IsRequired();
+            e.Property(x => x.Status).HasMaxLength(16).IsRequired();
+            e.Property(x => x.FirstFailedTarget).HasMaxLength(256);
+            e.Property(x => x.Reason).HasMaxLength(1024);
+            e.Property(x => x.RequestedTargets).HasColumnType("jsonb");
+            e.HasOne(x => x.ComponentVersion).WithMany().HasForeignKey(x => x.ComponentVersionId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(x => new { x.ComponentVersionId, x.RunId }).IsUnique();
+            e.HasIndex(x => new { x.ComponentVersionId, x.StartedAt });
+        });
+
+        b.Entity<BuildRunTarget>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Name).HasMaxLength(256).IsRequired();
+            e.Property(x => x.Status).HasMaxLength(16).IsRequired();
+            e.Property(x => x.Reason).HasMaxLength(1024);
+            e.HasOne(x => x.BuildRun).WithMany(r => r.Targets).HasForeignKey(x => x.BuildRunId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(x => new { x.BuildRunId, x.Order });
         });
 
         b.Entity<IngestToken>(e =>
