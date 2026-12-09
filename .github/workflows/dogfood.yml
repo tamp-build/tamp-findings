@@ -210,7 +210,7 @@ jobs:
         continue-on-error: true
         # Needs TAMP_FINDINGS_TEST_DB (set once, job-level): this is the run
         # whose TRX and coverage get ingested (TFND-273).
-        run: dotnet run --project build -- Coverage --configuration Release
+        run: dotnet run --project build -- Coverage --configuration Release --events artifacts/tamp-events/01-Coverage.ndjson
 
       # SonarQube Cloud nightly (TFND-227). Scheduled and manual runs only: a push to main is already
       # analysed by ci.yml, and analysing the same commit twice just doubles the history. Best-effort like
@@ -235,19 +235,19 @@ jobs:
           if ! compgen -G "artifacts/test-results/*.trx" > /dev/null; then echo "::warning::No test results from 'Test and coverage' - skipping SonarCloud."; exit 0; fi
           dotnet tool install --global dotnet-sonarscanner --version 10.4.1
           export PATH="$HOME/.dotnet/tools:$PATH"
-          dotnet run --project build -- SonarReuseTestResults --configuration Release
+          dotnet run --project build -- SonarReuseTestResults --configuration Release --events artifacts/tamp-events/02-SonarReuseTestResults.ndjson
 
       - name: Static scans
         if: steps.creds.outputs.configured == 'true'
         continue-on-error: true
-        run: dotnet run --project build -- ScanAll --configuration Release
+        run: dotnet run --project build -- ScanAll --configuration Release --events artifacts/tamp-events/03-ScanAll.ndjson
 
       # ---- the dynamic half needs something running -----------------------
 
       - name: Build the image
         if: steps.creds.outputs.configured == 'true'
         continue-on-error: true
-        run: dotnet run --project build -- DockerBuildImage --configuration Release
+        run: dotnet run --project build -- DockerBuildImage --configuration Release --events artifacts/tamp-events/04-DockerBuildImage.ndjson
 
       - name: Start the app for dynamic scanning
         id: app
@@ -347,21 +347,21 @@ jobs:
           # and then dies on "AccessDeniedException /zap/wrk/zap.sarif.json",
           # which reads as a scan failure when the scan was fine.
           mkdir -p artifacts/security && chmod -R a+rwX artifacts/security
-          dotnet run --project build -- SecurityScanZap --configuration Release
+          dotnet run --project build -- SecurityScanZap --configuration Release --events artifacts/tamp-events/05-SecurityScanZap.ndjson
 
       - name: Dynamic scan (Nuclei)
         if: steps.creds.outputs.configured == 'true' && steps.app.outputs.up == 'true'
         continue-on-error: true
         env:
           TAMP_FINDINGS_DAST_TARGET_URL: http://127.0.0.1:5080
-        run: dotnet run --project build -- SecurityScanNuclei --configuration Release
+        run: dotnet run --project build -- SecurityScanNuclei --configuration Release --events artifacts/tamp-events/06-SecurityScanNuclei.ndjson
 
       - name: Accessibility scan (axe-core)
         if: steps.creds.outputs.configured == 'true' && steps.app.outputs.up == 'true'
         continue-on-error: true
         env:
           TAMP_FINDINGS_AXE_TARGET_URL: http://127.0.0.1:5080
-        run: dotnet run --project build -- SecurityScanAxeCore --configuration Release
+        run: dotnet run --project build -- SecurityScanAxeCore --configuration Release --events artifacts/tamp-events/07-SecurityScanAxeCore.ndjson
 
       # ---- and post the lot -----------------------------------------------
 
@@ -374,7 +374,7 @@ jobs:
           TAMP_FINDINGS_URL: ${{ secrets.TAMP_FINDINGS_URL }}
           TAMP_FINDINGS_INGEST_TOKEN: ${{ secrets.TAMP_FINDINGS_INGEST_TOKEN }}
           CI_BUILD_ID: ${{ github.run_id }}
-        run: dotnet run --project build -- Ingest --configuration Release
+        run: dotnet run --project build -- Ingest --configuration Release --events artifacts/tamp-events/08-Ingest.ndjson
 
       # ZAP + Nuclei, under the "deployed" flavor. Its own target because the
       # full Ingest would file them against the wrong flavor.
@@ -385,7 +385,7 @@ jobs:
           TAMP_FINDINGS_URL: ${{ secrets.TAMP_FINDINGS_URL }}
           TAMP_FINDINGS_INGEST_TOKEN: ${{ secrets.TAMP_FINDINGS_INGEST_TOKEN }}
           CI_BUILD_ID: ${{ github.run_id }}
-        run: dotnet run --project build -- IngestDast --configuration Release
+        run: dotnet run --project build -- IngestDast --configuration Release --events artifacts/tamp-events/09-IngestDast.ndjson
 
       # TFND-134. The base image behind the artefact, read remotely so a stale
       # local copy cannot answer with the wrong publish date.
@@ -396,7 +396,7 @@ jobs:
           TAMP_FINDINGS_URL: ${{ secrets.TAMP_FINDINGS_URL }}
           TAMP_FINDINGS_INGEST_TOKEN: ${{ secrets.TAMP_FINDINGS_INGEST_TOKEN }}
           CI_BUILD_ID: ${{ github.run_id }}
-        run: dotnet run --project build -- InspectContainerImage --configuration Release
+        run: dotnet run --project build -- InspectContainerImage --configuration Release --events artifacts/tamp-events/10-InspectContainerImage.ndjson
 
       # Pull this commit's SonarQube Cloud analysis back into findings (TFND-227): issues + hotspots as
       # SonarQube findings, the quality-gate verdict, and a scan-run receipt. On the nightly / dispatch run
@@ -410,7 +410,17 @@ jobs:
           TAMP_FINDINGS_URL: ${{ secrets.TAMP_FINDINGS_URL }}
           TAMP_FINDINGS_INGEST_TOKEN: ${{ secrets.TAMP_FINDINGS_INGEST_TOKEN }}
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-        run: dotnet run --project build -- IngestSonar --configuration Release
+        run: dotnet run --project build -- IngestSonar --configuration Release --events artifacts/tamp-events/11-IngestSonar.ndjson
+
+      # TFND-288: every tamp invocation above wrote its own --events stream (build status + per-target timing:
+      # the former tamp-beacon role). Post them all, success or failure, so a failed run is recorded too.
+      - name: Ingest build runs
+        if: always() && steps.creds.outputs.configured == 'true'
+        continue-on-error: true
+        env:
+          TAMP_FINDINGS_URL: ${{ secrets.TAMP_FINDINGS_URL }}
+          TAMP_FINDINGS_INGEST_TOKEN: ${{ secrets.TAMP_FINDINGS_INGEST_TOKEN }}
+        run: dotnet run --project build -- IngestBuildRuns --configuration Release
 
       - name: App logs
         if: always() && steps.app.outputs.up == 'true'
@@ -428,4 +438,5 @@ jobs:
           path: |
             artifacts/security/
             artifacts/test-results/
+            artifacts/tamp-events/
           if-no-files-found: warn
