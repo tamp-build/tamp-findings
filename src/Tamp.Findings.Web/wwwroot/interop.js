@@ -10,6 +10,14 @@ window.tampFindings = {
     await navigator.clipboard.writeText(text);
   },
 
+  // Rewrite the address bar WITHOUT navigating (TFND-279: the coverage tree's
+  // ?open= state). NavigationManager.NavigateTo would re-run the page's whole
+  // load for a click that only opened a row; replaceState keeps the link
+  // shareable and survives a reload, and adds no Back-button entry per click.
+  replaceUrl: function (url) {
+    try { history.replaceState(history.state, '', url); } catch { /* ignore */ }
+  }
+
 };
 
 // Header behaviour (TFND-270). The app shell renders statically, so Blazor
