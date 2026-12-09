@@ -32,14 +32,30 @@ public sealed class ScoreSnapshotService(FindingsDbContext db, RiskInputsBuilder
 
     public async Task RecordForCommitAsync(Guid projectId, string commitSha, CancellationToken ct = default)
     {
-        if (string.IsNullOrWhiteSpace(commitSha)) return;
+        if (await UpsertAsync(projectId, commitSha, ct) is not null) notifier.Publish(projectId);
+    }
+
+    /// <summary>
+    /// Score a commit that has no current-policy snapshot and store it, WITHOUT announcing a
+    /// new build (TFND-269). The dated trends read a 90-day window of snapshots, and commits
+    /// ingested before snapshots existed (or under a since-replaced policy) have none; a trend
+    /// that scores them once and keeps the result fills that gap after a page view or two,
+    /// where re-scoring on every view would make the window unaffordable. Nothing was
+    /// ingested, so the "new build" banner must not fire.
+    /// </summary>
+    public Task<ScoreSnapshot?> BackfillAsync(Guid projectId, string commitSha, CancellationToken ct = default) =>
+        UpsertAsync(projectId, commitSha, ct);
+
+    private async Task<ScoreSnapshot?> UpsertAsync(Guid projectId, string commitSha, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(commitSha)) return null;
 
         var cvs = await db.ComponentVersions.AsNoTracking()
             .Where(v => v.CommitSha == commitSha
                 && v.ProjectId == projectId)
             .Select(v => new { v.Id, v.CreatedAt })
             .ToListAsync(ct);
-        if (cvs.Count == 0) return;
+        if (cvs.Count == 0) return null;
 
         var ids = cvs.Select(x => x.Id).ToArray();
         var builtAt = cvs.Max(x => x.CreatedAt);
@@ -51,24 +67,42 @@ public sealed class ScoreSnapshotService(FindingsDbContext db, RiskInputsBuilder
         var coverage = built.CoverageMeasured ? built.SequenceCoveragePercent : (double?)null;
         var now = DateTimeOffset.UtcNow;
 
+        void Apply(ScoreSnapshot x)
+        {
+            x.Score = result.Score; x.Band = result.Band; x.CoveragePercent = coverage;
+            x.Breakdown = breakdown; x.BuiltAt = builtAt; x.ComputedAt = now; x.PolicyName = policyName;
+        }
+
         var snap = await db.ScoreSnapshots
             .FirstOrDefaultAsync(s => s.ProjectId == projectId && s.CommitSha == commitSha, ct);
-        if (snap is null)
+        if (snap is not null)
         {
-            db.ScoreSnapshots.Add(new ScoreSnapshot
-            {
-                ProjectId = projectId, CommitSha = commitSha,
-                Score = result.Score, Band = result.Band, CoveragePercent = coverage,
-                Breakdown = breakdown, BuiltAt = builtAt, ComputedAt = now, PolicyName = policyName,
-            });
+            Apply(snap);
+            await db.SaveChangesAsync(ct);
+            return snap;
         }
-        else
+
+        snap = new ScoreSnapshot { ProjectId = projectId, CommitSha = commitSha };
+        Apply(snap);
+        db.ScoreSnapshots.Add(snap);
+        try
         {
-            snap.Score = result.Score; snap.Band = result.Band; snap.CoveragePercent = coverage;
-            snap.Breakdown = breakdown; snap.BuiltAt = builtAt; snap.ComputedAt = now; snap.PolicyName = policyName;
+            await db.SaveChangesAsync(ct);
+            return snap;
         }
-        await db.SaveChangesAsync(ct);
-        notifier.Publish(projectId);
+        catch (DbUpdateException)
+        {
+            // Lost an insert race on the unique (project, commit) index — since TFND-269 a trend
+            // backfill and an ingest (or two viewers) can both find no row and both insert. The
+            // row exists now: update it instead, so neither caller fails and there is still one.
+            db.Entry(snap).State = EntityState.Detached;
+            var existing = await db.ScoreSnapshots
+                .FirstOrDefaultAsync(s => s.ProjectId == projectId && s.CommitSha == commitSha, ct);
+            if (existing is null) throw;   // not a race: a real failure
+            Apply(existing);
+            await db.SaveChangesAsync(ct);
+            return existing;
+        }
     }
 
     private async Task<(RiskPolicyConfig Config, string Name)> ResolvePolicyAsync(Guid projectId, CancellationToken ct)
