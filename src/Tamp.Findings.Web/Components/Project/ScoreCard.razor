@@ -28,11 +28,17 @@
     @* The trend over the commit window (TFND-269) — the multi-build view the single
        "vs prior" delta cannot give, with its timeframe written down and x spaced by
        time. Lower is better, so a falling line is an improving posture. *@
-    @if (Trend is not null)
+    @if (Trend is not null && TrendScored.Count < 2)
+    {
+        <p class="field__help score__trend">
+            @(TrendScored.Count == 0 ? "No scored commits" : "One scored commit") on main in the last @((int)CommitHistory.DefaultWindow.TotalDays) days — a trend needs two.
+        </p>
+    }
+    else if (Trend is not null)
     {
         <div class="score__trend">
             <DatedTrend Series="TrendSeriesList" Height="72" AriaLabel="Risk score" HighlightSha="@Data.CommitSha"
-                        Note="@TrendNote" EmptyText="@($"No canonical commits in the last {(int)CommitHistory.DefaultWindow.TotalDays} days")">
+                        Note="@TrendNote">
                 <Summary>
                     @if (TrendScored.Count >= 2)
                     {

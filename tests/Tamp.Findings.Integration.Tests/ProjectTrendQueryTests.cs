@@ -115,6 +115,21 @@ public class ProjectTrendQueryTests
     }
 
     [SkippableFact]
+    public async Task A_lone_commit_is_not_worth_a_live_score()
+    {
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
+        var (projectId, _) = await SeedAsync(1);
+
+        using var scope = _fx.Scope();
+        var trend = await scope.ServiceProvider.GetRequiredService<ProjectTrendQuery>().LoadAsync(projectId);
+
+        // The portfolio asks this of every project; one point is not a trend.
+        Assert.Single(trend.Points);
+        Assert.Null(trend.Points[0].Score);
+        Assert.False(await _fx.Db(scope).ScoreSnapshots.AnyAsync(x => x.ProjectId == projectId));
+    }
+
+    [SkippableFact]
     public async Task A_snapshot_under_another_policy_is_rescored_not_reused()
     {
         Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);

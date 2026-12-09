@@ -30,21 +30,31 @@ public sealed class ProjectTrendQuery(FindingsDbContext db, Risk.ScoringPolicyRe
     /// </summary>
     public const int BackfillBudget = 12;
 
-    public async Task<ProjectTrend> LoadAsync(Guid projectId, DateTimeOffset? since = null, CancellationToken ct = default)
+    /// <param name="projectId">The project.</param>
+    /// <param name="since">Window start; default now − <see cref="CommitHistory.DefaultWindow"/>.</param>
+    /// <param name="coverage">Also read coverage %. The portfolio, which loads this for every
+    /// project in the estate, plots only the score and skips the query.</param>
+    /// <param name="policyName">The project's current scoring-policy name when the caller has
+    /// already resolved it (the portfolio has); resolved here otherwise.</param>
+    /// <param name="ct">Cancellation.</param>
+    public async Task<ProjectTrend> LoadAsync(Guid projectId, DateTimeOffset? since = null,
+        bool coverage = true, string? policyName = null, CancellationToken ct = default)
     {
         var window = await CommitHistory.CanonicalCommitsAsync(db, projectId, since, ct);
         if (window.Commits.Count == 0) return new ProjectTrend([], window.Since, window.Truncated, 0);
 
-        var policy = await scoring.ForProjectAsync(projectId, ct);
+        policyName ??= (await scoring.ForProjectAsync(projectId, ct)).Name;
         var shas = window.Commits.Select(c => c.CommitSha).ToArray();
         var snaps = await db.ScoreSnapshots.AsNoTracking()
-            .Where(s => s.ProjectId == projectId && shas.Contains(s.CommitSha) && s.PolicyName == policy.Name)
+            .Where(s => s.ProjectId == projectId && shas.Contains(s.CommitSha) && s.PolicyName == policyName)
             .Select(s => new { s.CommitSha, s.Score, s.Breakdown })
             .ToListAsync(ct);
         var scored = snaps.ToDictionary(s => s.CommitSha, s => (Score: s.Score, Breakdown: (IReadOnlyDictionary<string, double>)s.Breakdown));
 
-        // Newest first: the end of the line is what a reader looks at.
-        var budget = BackfillBudget;
+        // Newest first: the end of the line is what a reader looks at. A lone commit is not a
+        // trend, so it is never worth a live score — the portfolio asks this for every project
+        // in the estate, and most young projects have exactly one.
+        var budget = window.Commits.Count < 2 ? 0 : BackfillBudget;
         foreach (var commit in window.Commits)
         {
             if (budget == 0) break;
@@ -70,11 +80,11 @@ public sealed class ProjectTrendQuery(FindingsDbContext db, Risk.ScoringPolicyRe
             .SelectMany(c => c.ComponentVersionIds.Select(id => (id, c.CommitSha)))
             .ToDictionary(x => x.id, x => x.CommitSha);
         var cvIds = cvToSha.Keys.ToArray();
-        var reports = await db.CoverageReports.AsNoTracking()
+        var reports = !coverage ? [] : await db.CoverageReports.AsNoTracking()
             .Where(r => cvIds.Contains(r.ComponentVersionId))
             .Select(r => new { r.ComponentVersionId, r.CoveredSequences, r.TotalSequences, r.CoveredBranches, r.TotalBranches })
             .ToListAsync(ct);
-        var coverage = reports
+        var percents = reports
             .GroupBy(r => cvToSha[r.ComponentVersionId])
             .ToDictionary(g => g.Key, g =>
             {
@@ -90,7 +100,7 @@ public sealed class ProjectTrendQuery(FindingsDbContext db, Risk.ScoringPolicyRe
             .Select(c =>
             {
                 var has = scored.TryGetValue(c.CommitSha, out var s);
-                var measured = coverage.TryGetValue(c.CommitSha, out var cov);
+                var measured = percents.TryGetValue(c.CommitSha, out var cov);
                 return new ProjectTrendPoint(c.CommitSha, c.BuiltAt,
                     has ? s.Score : null, has ? s.Breakdown : null,
                     measured ? cov.Line : null, measured ? cov.Branch : null);

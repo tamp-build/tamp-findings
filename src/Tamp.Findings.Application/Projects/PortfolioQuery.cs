@@ -90,7 +90,9 @@ public sealed class PortfolioQuery
                 continue;
             }
 
-            var config = (await _scoring.ForProjectAsync(project.Id, ct)).Config;
+            // Config AND name: the trend reuses only snapshots scored under this policy's name.
+            var resolved = await _scoring.ForProjectAsync(project.Id, ct);
+            var config = resolved.Config;
 
             var ids = await _db.ComponentVersions.AsNoTracking()
                 .Where(cv => cv.CommitSha == latest.CommitSha
@@ -104,7 +106,7 @@ public sealed class PortfolioQuery
                 project.GatesConfig ?? new ProjectGatesConfig(), inputs, result.Score, prior: null, priorScore: null);
 
             // The same dated, time-windowed trend the hub draws (TFND-269).
-            var trend = await _trends.LoadAsync(project.Id, ct: ct);
+            var trend = await _trends.LoadAsync(project.Id, coverage: false, policyName: resolved.Name, ct: ct);
 
             rows.Add(new PortfolioRow(
                 project.Id, project.Name, project.ClientName,
