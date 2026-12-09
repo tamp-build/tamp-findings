@@ -9,6 +9,8 @@ namespace Tamp.Findings.Domain.Hashing;
 // When the scanner does not emit a snippet, line is used as a fallback
 // disambiguator — brittle on edits but at least keeps sibling findings of
 // the same rule in the same file distinct from each other within one run.
+// Since TFND-276 the build captures the flagged lines itself when a SARIF
+// result carries no snippet, so the fallback is for producers that send none.
 public static class FindingHasher
 {
     public static string Compute(ScannerKind scanner, string ruleId, string? filePath, string? snippet, int? line = null)
@@ -31,6 +33,48 @@ public static class FindingHasher
         var bytes = Encoding.UTF8.GetBytes(sb.ToString());
         var hash = SHA256.HashData(bytes);
         return Convert.ToHexStringLower(hash);
+    }
+
+    // Keeps two findings apart when everything that identifies them is the
+    // same except where they are (TFND-276).
+    //
+    // Once the snippet stands in for the line number, the same rule firing on
+    // two textually identical lines of one file — `if (deny is not null)
+    // return deny;` four times in one endpoint class — yields one hash, and
+    // ingest would fold four findings into one. On tamp-findings that was 26 of
+    // 560 Roslyn findings. Numbering the occurrences in line order keeps them
+    // apart without bringing the line number back into the identity: a blank
+    // line added above all of them shifts every line and changes no ordinal.
+    //
+    // Ordinal 0 is the plain hash, so a snippet that occurs once is keyed
+    // exactly as Compute keys it. Entries that share a line as well share an
+    // ordinal — that is the same finding reported twice (overlapping OpenGrep
+    // rules), which ingest folds as it always has.
+    public static string[] AssignOccurrences(IReadOnlyList<(string Hash, int? Line)> findings)
+    {
+        var ordinals = findings
+            .GroupBy(f => f.Hash, StringComparer.Ordinal)
+            .ToDictionary(
+                g => g.Key,
+                g => g.Select(f => f.Line).Distinct().OrderBy(l => l ?? int.MinValue)
+                      .Select((line, i) => (line, i))
+                      .ToDictionary(x => x.line ?? int.MinValue, x => x.i),
+                StringComparer.Ordinal);
+
+        var result = new string[findings.Count];
+        for (var i = 0; i < findings.Count; i++)
+        {
+            var (hash, line) = findings[i];
+            result[i] = WithOccurrence(hash, ordinals[hash][line ?? int.MinValue]);
+        }
+        return result;
+    }
+
+    public static string WithOccurrence(string hash, int ordinal)
+    {
+        if (ordinal == 0) return hash;
+        var bytes = Encoding.UTF8.GetBytes($"{hash}#{ordinal}");
+        return Convert.ToHexStringLower(SHA256.HashData(bytes));
     }
 
     // Dynamic-scan (DAST) hash. Static scanners key a finding on where it

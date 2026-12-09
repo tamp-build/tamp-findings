@@ -9,7 +9,9 @@ namespace Tamp.Findings.Build.Adapters;
 // SarifMerge.CombineDistinct).
 public static class SarifIngestMapper
 {
-    public static IEnumerable<IngestRequestDto> Map(SarifLog log, IngestBuildContext ctx)
+    // `sources` reads the flagged lines from the checkout when a result has no
+    // snippet (TFND-276); null leaves results exactly as the SARIF has them.
+    public static IEnumerable<IngestRequestDto> Map(SarifLog log, IngestBuildContext ctx, SourceSnippetReader? sources = null)
     {
         if (log.Runs is null) yield break;
 
@@ -121,6 +123,19 @@ public static class SarifIngestMapper
                         : $"https://{target}";
                 }
 
+                // TFND-276: the flagged lines, read from the checkout. Roslyn,
+                // ReSharper and ESLint send no region.snippet, so without this a
+                // finding has nothing to show and is hashed on its line number —
+                // a new identity on every edit above it. The resolved path is
+                // sent repo-relative, so identity also stops depending on where
+                // the repo was checked out (C:/repos/… locally, /home/runner/…
+                // in CI hashed the same finding twice), and a Roslyn row lines
+                // up with its SonarQube twin for FindingDedupe.
+                // SourceSnippetReader.AppliesTo says which findings are read.
+                var excerpt = sources is not null && SourceSnippetReader.AppliesTo(scanner, subCategory)
+                    ? sources.Read(artifact, region?.StartLine, region?.EndLine)
+                    : null;
+
                 bucket.Add(new IngestFindingDto(
                     RuleId: r.RuleId ?? "(unknown)",
                     Severity: r.RuleId is { } sevRule && ruleScores.TryGetValue(sevRule, out var cvss)
@@ -128,15 +143,19 @@ public static class SarifIngestMapper
                         : MapSeverity(r.Level),
                     Title: title,
                     Description: rawMsg,
-                    FilePath: dynamicPath,
+                    FilePath: excerpt?.RelativePath ?? dynamicPath,
                     Line: region?.StartLine,
                     // TAM-279: Tamp.Sarif 1.14.0 models region.snippet, so
                     // dedup no longer falls back to (scanner, rule, path) plus
                     // a line number. This helps every SARIF scanner, not just
                     // the DAST ones — a line-based hash churns whenever code
                     // moves, a snippet-based one survives the edit.
-                    Snippet: region?.Snippet?.Text,
-                    SubCategory: subCategory));
+                    Snippet: region?.Snippet?.Text is { Length: > 0 } scannerSnippet
+                        ? scannerSnippet
+                        : excerpt?.Snippet,
+                    SubCategory: subCategory,
+                    CodeContext: excerpt?.Context.Text,
+                    CodeContextFirstLine: excerpt?.Context.FirstLine));
             }
         }
 

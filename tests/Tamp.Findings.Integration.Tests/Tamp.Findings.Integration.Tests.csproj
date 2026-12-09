@@ -25,4 +25,11 @@
     <ProjectReference Include="..\..\src\Tamp.Findings.Api\Tamp.Findings.Api.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- TFND-276: the build's source reader, compiled in (as Api.Tests does) so the identity test can
+         drive the real path from a file on disk through ingest. -->
+    <Compile Include="$(MSBuildThisFileDirectory)../../build/Adapters/SourceSnippetReader.cs"
+             Link="Build/SourceSnippetReader.cs" />
+  </ItemGroup>
+
 </Project>

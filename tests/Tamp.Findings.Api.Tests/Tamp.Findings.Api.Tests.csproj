@@ -38,5 +38,8 @@
              Link="Build/SonarCloudIngestMapper.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)../../build/Adapters/IngestDtos.cs"
              Link="Build/IngestDtos.cs" />
+    <!-- TFND-276: the build's source reader decides what leaves the checkout; linked for the same reason. -->
+    <Compile Include="$(MSBuildThisFileDirectory)../../build/Adapters/SourceSnippetReader.cs"
+             Link="Build/SourceSnippetReader.cs" />
   </ItemGroup>
 </Project>

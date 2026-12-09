@@ -163,6 +163,7 @@ public sealed class FindingsDbContext(DbContextOptions<FindingsDbContext> option
             e.Property(x => x.Title).HasMaxLength(512).IsRequired();
             e.Property(x => x.FilePath).HasMaxLength(1024);
             e.Property(x => x.Snippet).HasColumnType("text");
+            e.Property(x => x.CodeContext).HasColumnType("text");   // TFND-276
             e.Property(x => x.Description).HasColumnType("text");
             // TFND-17: short tag (secret / misconfiguration / vulnerability).
             e.Property(x => x.SubCategory).HasMaxLength(64);

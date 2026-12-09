@@ -35,7 +35,10 @@ public sealed record IngestFindingDto(
     string? FilePath,
     int? Line,
     string? Snippet,
-    string? SubCategory = null);
+    string? SubCategory = null,
+    // TFND-276: the flagged lines with context either side, for display only.
+    string? CodeContext = null,
+    int? CodeContextFirstLine = null);
 
 public sealed record SbomIngestRequestDto(
     string Client,

@@ -1629,7 +1629,7 @@ class Build : SecurityPipelineBuild
         return new IngestActorDto(id, actorKind);
     }
 
-    static async Task PostSarifAsync(IngestClient client, IngestBuildContext ctx, AbsolutePath path, string label)
+    async Task PostSarifAsync(IngestClient client, IngestBuildContext ctx, AbsolutePath path, string label)
     {
         if (!File.Exists(path))
         {
@@ -1651,7 +1651,10 @@ class Build : SecurityPipelineBuild
             Console.WriteLine($"[ingest] {label,-10} — {notFailures} passing/not-applicable result(s) are not findings, skipped");
 
         var totalPosted = 0;
-        foreach (var payload in SarifIngestMapper.Map(log, ctx))
+        // TFND-276: fill in the flagged lines from this checkout where the SARIF
+        // has no snippet. One reader per file so each source file is read once.
+        var sources = new SourceSnippetReader(RootDirectory.Value);
+        foreach (var payload in SarifIngestMapper.Map(log, ctx, sources))
         {
             var resp = await client.PostFindingsAsync(payload);
             totalPosted += resp.GetProperty("findingsInserted").GetInt32() + resp.GetProperty("findingsUpdated").GetInt32();

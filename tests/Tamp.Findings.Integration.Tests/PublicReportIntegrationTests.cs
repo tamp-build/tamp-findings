@@ -18,6 +18,12 @@ public class PublicReportIntegrationTests
     private const string SecretTitle = "Hardcoded credential in vault bootstrap";
     private const string SecretNote = "internal-host.corp.example scanned 77 files";
 
+    // TFND-276: findings now carry source text — the flagged lines, the context around them — and a
+    // covered file's full text sits in the coverage report. None of it is posture or a count.
+    private const string SecretSnippet = "var key = PaymentsVault.Bootstrap(\"tenant-acme\");";
+    private const string SecretContext = "// ledger reconciliation internals\n" + SecretSnippet;
+    private const string SecretSource = "namespace Payments.Internal; // full covered file text";
+
     // Producer-supplied posture evidence. The producer writes whatever it likes here
     // and the gate evaluator uses it verbatim as the gate's "observed" text, so it is
     // the one field on this page whose content nobody on our side chose.
@@ -46,6 +52,13 @@ public class PublicReportIntegrationTests
         {
             ComponentVersionId = cv.Id, Hash = Guid.NewGuid().ToString("N"), Scanner = ScannerKind.OpenGrep,
             RuleId = "r1", Title = SecretTitle, FilePath = SecretPath, Line = 12, Severity = Severity.High,
+            Snippet = SecretSnippet, CodeContext = SecretContext, CodeContextFirstLine = 11,
+        });
+        var coverage = new CoverageReport { ComponentVersionId = cv.Id, ToolName = "Coverlet" };
+        db.CoverageReports.Add(coverage);
+        db.CoverageSourceFiles.Add(new CoverageSourceFile
+        {
+            CoverageReportId = coverage.Id, RelativePath = SecretPath, SourceText = SecretSource, LineCount = 1,
         });
         db.ScanRunReceipts.Add(new ScanRunReceipt
         {
@@ -156,6 +169,9 @@ public class PublicReportIntegrationTests
         Assert.DoesNotContain(SecretPath, html);
         Assert.DoesNotContain(SecretTitle, html);
         Assert.DoesNotContain(SecretNote, html);
+        Assert.DoesNotContain("PaymentsVault", html);           // snippet / code context (TFND-276)
+        Assert.DoesNotContain("ledger reconciliation", html);
+        Assert.DoesNotContain("Payments.Internal", html);       // the covered file's stored text
         Assert.Contains("no-store", resp.Headers.CacheControl?.ToString() ?? "");
     }
 
@@ -242,5 +258,33 @@ public class PublicReportIntegrationTests
 
         Assert.Equal(HttpStatusCode.NotFound, resp.StatusCode);
         Assert.DoesNotContain(w.ProjectName, html);
+    }
+
+    [Fact]
+    public void The_public_model_has_no_field_that_could_carry_source_text()
+    {
+        // TFND-276: the guarantee is the SHAPE of PublicReportData, so pin the shape. A future field named
+        // for code, or a finding row smuggled in through a collection, fails here before it fails in prod.
+        var seen = new HashSet<Type>();
+        var names = new List<string>();
+        void Walk(Type t)
+        {
+            if (!seen.Add(t) || t.Namespace?.StartsWith("Tamp.Findings", StringComparison.Ordinal) != true) return;
+            foreach (var p in t.GetProperties())
+            {
+                names.Add($"{t.Name}.{p.Name}");
+                var pt = p.PropertyType;
+                Walk(Nullable.GetUnderlyingType(pt) ?? pt);
+                foreach (var g in pt.IsGenericType ? pt.GetGenericArguments() : []) Walk(g);
+            }
+        }
+        Walk(typeof(PublicReportData));
+
+        Assert.DoesNotContain(names, n => n.EndsWith(".Snippet", StringComparison.Ordinal)
+            || n.EndsWith(".CodeContext", StringComparison.Ordinal)
+            || n.EndsWith(".SourceText", StringComparison.Ordinal)
+            || n.EndsWith(".FilePath", StringComparison.Ordinal));
+        Assert.DoesNotContain(seen, t => t == typeof(Finding) || t == typeof(Tamp.Findings.Application.Risk.CategoryFinding)
+            || t == typeof(Tamp.Findings.Application.Code.FindingCode));
     }
 }
