@@ -53,7 +53,7 @@ public static class BuildRunIngestEndpoints
         var (_, proj, scopeErr) = await IngestScopeGuard.ResolveAndGuardAsync(db, token, client, project, ct);
         if (scopeErr is not null) return scopeErr;
         var build = await BuildResolver.GetOrCreateAsync(db, proj!.Id, flavor, version!,
-            commitSha, branch, buildId, pullRequestRef, ct);
+            commitSha, branch, buildId, pullRequestRef, IngestKind.Evidence, ct);
         await db.SaveChangesAsync(ct);
 
         var recorded = new List<BuildRunRecorded>();

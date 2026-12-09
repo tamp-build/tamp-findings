@@ -38,7 +38,7 @@ public static class QualityGateIngestEndpoints
         if (scopeErr is not null) return scopeErr;
 
         var version = await BuildResolver.GetOrCreateAsync(db, project!.Id, req.Flavor, req.Version,
-            req.CommitSha, req.Branch, req.BuildId, req.PullRequestRef, ct);
+            req.CommitSha, req.Branch, req.BuildId, req.PullRequestRef, IngestKind.Evidence, ct);
 
         // Normalise the tool's native verdicts; an unrecognised value must not silently read as non-blocking.
         var status = req.Status.Trim().ToLowerInvariant() switch

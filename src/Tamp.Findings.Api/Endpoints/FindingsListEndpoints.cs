@@ -86,6 +86,7 @@ public static class FindingsListEndpoints
         if (latest)
         {
             var latestCvIds = await db.ComponentVersions
+                .Evidenced()   // TFND-299: never a usage-only build
                 .GroupBy(v => new
                 {
                     v.ProjectId,

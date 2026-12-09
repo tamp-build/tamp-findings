@@ -175,17 +175,21 @@ public sealed class GitHubCheckPublisher
         // version evaluated with prior:null, so they always passed here while
         // the dashboard computed a real delta. Prior = the most recent canonical
         // (non-PR main/master) build older than this one, on a different commit.
+        // Only a commit with evidence can be the baseline (TFND-299): a usage-only commit
+        // is not a build, and comparing against its empty inputs would invent a delta.
+        // Dated by its evidence, read as all of its builds — the same rule as the gate.
         var canonical = await _db.ComponentVersions.AsNoTracking()
             .Where(v => v.ProjectId == project.Id
                      && v.CommitSha != commitSha
                      && v.PullRequestRef == null
                      && (v.BranchName == null || v.BranchName == "main" || v.BranchName == "master"))
-            .Select(v => new { v.Id, v.CommitSha, v.VersionString, v.CreatedAt })
+            .Select(v => new { v.Id, v.CommitSha, v.VersionString, v.CreatedAt, v.TelemetryOnly })
             .ToListAsync(ct);
 
         var prior = canonical
             .GroupBy(v => v.CommitSha ?? v.VersionString)
-            .Select(g => new { Latest = g.Max(v => v.CreatedAt), CvIds = g.Select(v => v.Id).ToList() })
+            .Where(g => g.Any(v => !v.TelemetryOnly))
+            .Select(g => new { Latest = g.Where(v => !v.TelemetryOnly).Max(v => v.CreatedAt), CvIds = g.Select(v => v.Id).ToList() })
             .Where(g => g.Latest < currentLatest)
             .OrderByDescending(g => g.Latest)
             .FirstOrDefault();

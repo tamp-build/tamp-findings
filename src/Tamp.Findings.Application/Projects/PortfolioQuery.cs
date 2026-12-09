@@ -75,7 +75,9 @@ public sealed class PortfolioQuery
             // what this screen costs — it scores every project in the estate —
             // and the alternative, one giant join, would still do the same
             // scoring work while being far harder to read.
+            // A build that counts (TFND-299): telemetry alone is not a build.
             var latest = await _db.ComponentVersions.AsNoTracking()
+                .Evidenced()
                 .Where(cv => cv.ProjectId == project.Id)
                 .OrderByDescending(cv => cv.CreatedAt)
                 .FirstOrDefaultAsync(ct);

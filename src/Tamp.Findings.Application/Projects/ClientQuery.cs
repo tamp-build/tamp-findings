@@ -68,13 +68,17 @@ public sealed class ClientQuery
 
         var projectIds = projects.Select(p => p.Id).ToArray();
 
+        // Builds that count (TFND-299): a usage-only post is not a build, and must not
+        // make a never-built project look built.
         var buildCounts = await _db.ComponentVersions.AsNoTracking()
+            .Evidenced()
             .Where(v => projectIds.Contains(v.ProjectId))
             .GroupBy(v => v.ProjectId)
             .Select(g => new { ProjectId = g.Key, Count = g.Count() })
             .ToArrayAsync(ct);
 
         var lastBuilds = await _db.ComponentVersions.AsNoTracking()
+            .Evidenced()
             .Where(v => projectIds.Contains(v.ProjectId))
             .GroupBy(v => v.ProjectId)
             .Select(g => new { ProjectId = g.Key, Last = g.Max(v => v.CreatedAt) })

@@ -37,7 +37,7 @@ public static class AnalysisCoverageIngestEndpoints
         if (scopeErr is not null) return scopeErr;
 
         var version = await BuildResolver.GetOrCreateAsync(db, project!.Id, req.Flavor, req.Version,
-            req.CommitSha, req.Branch, req.BuildId, req.PullRequestRef, ct);
+            req.CommitSha, req.Branch, req.BuildId, req.PullRequestRef, IngestKind.Evidence, ct);
 
         // Replace-on-ingest: one report per build.
         var existing = await db.AnalysisCoverageReports

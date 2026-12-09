@@ -17,12 +17,16 @@ namespace Tamp.Findings.Api.Endpoints;
 //
 // The `component`/`componentKind`/`componentProfile` fields ingest still sends are accepted for wire
 // compatibility but no longer modelled — the build anchors straight to the project.
+//
+// Every caller says what it is posting (TFND-299). Evidence makes the build count; telemetry only
+// finds the build its data belongs to, creating a TelemetryOnly one when the commit has none yet,
+// so a usage-only post can never become a project's latest or evaluated build.
 internal static class BuildResolver
 {
     public static async Task<ComponentVersion> GetOrCreateAsync(
         FindingsDbContext db, Guid projectId, string? flavorRaw, string version,
         string? commitSha, string? branch, string? buildId, string? pullRequestRef,
-        CancellationToken ct)
+        IngestKind kind, CancellationToken ct)
     {
         var flavor = string.IsNullOrWhiteSpace(flavorRaw) ? null : flavorRaw.Trim();
         var flavorLower = flavor?.ToLower();
@@ -76,6 +80,7 @@ internal static class BuildResolver
                 BranchName = branch,
                 BuildId = buildId,
                 PullRequestRef = pr,
+                TelemetryOnly = kind == IngestKind.Telemetry,
             };
             db.ComponentVersions.Add(cv);
         }
@@ -87,6 +92,8 @@ internal static class BuildResolver
             if (branch is not null) cv.BranchName = branch;
             if (buildId is not null) cv.BuildId = buildId;
             if (pr is not null) cv.PullRequestRef = pr;
+            // Evidence promotes a build that so far held only telemetry; telemetry never demotes one.
+            if (kind == IngestKind.Evidence) cv.TelemetryOnly = false;
         }
         return cv;
     }
@@ -99,4 +106,16 @@ internal static class BuildResolver
         if (a.Length > b.Length) (a, b) = (b, a);
         return a.Length >= 7 && b.StartsWith(a, StringComparison.OrdinalIgnoreCase);
     }
+}
+
+/// <summary>What an ingest posts, as far as build identity is concerned (TFND-299).</summary>
+internal enum IngestKind
+{
+    /// <summary>Evidence about the build — findings, SBOM, receipts, coverage, tests, quality, images,
+    /// build runs. The build counts: it can be the project's latest and evaluated build.</summary>
+    Evidence,
+
+    /// <summary>Data about work done against a build that is not evidence of the build — LLM scan usage.
+    /// Attaches to the commit's build when there is one; otherwise the build it creates is TelemetryOnly.</summary>
+    Telemetry,
 }

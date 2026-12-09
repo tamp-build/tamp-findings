@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Tamp.Findings.Data;
+using Tamp.Findings.Domain.Entities;
 using Tamp.Findings.Domain.Code;
 using Tamp.Findings.Domain.Values;
 
@@ -111,6 +112,7 @@ public sealed class FindingCodeQuery(FindingsDbContext db)
         Guid projectId, string? commitSha, string filePath, CancellationToken ct = default)
     {
         var cv = await db.ComponentVersions.AsNoTracking()
+            .Evidenced()   // TFND-299: a usage-only build holds no source
             .Where(v => v.ProjectId == projectId && (commitSha == null || v.CommitSha == commitSha))
             .OrderByDescending(v => v.CreatedAt)
             .Select(v => new { v.Id, v.CommitSha })

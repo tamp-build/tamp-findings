@@ -53,9 +53,11 @@ public sealed class ScoreSnapshotService(FindingsDbContext db, RiskInputsBuilder
         var cvs = await db.ComponentVersions.AsNoTracking()
             .Where(v => v.CommitSha == commitSha
                 && v.ProjectId == projectId)
-            .Select(v => new { v.Id, v.CreatedAt })
+            .Select(v => new { v.Id, v.CreatedAt, v.TelemetryOnly })
             .ToListAsync(ct);
-        if (cvs.Count == 0) return null;
+        // TFND-299: a commit with nothing but telemetry is not a build. Scoring it would put a
+        // point on every trend that reads as a measured (and badly unknown) build.
+        if (!cvs.Any(x => !x.TelemetryOnly)) return null;
 
         var ids = cvs.Select(x => x.Id).ToArray();
         var builtAt = cvs.Max(x => x.CreatedAt);

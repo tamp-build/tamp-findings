@@ -25,6 +25,7 @@ public sealed class EvidenceQuery(FindingsDbContext db)
         if (string.IsNullOrWhiteSpace(sha))
         {
             sha = await db.ComponentVersions.AsNoTracking()
+                .Evidenced()   // TFND-299: the latest build that counts, never a usage-only one
                 .Where(cv => cv.ProjectId == projectId)
                 .OrderByDescending(cv => cv.CreatedAt)
                 .Select(cv => cv.CommitSha)

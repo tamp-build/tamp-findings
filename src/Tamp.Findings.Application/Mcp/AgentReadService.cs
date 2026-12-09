@@ -655,7 +655,9 @@ public sealed class AgentReadService
     private async Task<HashSet<string>?> PriorBuildHashesAsync(
         Guid projectId, string? examinedCommit, CancellationToken ct)
     {
+        // Commits with evidence only, dated by it (TFND-299) — the gate's definition.
         var commits = await _db.ComponentVersions.AsNoTracking()
+            .Evidenced()
             .Where(v => v.ProjectId == projectId
                      && v.PullRequestRef == null
                      && (v.BranchName == null || v.BranchName == "main" || v.BranchName == "master"))
@@ -712,6 +714,7 @@ public sealed class AgentReadService
                 v.ProjectId,
                 Commit = v.CommitSha ?? v.VersionString,
                 v.CreatedAt,
+                v.TelemetryOnly,
             })
             .ToArrayAsync(ct);
 
@@ -719,9 +722,11 @@ public sealed class AgentReadService
 
         foreach (var perProject in rows.GroupBy(r => r.ProjectId))
         {
+            // A commit with evidence, dated by it (TFND-299), matching GateDecisionService.
             var head = perProject
                 .GroupBy(r => r.Commit)
-                .Select(g => new { Commit = g.Key, Latest = g.Max(r => r.CreatedAt) })
+                .Where(g => g.Any(r => !r.TelemetryOnly))
+                .Select(g => new { Commit = g.Key, Latest = g.Where(r => !r.TelemetryOnly).Max(r => r.CreatedAt) })
                 .OrderByDescending(g => g.Latest)
                 .FirstOrDefault();
 

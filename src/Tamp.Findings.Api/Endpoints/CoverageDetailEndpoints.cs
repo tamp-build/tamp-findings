@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Tamp.Findings.Api.Contracts;
 using Tamp.Findings.Data;
+using static Tamp.Findings.Domain.Entities.EvidencedBuilds;
 
 namespace Tamp.Findings.Api.Endpoints;
 
@@ -139,6 +140,7 @@ public static class CoverageDetailEndpoints
         // coverage across historical builds. Each Component+Flavor's most
         // recent ComponentVersion contributes its single report (if any).
         var latestCvIds = await db.ComponentVersions
+            .Evidenced()   // TFND-299: never a usage-only build
             .GroupBy(v => new { v.ProjectId, FlavorKey = v.Flavor })
             .Select(g => g.OrderByDescending(v => v.CreatedAt).First().Id)
             .ToListAsync(ct);

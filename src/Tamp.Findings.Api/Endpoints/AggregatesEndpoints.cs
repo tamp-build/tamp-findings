@@ -550,9 +550,10 @@ public static class AggregatesEndpoints
     // Canonical = the project's actual state, NOT a PR/branch acceptance
     // gate. Risk score always uses canonical-only (acceptance-gate posture).
     // Heuristic for v1: no PR ref AND branch is null/main/master. A future
-    // Project.DefaultBranch column would supersede this.
+    // Project.DefaultBranch column would supersede this. And only builds that count (TFND-299):
+    // a usage-only build is never a flavor's latest.
     private static IQueryable<ComponentVersion> CanonicalOnly(IQueryable<ComponentVersion> q) =>
-        q.Where(v => v.PullRequestRef == null
+        q.Evidenced().Where(v => v.PullRequestRef == null
                   && (v.BranchName == null || v.BranchName == "main" || v.BranchName == "master"));
 
     // Project > client > client's template > default (the shared ScoringPolicyResolver chain).

@@ -8,6 +8,11 @@ using Tamp.Findings.Domain.Entities;
 namespace Tamp.Findings.Api.Endpoints;
 
 // TFND-204: ingest LLM usage telemetry for a build's scans. Replace-on-ingest per ComponentVersion.
+//
+// TFND-299: usage is TELEMETRY, not evidence. It lands on the commit's existing build (same flavor and
+// PR context, by BuildResolver's commit identity); when the commit has none yet — a workflow that only
+// spends tokens, like tamp-core's ADR Rules Regenerate — the build created for it is TelemetryOnly, so
+// it holds the usage for the Costs page but is never the project's latest or evaluated build.
 public static class ScanUsageIngestEndpoints
 {
     public static IEndpointRouteBuilder MapScanUsageIngest(this IEndpointRouteBuilder app)
@@ -32,7 +37,7 @@ public static class ScanUsageIngestEndpoints
         if (scopeErr is not null) return scopeErr;
 
         var version = await BuildResolver.GetOrCreateAsync(db, project!.Id, req.Flavor, req.Version,
-            req.CommitSha, req.Branch, req.BuildId, req.PullRequestRef, ct);
+            req.CommitSha, req.Branch, req.BuildId, req.PullRequestRef, IngestKind.Telemetry, ct);
         version.ApplyActor(req.Actor);
         await db.SaveChangesAsync(ct);
 

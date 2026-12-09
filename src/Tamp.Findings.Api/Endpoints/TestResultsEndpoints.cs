@@ -320,6 +320,7 @@ public static class TestResultsEndpoints
         if (latest)
         {
             var latestCvIds = await db.ComponentVersions
+                .Evidenced()   // TFND-299: never a usage-only build
                 .GroupBy(v => new { v.ProjectId, FlavorKey = v.Flavor })
                 .Select(g => g.OrderByDescending(v => v.CreatedAt).First().Id)
                 .ToListAsync(ct);
@@ -335,7 +336,7 @@ public static class TestResultsEndpoints
         if (scopeErr is not null) return (null, scopeErr);
 
         var version = await BuildResolver.GetOrCreateAsync(db, project!.Id, req.Flavor, req.Version,
-            req.CommitSha, req.Branch, req.BuildId, req.PullRequestRef, ct);
+            req.CommitSha, req.Branch, req.BuildId, req.PullRequestRef, IngestKind.Evidence, ct);
 
         // TFND-165: stamp the build with the actor that produced this ingest,
         // whether it was just created or already existed.
