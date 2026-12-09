@@ -76,8 +76,14 @@ public static class IngestEndpoints
         // where the finding is.
         var suppressionTarget = new SuppressionTarget(client!.Id, project!.Id);
 
-        bool CoveredBySuppression(Guid? findingId, string ruleId, string? filePath)
-            => SuppressionMatcher.AnyCovers(activeSuppressions, suppressionTarget, ruleId, filePath, findingId, now);
+        // TFND-278: a person's verdict on this finding's stable identity — false positive,
+        // won't fix, rotated — carries into every later build. Without this a per-finding
+        // mark never reached the next commit, because every build mints new Finding rows.
+        var dismissed = await Tamp.Findings.Application.Triage.TriageCoverage.DismissedAsync(db, [suppressionTarget.ProjectId], now, ct);
+
+        bool CoveredBySuppression(Guid? findingId, string ruleId, string? filePath, string hash)
+            => dismissed.Contains((suppressionTarget.ProjectId, req.Scanner, ruleId, hash))
+               || SuppressionMatcher.AnyCovers(activeSuppressions, suppressionTarget, ruleId, filePath, findingId, now);
 
         // In-batch dedup: a single scanner run may emit the same effective
         // finding twice (e.g., overlapping OpenGrep rule patterns). Collapse
@@ -133,7 +139,7 @@ public static class IngestEndpoints
                 {
                     // Untouchable — explicit "we know, accepting risk" decision.
                 }
-                else if (CoveredBySuppression(current.Id, current.RuleId, current.FilePath))
+                else if (CoveredBySuppression(current.Id, current.RuleId, current.FilePath, hash))
                 {
                     current.Status = FindingStatus.Suppressed;
                     if (prev != FindingStatus.Suppressed) suppressed++;
@@ -187,7 +193,7 @@ public static class IngestEndpoints
                     FirstSeen = now,
                     LastSeen = now,
                 };
-                if (CoveredBySuppression(null, f.RuleId, f.FilePath))
+                if (CoveredBySuppression(null, f.RuleId, f.FilePath, hash))
                 {
                     finding.Status = FindingStatus.Suppressed;
                     suppressed++;

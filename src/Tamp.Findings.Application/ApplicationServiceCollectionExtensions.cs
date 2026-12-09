@@ -61,6 +61,7 @@ public static class ApplicationServiceCollectionExtensions
         services.AddScoped<Risk.CategoryFindingsQuery>();
         services.AddScoped<Code.FindingCodeQuery>();   // TFND-276
         services.AddScoped<ScanRuns.ScanRunQuery>();   // TFND-272: rescan history + scan receipts
+        services.AddScoped<Triage.FindingTriageService>();   // TFND-278
         services.AddScoped<Evidence.EvidenceQuery>();
         services.AddScoped<Risk.GateDecisionService>();
         services.AddScoped<Risk.GateFailureNotifier>();   // TFND-122

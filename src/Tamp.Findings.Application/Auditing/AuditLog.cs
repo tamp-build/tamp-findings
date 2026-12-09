@@ -184,6 +184,14 @@ public static class AuditActions
     // that raised it (TFND-196). System-attributed — it is an automatic consequence of a push.
     public const string MandatePoamSuperseded = "poam.superseded";
     public const string SuppressionAuthored = "suppression.authored";
+    // Finding triage (TFND-278 / TFND-277), keyed on the finding's stable identity.
+    public const string FindingFalsePositive = "finding.false_positive";
+    public const string FindingAcknowledged = "finding.acknowledged";
+    public const string FindingWontFix = "finding.wont_fix";
+    public const string FindingBlocked = "finding.blocked";
+    // Lifting a block, or attesting a secret rotated: the detail carries the attestation.
+    public const string FindingResolved = "finding.resolved";
+    public const string FindingReopened = "finding.reopened";
     public const string VexPublished = "vex.published";
     public const string PolicySaved = "policy.saved";
     public const string GateChanged = "gate.changed";

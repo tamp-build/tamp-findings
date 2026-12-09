@@ -84,14 +84,22 @@ public sealed class SuppressionExpiryService
         // the expired decision is not much of a trail.
         var pool = await _db.Suppressions.AsNoTracking().ToArrayAsync(ct);
 
+        // TFND-278: a triage verdict (false positive, rotated, won't fix) is the other thing
+        // that holds a finding Suppressed. Without this the hourly sweep would find no
+        // Suppression covering it and reopen every dismissed finding an hour after the
+        // person dismissed it. A won't-fix past its expiry is not in this set, so it is
+        // the sweep that makes that expiry real.
+        var projectIds = targets.Values.Select(t => t.ProjectId).Distinct().ToArray();
+        var dismissed = await Triage.TriageCoverage.DismissedAsync(_db, projectIds, asOf, ct);
+
         var reopened = 0;
 
         foreach (var finding in suppressed)
         {
             var target = targets[finding.Id];
 
-            var stillCovered = SuppressionMatcher.AnyCovers(
-                pool, target, finding.RuleId, finding.FilePath, finding.Id, asOf);
+            var stillCovered = dismissed.Contains((target.ProjectId, finding.Scanner, finding.RuleId, finding.Hash))
+                || SuppressionMatcher.AnyCovers(pool, target, finding.RuleId, finding.FilePath, finding.Id, asOf);
 
             // A finding can be covered by more than one suppression. One
             // lapsing while another still stands is not a reopen — checking

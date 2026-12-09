@@ -119,6 +119,14 @@ public static class GateEvaluator
                 continue;
             }
 
+            // TFND-278: a person's Block holds this gate whatever the counts say —
+            // and whether or not the gate is switched on.
+            if (key == GateKeys.VerifiedSecrets)
+            {
+                results.Add(EvaluateVerifiedSecrets(gateCfg, current));
+                continue;
+            }
+
             // The adrConformance meta-gate reads the review-gated conformance
             // roll-up, not a scanner count.
             if (key == GateKeys.AdrConformance)
@@ -169,6 +177,36 @@ public static class GateEvaluator
             $"{coverage.Unmapped} of {coverage.InScope} controls unmapped", cfg.Threshold,
             $"{coverage.Unmapped} in-scope controls have no disposition (gated / inherited / n/a) — "
             + "the mapping is incomplete");
+    }
+
+    // verifiedSecrets plus blocks (TFND-278).
+    //
+    // A block FAILS the gate before any count is read, for three reasons the count
+    // cannot express: the blocked finding may be unverified (the gate otherwise
+    // counts verified only), it may have vanished from the scan (deleting a leaked
+    // secret does not un-leak it), and the scan may not have run at all — none of
+    // which makes a person's "do not ship this" any less true.
+    //
+    // It also fails a gate that is switched OFF. Blocking is a hardening act (ADR
+    // 0007, HardenGates): the person could have switched the gate on themselves, and
+    // a block that silently held nothing would be worse than refusing it.
+    //
+    // Observed is composed from counts only — the public report renders it verbatim
+    // (TFND-215) and a person's reason is not reviewed text. Who and why go in Reason.
+    private static GateResult EvaluateVerifiedSecrets(GateConfig cfg, RiskInputs current)
+    {
+        if (current.SecretBlocks is { Count: > 0 } blocks)
+        {
+            var named = string.Join("; ", blocks
+                .OrderBy(b => b.BlockedAt)
+                .Select(b => $"blocked by {b.BlockedBy}: {b.Reason} ({b.RuleId}{(b.FilePath is { Length: > 0 } p ? " in " + p : "")})"));
+            return new GateResult(GateKeys.VerifiedSecrets, true, GateVerdict.Fail,
+                $"{blocks.Count} blocked secret{(blocks.Count == 1 ? "" : "s")}", cfg.Threshold,
+                named + (cfg.Enabled ? "" : " — the gate is off in policy; the block holds it")
+                + ". A block lifts only when someone attests the secret was rotated or revoked.");
+        }
+
+        return EvaluateOne(GateKeys.VerifiedSecrets, cfg, current, 0, null, null, null);
     }
 
     // The review-gated ADR-conformance meta-gate (TFND-191 / ADR 0006). Human-first:
@@ -315,7 +353,8 @@ public static class GateEvaluator
         GateKeys.HighDast => "Blocks on high dynamic findings. Needs a DAST scan.",
         GateKeys.CriticalIac => "Blocks on critical infrastructure misconfiguration. Needs an IaC scan.",
         GateKeys.VerifiedSecrets =>
-            "Blocks on secrets a scanner verified as live. Needs a secret scan.",
+            "Blocks on secrets a scanner verified as live. Needs a secret scan. Also blocks — scan or "
+            + "no scan — on any secret a person has Blocked, until someone attests it was rotated.",
         GateKeys.DiscoverableInformation =>
             "Blocks on what an adversary can LEARN about this system: a disclosed credential, debug "
             + "output, source or configuration served to clients, an identifier carried in a URL "

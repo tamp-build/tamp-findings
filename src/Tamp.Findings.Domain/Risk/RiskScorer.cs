@@ -109,7 +109,19 @@ public sealed record RiskInputs(
     // unknown-licence percentage is taken over. First-party projects and CI actions
     // are in SbomComponents (staleness still applies) but are not obligations.
     // Null = not computed (older construction sites): fall back to SbomComponents.
-    int? LicenseComponents = null);
+    int? LicenseComponents = null,
+    // TFND-278: secret findings a person BLOCKED. Project-wide, not per-build: a block holds
+    // the verifiedSecrets gate at Fail on every build until someone attests rotation, even
+    // when the finding is unverified or has vanished from the scan. The scorer ignores it —
+    // a block is a release decision, not new evidence.
+    IReadOnlyList<FindingBlock>? SecretBlocks = null);
+
+/// <summary>
+/// A person's block on one finding (TFND-278), carried into gate evaluation so the
+/// verdict can name who blocked what and why.
+/// </summary>
+public sealed record FindingBlock(
+    string RuleId, string? FilePath, string BlockedBy, string Reason, DateTimeOffset BlockedAt);
 
 /// <summary>The latest producer-reported state of one posture check.</summary>
 public sealed record PostureReading(Values.PostureStatus Status, string? Detail, DateTimeOffset ObservedAt);

@@ -14,6 +14,7 @@ public sealed class FindingsDbContext(DbContextOptions<FindingsDbContext> option
     public DbSet<PaidComponent> PaidComponents => Set<PaidComponent>();
     public DbSet<ContainerImage> ContainerImages => Set<ContainerImage>();
     public DbSet<Suppression> Suppressions => Set<Suppression>();
+    public DbSet<FindingTriage> FindingTriages => Set<FindingTriage>();   // TFND-278
     public DbSet<User> Users => Set<User>();
     public DbSet<ProjectRoleAssignment> ProjectRoleAssignments => Set<ProjectRoleAssignment>();
 
@@ -231,6 +232,24 @@ public sealed class FindingsDbContext(DbContextOptions<FindingsDbContext> option
             // TFND-132: the matcher filters on tenant before anything else, so
             // this is the index the hot path actually uses.
             e.HasIndex(x => new { x.ClientId, x.ProjectId });
+        });
+
+        // TFND-278: per-project triage keyed on the finding's stable identity. One row
+        // per identity — the current verdict; its history is the audit trail.
+        b.Entity<FindingTriage>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.Property(x => x.RuleId).HasMaxLength(256).IsRequired();
+            e.Property(x => x.Hash).HasMaxLength(128).IsRequired();
+            e.Property(x => x.Category).HasMaxLength(32).IsRequired();
+            e.Property(x => x.Reason).HasMaxLength(2048).IsRequired();
+            e.Property(x => x.SetByLogin).HasMaxLength(256).IsRequired();
+            e.Property(x => x.Title).HasMaxLength(512).IsRequired();
+            e.Property(x => x.FilePath).HasMaxLength(1024);
+            e.HasIndex(x => new { x.ProjectId, x.Scanner, x.RuleId, x.Hash }).IsUnique();
+            // The gate's hot path: "any block in this project?".
+            e.HasIndex(x => new { x.ProjectId, x.State });
+            e.HasOne<Project>().WithMany().HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.Cascade);
         });
 
         b.Entity<User>(e =>
