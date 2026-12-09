@@ -44,7 +44,7 @@ public static class IngestEndpoints
         // longer modelled (component-collapse): the build anchors to the project and flavor is a
         // string tag. Case-insensitive flavor match so a case-variant doesn't fork a build.
         var version = await BuildResolver.GetOrCreateAsync(db, project!.Id, req.Flavor, req.Version,
-            req.CommitSha, req.Branch, req.BuildId, req.PullRequestRef, ct);
+            req.CommitSha, req.Branch, req.BuildId, req.PullRequestRef, IngestKind.Evidence, ct);
 
         // TFND-165: stamp the build with the actor that produced this ingest,
         // whether it was just created or already existed.

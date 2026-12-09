@@ -65,7 +65,7 @@ public sealed class SsdfAttestationBuilder
                      && v.PullRequestRef == null
                      && (v.BranchName == null || v.BranchName == "main" || v.BranchName == "master"))
             .OrderByDescending(v => v.CreatedAt)
-            .Select(v => new { v.Id, v.CommitSha, v.VersionString, v.CreatedAt })
+            .Select(v => new { v.Id, v.CommitSha, v.VersionString, v.CreatedAt, v.TelemetryOnly })
             .ToListAsync(ct);
 
         if (canonical.Count == 0) return Empty(project);
@@ -74,7 +74,8 @@ public sealed class SsdfAttestationBuilder
         var wanted = commitSha is { Length: > 0 }
             ? canonical.FirstOrDefault(c =>
                   (c.CommitSha ?? c.VersionString).StartsWith(commitSha, StringComparison.OrdinalIgnoreCase))
-            : canonical[0];
+            // The latest build that counts (TFND-299): never attest a usage-only commit.
+            : canonical.FirstOrDefault(c => !c.TelemetryOnly);
 
         // A sha that matches nothing is a broken link, not the latest build.
         // Silently falling back would attest a different commit than the URL

@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Tamp.Findings.Api.Contracts;
 using Tamp.Findings.Data;
+using static Tamp.Findings.Domain.Entities.EvidencedBuilds;
 using Tamp.Findings.Domain.Values;
 
 namespace Tamp.Findings.Api.Endpoints;
@@ -223,6 +224,7 @@ public static class FindingsTreeEndpoints
         if (latest)
         {
             var latestCvIds = await db.ComponentVersions
+                .Evidenced()   // TFND-299: never a usage-only build
                 .GroupBy(v => new { v.ProjectId, FlavorKey = v.Flavor })
                 .Select(g => g.OrderByDescending(v => v.CreatedAt).First().Id)
                 .ToListAsync(ct);

@@ -29,6 +29,14 @@ public sealed class ComponentVersion
     public string? ActorId { get; set; }
     public IngestActorKind? ActorKind { get; set; }
 
+    // TFND-299: true while the only thing ever posted for this build is telemetry — LLM scan usage
+    // (/ingest/scan-usage). Such a build exists so the usage has somewhere to live (the Costs page
+    // prices it), but it is not evidence that anything was built or checked, so it must never be
+    // picked as a project's latest or evaluated build. The first evidence ingest that resolves to
+    // the build clears it. Defaults to false: a build counts unless a telemetry ingest made it.
+    // Query through EvidencedBuilds.Evidenced(), the one definition of "a build that counts".
+    public bool TelemetryOnly { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 
     public Project? Project { get; set; }

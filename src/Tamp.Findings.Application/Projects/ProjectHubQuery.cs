@@ -147,10 +147,18 @@ public sealed class ProjectHubQuery
         // truth about main.
         if (selected.Length == 0) return null;
 
+        // TFND-299: the head is a build that COUNTS (EvidencedBuilds). A build that only
+        // ever received telemetry — LLM scan usage — is not one, so a usage post for a
+        // newer commit cannot become what the hub (and the badge and public report,
+        // which read it) scores. A commit asked for by sha is still shown when all it
+        // has is telemetry: that is the truth about that commit, and it was asked for.
+        var head = selected.Evidenced().FirstOrDefault()
+            ?? (commitSha is null ? null : selected[0]);
+        if (head is null) return null;
+
         // The build under inspection is every component version sharing that
         // commit — a commit can produce several builds distinguished by flavor
         // (net10, web, deployed), and the hub scores the commit, not one flavor.
-        var head = selected[0];
         var cvIds = selected.Where(b => b.CommitSha == head.CommitSha).Select(b => b.Id).ToArray();
 
         var inputs = await _inputs.BuildAsync(cvIds, policy.Config, project.ProjectId, ct);
@@ -178,7 +186,7 @@ public sealed class ProjectHubQuery
             .ToArray();
 
         // Prior build, for the deltas the hub shows when they are switched on.
-        var priorSha = builds.Select(b => b.CommitSha).Distinct()
+        var priorSha = builds.Evidenced().Select(b => b.CommitSha).Distinct()
             .SkipWhile(s => s == head.CommitSha).FirstOrDefault();
 
         RiskInputs? priorInputs = null;
@@ -255,7 +263,9 @@ public sealed class ProjectHubQuery
         // Canonical commits only (TFND-244), matching the head above and the
         // gate. A trend line that mixed PR builds into main's history would
         // show movement nobody shipped.
+        // Commits with evidence only (TFND-299): a usage-only commit is not a build.
         var shas = builds
+            .Evidenced()
             .Where(b => b.PullRequestRef == null
                      && (b.BranchName == null || b.BranchName == "main" || b.BranchName == "master"))
             .Select(b => b.CommitSha)
@@ -279,7 +289,7 @@ public sealed class ProjectHubQuery
                 : null;
             var gates = GateEvaluator.Evaluate(gateConfig, inputs, scored.Score, prior: null, priorScore: previousScore, capability, coverage, conformance);
 
-            var head = builds.First(b => b.CommitSha == sha);
+            var head = builds.Evidenced().First(b => b.CommitSha == sha);
             rows.Add(new BuildHistoryRow(
                 sha!, head.BranchName, head.VersionString, head.CreatedAt,
                 scored.Score, previousScore is null ? null : scored.Score - previousScore,

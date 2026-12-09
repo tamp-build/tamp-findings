@@ -258,10 +258,12 @@ public sealed class PolicyService
                          && v.PullRequestRef == null
                          && (v.BranchName == null || v.BranchName == "main" || v.BranchName == "master"))
                 .OrderByDescending(v => v.CreatedAt)
-                .Select(v => new { v.Id, v.CommitSha, v.VersionString })
+                .Select(v => new { v.Id, v.CommitSha, v.VersionString, v.TelemetryOnly })
                 .ToArrayAsync(ct);
 
-            if (build.Length == 0)
+            // The head is the newest build that counts (TFND-299); its commit is read whole.
+            var headBuild = build.FirstOrDefault(b => !b.TelemetryOnly);
+            if (headBuild is null)
             {
                 // A project with no build has no score to move. Saying so beats
                 // showing it at 0.0, which would read as a measured result.
@@ -269,7 +271,7 @@ public sealed class PolicyService
                 continue;
             }
 
-            var top = build[0].CommitSha ?? build[0].VersionString;
+            var top = headBuild.CommitSha ?? headBuild.VersionString;
             var ids = build.Where(b => (b.CommitSha ?? b.VersionString) == top).Select(b => b.Id).ToList();
 
             var inputs = await _inputs.BuildAsync(ids, current.Config, project.Id, ct);

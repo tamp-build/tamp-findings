@@ -74,21 +74,25 @@ public sealed class GateDecisionService
             .Where(v => v.ProjectId == projectId
                      && v.PullRequestRef == null
                      && (v.BranchName == null || v.BranchName == "main" || v.BranchName == "master"))
-            .Select(v => new { v.Id, v.CommitSha, v.VersionString, v.CreatedAt })
+            .Select(v => new { v.Id, v.CommitSha, v.VersionString, v.CreatedAt, v.TelemetryOnly })
             .ToListAsync(ct);
-        if (canonical.Count == 0) return (GateDecisionStatus.NoBuilds, null);
 
+        // TFND-299: only a commit with evidence is a build to judge (EvidencedBuilds), dated by its
+        // evidence — telemetry posted later for an old commit must not make it "newer". The commit
+        // is then judged on ALL of its builds.
         var byCommit = canonical
             .GroupBy(v => v.CommitSha ?? v.VersionString)
+            .Where(g => g.Any(v => !v.TelemetryOnly))
             .Select(g => new
             {
                 CommitSha = g.First().CommitSha,
                 VersionString = g.First().VersionString,
-                Latest = g.Max(v => v.CreatedAt),
+                Latest = g.Where(v => !v.TelemetryOnly).Max(v => v.CreatedAt),
                 CvIds = g.Select(v => v.Id).ToList(),
             })
             .OrderByDescending(g => g.Latest)
             .ToList();
+        if (byCommit.Count == 0) return (GateDecisionStatus.NoBuilds, null);
         var current = byCommit[0];
         var prior = byCommit.Count > 1 ? byCommit[1] : null;
 

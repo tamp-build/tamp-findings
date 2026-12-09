@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Tamp.Findings.Data;
+using Tamp.Findings.Domain.Entities;
 
 namespace Tamp.Findings.Application.Projects;
 
@@ -58,6 +59,20 @@ public static class CommitHistory
                 && (cv.BranchName == null || cv.BranchName == "main" || cv.BranchName == "master"));
 
     /// <summary>
+    /// The canonical builds of every canonical commit that has EVIDENCE (TFND-299): a commit is in
+    /// the history when at least one of its builds counts (<see cref="Domain.Entities.EvidencedBuilds"/>),
+    /// and is then read as all of its builds. A commit that only ever received telemetry — LLM scan
+    /// usage — is not a build, so it is not a row in any history, a point on any trend, or a day on
+    /// the activity heatmap.
+    /// </summary>
+    internal static IQueryable<Domain.Entities.ComponentVersion> CanonicalWithEvidence(FindingsDbContext db, Guid projectId)
+    {
+        var canonical = Canonical(db, projectId);
+        var evidenced = canonical.Evidenced().Select(cv => cv.CommitSha);
+        return canonical.Where(cv => evidenced.Contains(cv.CommitSha));
+    }
+
+    /// <summary>
     /// When each canonical commit since <paramref name="since"/> was first
     /// ingested, plus the project's first canonical ingest ever — the inputs to
     /// the hub's activity heatmap (TFND-268). Times only and uncapped: a year of
@@ -67,7 +82,7 @@ public static class CommitHistory
     public static async Task<(IReadOnlyList<DateTimeOffset> FirstIngested, DateTimeOffset? FirstEver)> CanonicalCommitTimesAsync(
         FindingsDbContext db, Guid projectId, DateTimeOffset since, CancellationToken ct = default)
     {
-        var heads = Canonical(db, projectId)
+        var heads = CanonicalWithEvidence(db, projectId)
             .GroupBy(cv => cv.CommitSha!)
             .Select(g => g.Min(cv => cv.CreatedAt));
 
@@ -85,7 +100,7 @@ public static class CommitHistory
     {
         var from = since ?? DateTimeOffset.UtcNow - DefaultWindow;
 
-        var canonical = Canonical(db, projectId);
+        var canonical = CanonicalWithEvidence(db, projectId);
 
         // Grouped BEFORE the window is applied: a commit is dated by its first
         // ingest, so one first ingested before the window and given another

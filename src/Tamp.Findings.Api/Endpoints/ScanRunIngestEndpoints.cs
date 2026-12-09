@@ -84,7 +84,7 @@ public static class ScanRunIngestEndpoints
         if (scopeErr is not null) return (null, scopeErr);
 
         var version = await BuildResolver.GetOrCreateAsync(db, project!.Id, req.Flavor, req.Version,
-            req.CommitSha, req.Branch, req.BuildId, req.PullRequestRef, ct);
+            req.CommitSha, req.Branch, req.BuildId, req.PullRequestRef, IngestKind.Evidence, ct);
 
         // TFND-165: stamp the build with the actor that produced this ingest,
         // whether it was just created or already existed.

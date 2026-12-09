@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Tamp.Findings.Data;
+using static Tamp.Findings.Domain.Entities.EvidencedBuilds;
 using Tamp.Findings.Domain.Values;
 
 namespace Tamp.Findings.Api.Endpoints;
@@ -51,6 +52,7 @@ public static class DastEndpoints
             // Same canonical-latest semantic as /findings/tree: the browse view
             // shows the current state, not an accumulation across builds.
             var latestCvIds = await db.ComponentVersions.AsNoTracking()
+                .Evidenced()   // TFND-299: never a usage-only build
                 .Where(v => v.PullRequestRef == null
                          && (v.BranchName == null || v.BranchName == "main" || v.BranchName == "master"))
                 .GroupBy(v => new { v.ProjectId, FlavorKey = v.Flavor })

@@ -534,6 +534,9 @@ namespace Tamp.Findings.Data.Migrations
                         .HasMaxLength(128)
                         .HasColumnType("character varying(128)");
 
+                    b.Property<bool>("TelemetryOnly")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("VersionString")
                         .IsRequired()
                         .HasMaxLength(128)
