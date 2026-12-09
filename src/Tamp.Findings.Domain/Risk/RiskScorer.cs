@@ -104,7 +104,12 @@ public sealed record RiskInputs(
     bool RanExposureAnalysis = false,
     // Per-class counts keyed by ExposureClass.Id, so the gate's verdict can say WHAT is
     // discoverable rather than how much. Null when nothing was classified.
-    IReadOnlyDictionary<string, int>? ExposuresByClass = null);
+    IReadOnlyDictionary<string, int>? ExposuresByClass = null,
+    // TFND-275: the components that are licence OBLIGATIONS — the denominator the
+    // unknown-licence percentage is taken over. First-party projects and CI actions
+    // are in SbomComponents (staleness still applies) but are not obligations.
+    // Null = not computed (older construction sites): fall back to SbomComponents.
+    int? LicenseComponents = null);
 
 /// <summary>The latest producer-reported state of one posture check.</summary>
 public sealed record PostureReading(Values.PostureStatus Status, string? Detail, DateTimeOffset ObservedAt);
@@ -357,7 +362,7 @@ public static class RiskScorer
 
             case RiskCategoryNames.License:
             {
-                var totalKnown = Math.Max(1, i.SbomComponents); // avoid div-by-zero
+                var totalKnown = Math.Max(1, i.LicenseComponents ?? i.SbomComponents); // avoid div-by-zero
                 var unknownPct = (double)i.LicenseUnknown / totalKnown;
                 return i.LicenseDenied         * Get("denied")
                      + i.LicenseStrongCopyleft * Get("strongCopyleft")

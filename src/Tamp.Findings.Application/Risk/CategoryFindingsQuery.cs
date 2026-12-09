@@ -320,44 +320,68 @@ public sealed class CategoryFindingsQuery(FindingsDbContext db, Licensing.Licens
 
         var comps = await db.SbomComponents.AsNoTracking()
             .Where(c => snapIds.Contains(c.SbomSnapshotId))
-            .Select(c => new { c.Purl, c.Name, c.Version, c.License })
+            .Select(c => new { c.Purl, c.Name, c.Version, c.License, c.DevDependency })
             .ToListAsync(ct);
         if (comps.Count == 0) return null;
 
+        var projectName = await db.Projects.AsNoTracking()
+            .Where(p => p.Id == projectId).Select(p => p.Name).SingleOrDefaultAsync(ct);
         var policy = await LicensePolicyAsync(projectId, ct);
         var rules = policy.Licenses;
         var map = await licenses.MapAsync(ct);
 
-        // Apply the knowledge base, then classify — exactly as the scorer does.
-        string Effective(string purl, string? declared) =>
-            map.TryGetValue(purl, out var s) ? s : (declared ?? "");
-
-        var resolvedApplied = 0;
-        var tierCounts = new Dictionary<LicensePolicy.Tier, int>();
-        var groups = new Dictionary<string, (LicensePolicy.Tier Tier, int Count)>(StringComparer.OrdinalIgnoreCase);
-        foreach (var c in comps)
+        // Apply the knowledge base, then classify — exactly as the scorer does,
+        // through the same scope rule (TFND-275), so the page and the number agree.
+        var rows = comps.Select(c =>
         {
-            var eff = Effective(c.Purl, c.License);
-            if (map.ContainsKey(c.Purl)) resolvedApplied++;
+            var eff = map.TryGetValue(c.Purl, out var s) ? s : (c.License ?? "");
             var tier = LicensePolicy.Classify(string.IsNullOrWhiteSpace(eff) ? null : eff, rules);
-            tierCounts[tier] = tierCounts.GetValueOrDefault(tier) + 1;
-            var label = string.IsNullOrWhiteSpace(eff) ? "unknown" : eff;
+            var scope = Licensing.LicenseScope.Classify(c.Purl, c.Name, c.DevDependency, projectName);
+            return new
+            {
+                c.Purl, c.Name, c.Version, c.License, Effective = eff, Tier = tier, Scope = scope,
+                Resolved = map.ContainsKey(c.Purl),
+                Counted = Licensing.LicenseScope.Counts(scope, tier),
+            };
+        }).ToList();
+
+        // The obligation list: the licence mix, the tier counts and the worklist are
+        // all over SHIPPED components only. Declared build/test-only rows join the
+        // tier counts only where the scorer counts them (denied / strong copyleft).
+        var shipped = rows.Where(r => Licensing.LicenseScope.IsObligation(r.Scope)).ToList();
+        var resolvedApplied = shipped.Count(r => r.Resolved);
+        var tierCounts = new Dictionary<LicensePolicy.Tier, int>();
+        foreach (var r in rows.Where(r => r.Counted))
+            tierCounts[r.Tier] = tierCounts.GetValueOrDefault(r.Tier) + 1;
+        var groups = new Dictionary<string, (LicensePolicy.Tier Tier, int Count)>(StringComparer.OrdinalIgnoreCase);
+        foreach (var r in shipped)
+        {
+            var label = string.IsNullOrWhiteSpace(r.Effective) ? "unknown" : r.Effective;
             var cur = groups.GetValueOrDefault(label);
-            groups[label] = (tier, cur.Count + 1);
+            groups[label] = (r.Tier, cur.Count + 1);
         }
 
         // Still-unknown packages, distinct by purl — the human-resolution worklist.
-        var unknowns = comps
-            .Where(c => LicensePolicy.Classify(
-                string.IsNullOrWhiteSpace(Effective(c.Purl, c.License)) ? null : Effective(c.Purl, c.License), rules)
-                == LicensePolicy.Tier.Unknown)
-            .GroupBy(c => c.Purl, StringComparer.OrdinalIgnoreCase)
+        var unknowns = shipped
+            .Where(r => r.Tier == LicensePolicy.Tier.Unknown)
+            .GroupBy(r => r.Purl, StringComparer.OrdinalIgnoreCase)
             .Select(g => g.First())
-            .OrderBy(c => c.Name, StringComparer.OrdinalIgnoreCase)
-            .Select(c => new UnknownComponent(c.Purl, c.Name, c.Version, c.License))
+            .OrderBy(r => r.Name, StringComparer.OrdinalIgnoreCase)
+            .Select(r => new UnknownComponent(r.Purl, r.Name, r.Version, r.License))
             .ToArray();
 
-        var total = comps.Count;
+        // The rows outside the obligation list — listed, never hidden.
+        ScopedLicenseRow[] Listed(Licensing.LicenseScopeKind k) => rows
+            .Where(r => r.Scope == k)
+            .GroupBy(r => r.Purl, StringComparer.OrdinalIgnoreCase)
+            .Select(g => g.First())
+            .OrderByDescending(r => r.Counted)
+            .ThenBy(r => r.Name, StringComparer.OrdinalIgnoreCase)
+            .Select(r => new ScopedLicenseRow(r.Purl, r.Name, r.Version,
+                string.IsNullOrWhiteSpace(r.Effective) ? null : r.Effective, r.Tier, r.Counted))
+            .ToArray();
+
+        var total = shipped.Count;
         int Count(LicensePolicy.Tier t) => tierCounts.GetValueOrDefault(t);
         var denied = Count(LicensePolicy.Tier.Denied);
         var strong = Count(LicensePolicy.Tier.StrongCopyleft);
@@ -387,7 +411,10 @@ public sealed class CategoryFindingsQuery(FindingsDbContext db, Licensing.Licens
             groupRows, unknowns, total,
             denied, strong, Count(LicensePolicy.Tier.WeakCopyleft), Count(LicensePolicy.Tier.Permissive), unknown,
             wDenied, wStrong, wUnknownMul, catMax, raw * catMax,
-            rules.Deny.ToArray(), rules.Allow.ToArray(), rules.DenyUnknown, resolvedApplied);
+            rules.Deny.ToArray(), rules.Allow.ToArray(), rules.DenyUnknown, resolvedApplied,
+            Listed(Licensing.LicenseScopeKind.DeclaredDev),
+            Listed(Licensing.LicenseScopeKind.BuildTime),
+            Listed(Licensing.LicenseScopeKind.FirstParty));
     }
 
     /// <summary>The policy in force for a project — project override, then client, then instance
@@ -790,7 +817,17 @@ public sealed record LicenseOverview(
     double WeightDenied, double WeightStrongCopyleft, double WeightUnknownPctMul, double CategoryMax,
     double DisplayedScore,
     IReadOnlyList<string> PolicyDeny, IReadOnlyList<string> PolicyAllow, bool DenyUnknown,
-    int ResolvedApplied);
+    int ResolvedApplied,
+    // TFND-275: the components outside the obligation list. Groups/Unknowns/TotalComponents
+    // above cover shipped third-party components only; these are listed beside them.
+    IReadOnlyList<ScopedLicenseRow> DeclaredDev,
+    IReadOnlyList<ScopedLicenseRow> BuildTime,
+    IReadOnlyList<ScopedLicenseRow> FirstParty);
+
+/// <summary>A component outside the licence obligations (TFND-275), with its licence still shown.
+/// <c>Counted</c>: it nonetheless adds to the score — a declared-dev package with a denied or
+/// strong-copyleft licence.</summary>
+public sealed record ScopedLicenseRow(string Purl, string Name, string Version, string? License, LicensePolicy.Tier Tier, bool Counted);
 
 public sealed record EcosystemCount(string Ecosystem, int Count);
 public sealed record SbomSummary(string? ToolName, string? ToolVersion, string? SpecVersion, DateTimeOffset IngestedAt, int Components, int Checked, int Outdated, int Vulnerable, int Exempt = 0);

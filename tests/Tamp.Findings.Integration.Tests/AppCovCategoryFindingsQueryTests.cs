@@ -180,7 +180,8 @@ public class AppCovCategoryFindingsQueryTests
         Assert.Contains(lic, l => l.License == "MIT");
 
         var ov = (await q.LicenseOverviewAsync(p.ProjectId, p.Sha))!;
-        Assert.Equal(6, ov.TotalComponents);
+        Assert.Equal(5, ov.TotalComponents);   // TFND-275: Weird is declared dev — listed apart, not an obligation
+        Assert.Contains(ov.DeclaredDev, r => r.Name.StartsWith("Weird."));
         Assert.True(ov.UnknownCount >= 2);
         Assert.NotEmpty(ov.Unknowns);
         Assert.NotEmpty(ov.Groups);
