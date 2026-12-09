@@ -2,14 +2,15 @@
 @page "/portfolio"
 @attribute [Authorize]
 @rendermode InteractiveServer
+@implements IAsyncDisposable
 @inject RouteScope Scope
-@* Named Query, not Portfolio: an injected member cannot share the
-   component's own type name. *@
-@inject PortfolioQuery Query
 @inject NavigationManager Nav
-@inject HierarchyService Hierarchy
 @using Tamp.Findings.Web.Services
+@using Microsoft.Extensions.DependencyInjection
 @inject CurrentUser Me
+@* No query service is injected: every DB touch on this page runs in a scope of its
+   own (InOwnScopeAsync, TFND-286). *@
+@inject IServiceScopeFactory Scopes
 
 <PageTitle>Portfolio — tamp.findings</PageTitle>
 
@@ -389,8 +390,44 @@
     private void Open(PortfolioRow row) =>
         Nav.NavigateTo(Routes.ProjectHub(row.ClientName, row.ProjectName));
 
+    // Every DB touch on this page — the roll-up, the authorisation reads, each dialog
+    // action — runs in a DI scope of its own, so on a DbContext and connection nothing
+    // else can reach (TFND-286).
+    //
+    // They all used to share the circuit's one FindingsDbContext, and two things reached
+    // it while the roll-up was mid-query. The header's actions are live during the load
+    // (TFND-261, on purpose), so "New project" listed clients on the same context and threw
+    // "a second operation was started on this context instance". And the circuit's own
+    // teardown disposes that context: a tab closed mid-load closed the connection the
+    // roll-up was still reading — waiting on it, or under load failing in Npgsql
+    // ("Received backend message RowDescription while expecting ReadyForQueryMessage",
+    // "Can't close, connection is in state Connecting").
+    //
+    // A scope owned by the operation is disposed BY the operation, after its last await,
+    // so disposal can never overlap a query. Teardown only cancels.
+    private readonly CancellationTokenSource _stop = new();
+    private CancellationToken _stopping;
+
+    // Cancel, wait for the cancellation callbacks (Npgsql's sends the server a cancel request),
+    // then dispose. Disposing is safe with operations still in flight: they hold the token, not
+    // the source, and once a source is cancelled its token only ever answers "cancelled" —
+    // IsCancellationRequested reads a flag and Register runs the callback inline, neither
+    // touching what Dispose released. Nothing reads _stop.Token after initialisation.
+    public async ValueTask DisposeAsync()
+    {
+        await _stop.CancelAsync();
+        _stop.Dispose();
+    }
+
+    private async Task<T> InOwnScopeAsync<T>(Func<IServiceProvider, ScopedUser, CancellationToken, Task<T>> work)
+    {
+        await using var scope = Scopes.CreateAsyncScope();
+        return await work(scope.ServiceProvider, await Me.InAsync(scope.ServiceProvider), _stopping);
+    }
+
     protected override async Task OnInitializedAsync()
     {
+        _stopping = _stop.Token;
         Scope.Clear();
 
         // Authorisation FIRST, then the roll-up (TFND-261).
@@ -408,24 +445,46 @@
         //
         // Instance scope: a client sits above every project, so nothing narrower can
         // grant the right to create one.
-        _canCreateProject = await Me.CanAsync(Capability.CreateProject, ScopeTarget.Instance);
-        _isAdmin = ClientCreation.MayCreate(await Me.AtAsync(ScopeTarget.Instance));
-        StateHasChanged();
-
         try
         {
-            _rows = await Query.LoadAsync(await Me.VisibleAsync());
+            (_canCreateProject, _isAdmin) = await InOwnScopeAsync(async (_, me, ct) =>
+                (await me.CanAsync(Capability.CreateProject, ScopeTarget.Instance, ct),
+                 ClientCreation.MayCreate(await me.AtAsync(ScopeTarget.Instance, ct))));
+        }
+        catch (OperationCanceledException) when (_stopping.IsCancellationRequested) { return; }
+        StateHasChanged();
+
+        await LoadRowsAsync();
+    }
+
+    // A client created while the first roll-up is still running starts a second one beside
+    // it; whichever STARTED last owns the table, not whichever happens to finish last.
+    private int _loads;
+
+    private async Task LoadRowsAsync()
+    {
+        var mine = ++_loads;
+        try
+        {
+            var rows = await InOwnScopeAsync(async (sp, me, ct) =>
+                await sp.GetRequiredService<PortfolioQuery>().LoadAsync(await me.VisibleAsync(ct), ct));
+            if (mine != _loads) return;   // still loading: the newer roll-up clears _loading
+            _rows = rows;
             _clientCounts = _rows
                 .GroupBy(r => r.ClientName, StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(g => g.Key, g => g.Count(), StringComparer.OrdinalIgnoreCase);
+        }
+        catch (Exception) when (_stopping.IsCancellationRequested)
+        {
+            // Torn down mid-load: nobody is left to show an error to.
         }
         catch (Exception ex)
         {
             // Same rule as the hub: a screen that reports posture must never
             // imply a clean one it could not measure.
-            _error = ex.GetType().Name;
+            if (mine == _loads) _error = ex.GetType().Name;
         }
-        _loading = false;
+        if (mine == _loads) _loading = false;
     }
 
     private void OpenNewClient()
@@ -436,15 +495,24 @@
     // Both entry points run the same orchestration (ClientCreation), then do
     // the one thing that differs: the dialog closes and reloads, the inline one
     // stays put and selects what was just made.
+    //
+    // The writes below take no cancellation token on purpose: a tab closed after
+    // "Create" was pressed should still create, not abandon the write half-way.
     private async Task<Guid?> CreateClientCoreAsync()
     {
-        var (id, error) = await ClientCreation.CreateAsync(
-            await Me.AtAsync(ScopeTarget.Instance), Hierarchy, _clientName);
+        var name = _clientName;
+        var (id, error, clients) = await InOwnScopeAsync(async (sp, me, _) =>
+        {
+            var hierarchy = sp.GetRequiredService<HierarchyService>();
+            var (id, error) = await ClientCreation.CreateAsync(
+                await me.AtAsync(ScopeTarget.Instance), hierarchy, name);
+            return (id, error, id is null ? null : await hierarchy.ClientsAsync());
+        });
 
         _clientError = error;
         if (id is null) return null;
 
-        _clients = await Hierarchy.ClientsAsync();
+        _clients = clients!;
         _clientName = null;
         return id;
     }
@@ -453,7 +521,7 @@
     {
         if (await CreateClientCoreAsync() is null) return;
         _newClient = false;
-        await Reload();
+        await LoadRowsAsync();
     }
 
     private async Task CreateClientInline()
@@ -465,7 +533,7 @@
     private async Task OpenNewProject()
     {
         _formError = null;
-        _clients = await Hierarchy.ClientsAsync();
+        _clients = await InOwnScopeAsync((sp, _, ct) => sp.GetRequiredService<HierarchyService>().ClientsAsync(ct));
         if (_clients.Count > 0 && _selectedClientId == Guid.Empty) _selectedClientId = _clients[0].Id;
         _newProject = true;
     }
@@ -473,27 +541,18 @@
     private async Task CreateProject()
     {
         _formError = null;
-        var actor = await Me.AtAsync(ScopeTarget.Client(_selectedClientId));
-        if (actor is null) { _formError = "You are not signed in."; return; }
-
-        var result = await Hierarchy.CreateProjectAsync(
-            actor, _selectedClientId, _projectName ?? "", _projectDescription);
-        if (!result.Success) { _formError = result.Error; return; }
+        var (clientId, name, description) = (_selectedClientId, _projectName ?? "", _projectDescription);
+        var error = await InOwnScopeAsync(async (sp, me, _) =>
+        {
+            var actor = await me.AtAsync(ScopeTarget.Client(clientId));
+            if (actor is null) return "You are not signed in.";
+            var result = await sp.GetRequiredService<HierarchyService>().CreateProjectAsync(actor, clientId, name, description);
+            return result.Success ? null : result.Error;
+        });
+        if (error is not null) { _formError = error; return; }
 
         _newProject = false;
         _projectName = _projectDescription = null;
-        await Reload();
-    }
-
-    private async Task Reload()
-    {
-        try
-        {
-            _rows = await Query.LoadAsync(await Me.VisibleAsync());
-            _clientCounts = _rows
-                .GroupBy(r => r.ClientName, StringComparer.OrdinalIgnoreCase)
-                .ToDictionary(g => g.Key, g => g.Count(), StringComparer.OrdinalIgnoreCase);
-        }
-        catch (Exception ex) { _error = ex.GetType().Name; }
+        await LoadRowsAsync();
     }
 }

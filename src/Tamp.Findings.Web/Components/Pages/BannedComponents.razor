@@ -7,8 +7,10 @@
 @using Tamp.Findings.Application.Authorization
 @using Tamp.Findings.Application.Risk
 @using Tamp.Findings.Domain.Entities
-@inject BannedComponentService Banned
+@using Microsoft.Extensions.DependencyInjection
 @inject CurrentUser Me
+@* Every DB touch runs in a scope of its own (InOwnScopeAsync, TFND-286). *@
+@inject IServiceScopeFactory Scopes
 
 <PageTitle>Unauthorized components — tamp.findings</PageTitle>
 
@@ -106,16 +108,36 @@
     private bool _busy;
     private AuthorizationDecision _can = AuthorizationDecision.Deny("Checking…");
 
+    // The filter reloads on every keystroke and is live from the first render, so reloads
+    // overlap each other and the initial load. They all used to run on the circuit's one
+    // FindingsDbContext — "a second operation was started on this context instance", thrown
+    // from an event handler, which ends the circuit (TFND-286). Each now gets a scope of its
+    // own, disposed by the operation after its last await, and only the NEWEST reload's
+    // answer is kept: an older one can return later and must not overwrite it.
+    private int _reloads;
+
+    private async Task<T> InOwnScopeAsync<T>(Func<BannedComponentService, ScopedUser, Task<T>> work)
+    {
+        await using var scope = Scopes.CreateAsyncScope();
+        var sp = scope.ServiceProvider;
+        return await work(sp.GetRequiredService<BannedComponentService>(), await Me.InAsync(sp));
+    }
+
     protected override async Task OnInitializedAsync()
     {
-        _can = await Me.CanAsync(Capability.EditPolicyWeights, ScopeTarget.Instance);
+        _can = await InOwnScopeAsync((_, me) => me.CanAsync(Capability.EditPolicyWeights, ScopeTarget.Instance));
         await Reload();
     }
 
     private async Task Reload()
     {
-        _rows = await Banned.ListAsync(200, _search);
-        (_manual, _feed, _lastSynced) = await Banned.CountsAsync();
+        var mine = ++_reloads;
+        var search = _search;
+        var (rows, counts) = await InOwnScopeAsync(async (banned, _) =>
+            (await banned.ListAsync(200, search), await banned.CountsAsync()));
+        if (mine != _reloads) return;   // a newer keystroke's reload owns the table now
+        _rows = rows;
+        (_manual, _feed, _lastSynced) = counts;
     }
 
     private async Task Add()
@@ -124,11 +146,13 @@
         _busy = true; _error = null;
         try
         {
-            var actor = await Me.AtAsync(ScopeTarget.Instance);
-            if (actor is null) { _error = "You must be signed in."; return; }
             var versions = _versions.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            var r = await Banned.AddAsync(actor, _purl, versions, _reason);
-            if (!r.Success) { _error = r.Error; return; }
+            var (purl, reason) = (_purl, _reason);
+            var error = await InOwnScopeAsync(async (banned, me) =>
+                await me.AtAsync(ScopeTarget.Instance) is not { } actor ? "You must be signed in."
+                : await banned.AddAsync(actor, purl, versions, reason) is { Success: false } r ? r.Error
+                : null);
+            if (error is not null) { _error = error; return; }
             _purl = _versions = _reason = "";
             await Reload();
         }
@@ -141,10 +165,11 @@
         _busy = true; _error = null;
         try
         {
-            var actor = await Me.AtAsync(ScopeTarget.Instance);
-            if (actor is null) { _error = "You must be signed in."; return; }
-            var r = await Banned.RemoveAsync(actor, id);
-            if (!r.Success) { _error = r.Error; return; }
+            var error = await InOwnScopeAsync(async (banned, me) =>
+                await me.AtAsync(ScopeTarget.Instance) is not { } actor ? "You must be signed in."
+                : await banned.RemoveAsync(actor, id) is { Success: false } r ? r.Error
+                : null);
+            if (error is not null) { _error = error; return; }
             await Reload();
         }
         finally { _busy = false; }
