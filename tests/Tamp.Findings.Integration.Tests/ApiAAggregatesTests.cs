@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using System.Net;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
@@ -67,6 +68,22 @@ public class ApiAAggregatesTests
             NewFinding(cvLinux, ScannerKind.OpenGrep, Severity.High, "OG4"),
             // PR build — never canonical
             NewFinding(cvPr, ScannerKind.OpenGrep, Severity.Critical, "OGPR"));
+
+        // CA2 is Suppressed, so a suppression has to actually COVER it. Without one the SuppressionExpiryWorker,
+        // which every test host starts, legitimately reopens it, and a tick landing between this seed and the
+        // assertions read Roslyn suppressed as 0 (failed CI on #142 and #148). Same fix as ApiAFindingsQueryTests.
+        using (var scope = _fx.Scope())
+        {
+            var db = _fx.Db(scope);
+            db.Suppressions.Add(new Suppression
+            {
+                Scope = SuppressionScope.RuleEverywhere, RuleId = "CA2",
+                ClientId = tree.ClientId, ProjectId = tree.ProjectId,
+                CreatedByUserId = admin, CreatedByRole = ProjectRole.InfoSecOfficer,
+                Reason = "seeded: covers the suppressed CA2 finding so the expiry sweep leaves it alone",
+            });
+            await db.SaveChangesAsync();
+        }
 
         var kev = Cve();
         var vex = Cve() + "9";
@@ -142,6 +159,11 @@ public class ApiAAggregatesTests
         Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await SeedAsync();
         var http = Http(_fx, w.Admin);
+
+        // Run the sweep the background worker would, so the test proves the seed is immune rather than lucky.
+        using (var scope = _fx.Scope())
+            await scope.ServiceProvider.GetRequiredService<Tamp.Findings.Application.Suppressions.SuppressionExpiryService>()
+                .SweepAsync(DateTimeOffset.UtcNow, default);
 
         var r = await GetJsonAsync(http, $"/aggregates?projectId={w.Tree.ProjectId}");
 
