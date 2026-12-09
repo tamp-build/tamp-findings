@@ -68,6 +68,28 @@ public class StaticAssetTests : IClassFixture<TestApiFactory>
         Assert.Equal(expected ? "no-cache" : null, (string?)http.Response.Headers.CacheControl);
     }
 
+    // Cloudflare rewrites our no-cache to max-age=14400 at the edge, so the only
+    // thing that survives a deploy is a URL that changes with it.
+    [Fact]
+    public async Task Every_stylesheet_and_script_url_carries_the_build_version()
+    {
+        var client = _factory.CreateSignedIn();
+
+        var body = await client.GetStringAsync("/portfolio");
+
+        var v = "?v=" + Uri.EscapeDataString(Tamp.Findings.Application.Versioning.BuildInfo.Current.Display);
+        foreach (var asset in new[] { "fonts.css", "tokens.css", "app.css", "interop.js" })
+            Assert.Contains($"_content/Tamp.Findings.Web/{asset}{v}", body, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task App_css_does_not_import_unversioned_stylesheets()
+    {
+        var css = await _factory.CreateClient().GetStringAsync("/_content/Tamp.Findings.Web/app.css");
+
+        Assert.DoesNotContain("@import", css, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task Stylesheets_are_reachable_without_authenticating()
     {

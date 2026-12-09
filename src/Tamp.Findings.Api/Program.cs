@@ -610,8 +610,10 @@ app.UseCors();
 // up to four hours after a deploy a returning browser ran new markup against
 // the old app.css/interop.js — the build-activity heatmap (TFND-268) rendered
 // every cell black, and the static header's copy-link and menus (TFND-270)
-// depend on interop.js. A version query would not reach tokens.css and
-// fonts.css, which app.css pulls in by @import; revalidation covers them too.
+// depend on interop.js. Cloudflare's zone Browser Cache TTL turned out to
+// override this header at the edge, so App.razor also versions every asset URL
+// per build (?v=); no-cache stays as the origin's own intent and covers any
+// path that reaches us without a proxy rewriting it.
 // Fonts and images keep the default: they change rarely, and stale is harmless.
 app.UseStaticFiles(new StaticFileOptions { OnPrepareResponse = StaticAssetCaching.Apply });
 // NOTE: deliberately UseStaticFiles rather than MapStaticAssets.
