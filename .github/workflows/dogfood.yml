@@ -399,10 +399,11 @@ jobs:
         run: dotnet run --project build -- InspectContainerImage --configuration Release --events artifacts/tamp-events/10-InspectContainerImage.ndjson
 
       # Pull this commit's SonarQube Cloud analysis back into findings (TFND-227): issues + hotspots as
-      # SonarQube findings, the quality-gate verdict, and a scan-run receipt. On the nightly / dispatch run
-      # the scan above has just analysed HEAD. On a push to main the ci.yml scan may not have finished, and
-      # the target then skips cleanly ("SonarCloud has not analysed this commit yet") rather than ingesting
-      # an older commit's results as the newest build.
+      # SonarQube findings, the quality-gate verdict, a scan-run receipt and (TFND-300) the analysis-coverage
+      # report, computed from SonarCloud's file index for this commit, so push runs post it without re-testing.
+      # On the nightly / dispatch run the scan above has just analysed HEAD. On a push to main the ci.yml scan
+      # may not have finished: the target waits up to 10 min (SonarWaitMinutes) for it, then skips cleanly
+      # rather than ingesting another commit's results as this build's.
       - name: Ingest SonarCloud results
         if: steps.creds.outputs.configured == 'true'
         continue-on-error: true
