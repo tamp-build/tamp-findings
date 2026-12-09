@@ -603,7 +603,17 @@ app.UseCors();
 //
 // TFND-128 retired the React SPA, so UseDefaultFiles is gone with it — there is
 // no index.html to rewrite `/` to, and Blazor's Portfolio page owns the root.
-app.UseStaticFiles();
+//
+// Stylesheets and scripts are served `no-cache`: the browser keeps its copy but
+// revalidates it (ETag, a cheap 304) on every load. Their URLs carry no
+// version, and with no header of ours Cloudflare stamped max-age=14400, so for
+// up to four hours after a deploy a returning browser ran new markup against
+// the old app.css/interop.js — the build-activity heatmap (TFND-268) rendered
+// every cell black, and the static header's copy-link and menus (TFND-270)
+// depend on interop.js. A version query would not reach tokens.css and
+// fonts.css, which app.css pulls in by @import; revalidation covers them too.
+// Fonts and images keep the default: they change rarely, and stale is harmless.
+app.UseStaticFiles(new StaticFileOptions { OnPrepareResponse = StaticAssetCaching.Apply });
 // NOTE: deliberately UseStaticFiles rather than MapStaticAssets.
 //
 // UseStaticFiles is middleware — it runs before routing and authorization, so

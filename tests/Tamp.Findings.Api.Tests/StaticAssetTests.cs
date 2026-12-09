@@ -34,6 +34,40 @@ public class StaticAssetTests : IClassFixture<TestApiFactory>
         Assert.True(body.Length > 500, $"{path} served {body.Length} bytes — an empty 200 is the bug this test exists for.");
     }
 
+    // Unversioned URLs + no header of ours = Cloudflare's 4h browser cache, and
+    // new markup running against the old stylesheet/script after every deploy.
+    // They must be revalidated on each load (ETag keeps that a 304).
+    [Theory]
+    [InlineData("/_content/Tamp.Findings.Web/app.css")]
+    [InlineData("/_content/Tamp.Findings.Web/tokens.css")]
+    [InlineData("/_content/Tamp.Findings.Web/fonts.css")]
+    [InlineData("/_content/Tamp.Findings.Web/interop.js")]
+    public async Task Stylesheets_and_scripts_are_revalidated_on_every_load(string path)
+    {
+        var client = _factory.CreateClient();
+
+        var resp = await client.GetAsync(path);
+
+        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+        Assert.True(resp.Headers.CacheControl?.NoCache, $"{path} must be served Cache-Control: no-cache");
+        Assert.NotNull(resp.Headers.ETag);
+    }
+
+    [Theory]
+    [InlineData("app.css", true)]
+    [InlineData("interop.js", true)]
+    [InlineData("Barlow-400-latin.woff2", false)]
+    [InlineData("logo.svg", false)]
+    public void Only_stylesheets_and_scripts_must_revalidate(string file, bool expected)
+    {
+        Assert.Equal(expected, Services.StaticAssetCaching.MustRevalidate(file));
+
+        var http = new Microsoft.AspNetCore.Http.DefaultHttpContext();
+        var info = new Microsoft.Extensions.FileProviders.Physical.PhysicalFileInfo(new FileInfo(Path.Combine(Path.GetTempPath(), file)));
+        Services.StaticAssetCaching.Apply(new Microsoft.AspNetCore.StaticFiles.StaticFileResponseContext(http, info));
+        Assert.Equal(expected ? "no-cache" : null, (string?)http.Response.Headers.CacheControl);
+    }
+
     [Fact]
     public async Task Stylesheets_are_reachable_without_authenticating()
     {
