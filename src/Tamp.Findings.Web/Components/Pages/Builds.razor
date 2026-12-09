@@ -1,0 +1,337 @@
+@* Build history (TFND-292): tamp-beacon's dashboard, inside findings. Pass/fail, how long a build
+   takes, and which targets are slow, over the commit window.
+
+   Project-wide, like POA&M and costs: a history spans commits, so it hangs off the project rather than
+   off one build's URL. The hub links here from its build-runs card, and the sidebar from anywhere.
+
+   One row per commit, all of its builds together (TFND-271), with every run of the commit under it
+   when opened (the TFND-272 rescan pattern). A failed run names the target that stopped it and why; an
+   incomplete run reads as incomplete — no outcome was reported, so nothing passed.
+
+   Every DB touch runs in a DI scope of its own (TFND-286): never the circuit's shared DbContext. *@
+@page "/c/{Client}/p/{Project}/builds"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@implements IAsyncDisposable
+@inject RouteScope Scope
+@inject CurrentUser Me
+@inject IServiceScopeFactory Scopes
+@using Microsoft.Extensions.DependencyInjection
+@using Tamp.Findings.Application.BuildRuns
+
+<PageTitle>Build history — @Project</PageTitle>
+
+@if (_loading)
+{
+    <div class="stack">
+        <h1>Build history</h1>
+        <Card><p class="muted">Loading…</p></Card>
+    </div>
+}
+else if (_error is not null)
+{
+    <div class="stack">
+        <h1>Build history</h1>
+        <Card>
+            <div class="row">
+                <Chip Label="Unavailable" Tone="var(--color-high)" Style="Chip.ChipStyle.Solid" Glyph="!" />
+                <span>Could not load this project's build runs.</span>
+            </div>
+            <p class="field__help">Whether its builds pass is unknown, not passing. @_error</p>
+        </Card>
+    </div>
+}
+else if (_project is null || _history is null)
+{
+    <div class="stack">
+        <h1>Build history</h1>
+        <Card>
+            <p>No project <code class="mono">@Client / @Project</code>.</p>
+            <p class="field__help"><a href="@Routes.Portfolio">← Portfolio</a></p>
+        </Card>
+    </div>
+}
+else
+{
+    var h = _history;
+    <div class="stack">
+        <nav class="crumbs">
+            <a href="@Routes.Portfolio">Portfolio</a>
+            <span class="crumbs__sep">/</span>
+            <a href="@Routes.ProjectHub(_project.ClientName, _project.ProjectName)">@_project.ProjectName</a>
+            <span class="crumbs__sep">/</span>
+            <span>Build history</span>
+        </nav>
+
+        <div>
+            <h1>Build history</h1>
+            <div class="muted">Every tamp run of every commit · @Caption(h)</div>
+        </div>
+
+        @if (!h.HasRuns)
+        {
+            <Card>
+                <div class="row">
+                    <Chip Label="No runs" Tone="var(--color-high)" Style="Chip.ChipStyle.Dashed" Glyph="?" />
+                    <span>No tamp build run has been recorded for this project in the last @Days days.</span>
+                </div>
+                <p class="field__help">
+                    A build with no recorded run is not a passing build — it is one nobody reported. tamp posts
+                    its event stream to <code class="mono">POST /ingest/build-run</code>; each run then appears
+                    here under its commit.
+                </p>
+            </Card>
+        }
+        else
+        {
+            <Card Padded="false">
+                <div class="card-body poam-stats">
+                    <Stat Label="Runs" Value="@h.Runs.Count" />
+                    <Stat Label="Succeeded" Value="@h.Count(BuildRunStatus.Succeeded)" />
+                    <Stat Label="Failed" Value="@h.Count(BuildRunStatus.Failed)"
+                          Tone="@(h.Count(BuildRunStatus.Failed) > 0 ? "var(--color-critical)" : null)" />
+                    <Stat Label="Incomplete" Value="@h.Count(BuildRunStatus.Incomplete)"
+                          Tone="@(h.Count(BuildRunStatus.Incomplete) > 0 ? "var(--color-high)" : null)" />
+                    <Stat Label="Cancelled" Value="@h.Count(BuildRunStatus.Cancelled)" />
+                    @if (h.Other > 0)
+                    {
+                        <Stat Label="Other status" Value="@h.Other" Tone="var(--color-high)" />
+                    }
+                </div>
+            </Card>
+
+            <Card>
+                <h2 style="font-size: 14px; margin: 0 0 var(--space-2)">Duration</h2>
+                @if (h.Invocations.Count > 1)
+                {
+                    @* Runs asked for different targets take different times; one line through all of them
+                       would draw the mix, not the build. Split by what tamp was asked to run. *@
+                    <div class="cattabs" role="group" aria-label="Requested targets">
+                        @foreach (var inv in h.Invocations)
+                        {
+                            <button class="cattab @(_invocation == inv ? "cattab--active" : null)" @onclick="() => _invocation = inv">@inv</button>
+                        }
+                        <button class="cattab @(_invocation is null ? "cattab--active" : null)" @onclick="() => _invocation = null">All runs</button>
+                    </div>
+                }
+                <BuildDurationTrend Runs="TrendRuns" />
+                <p class="field__help">Wall-clock time of each successful run, spaced by when it ran.</p>
+            </Card>
+
+            <Card Padded="false">
+                <div class="card-body">
+                    <h2 style="font-size: 14px; margin: 0 0 var(--space-2)">Slowest targets</h2>
+                    @if (h.Slowing.Count > 0)
+                    {
+                        <div class="row" style="flex-wrap: wrap; margin-bottom: var(--space-2)">
+                            <Chip Label="Getting slower" Tone="var(--color-high)" Glyph="▲" />
+                            @foreach (var t in h.Slowing)
+                            {
+                                <span class="mono">@t.Name @BuildRunQuery.FormatDuration(t.EarlierMedianMs) → @BuildRunQuery.FormatDuration(t.LaterMedianMs) (+@Pct(t.Change))</span>
+                            }
+                        </div>
+                    }
+                    @if (h.Targets.Count == 0)
+                    {
+                        <p class="muted">No target has completed successfully in the window, so there is nothing to time.</p>
+                    }
+                    else
+                    {
+                        <ScrollBox Label="Slowest targets">
+                            <table class="table">
+                                <thead>
+                                    <tr>
+                                        <th>Target</th><th class="align-end">Runs</th><th class="align-end">Median</th>
+                                        <th class="align-end">p90</th><th class="align-end">Max</th><th>Earlier → later</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var t in h.Slowest.Take(MaxTargets))
+                                    {
+                                        <tr>
+                                            <td class="mono">@t.Name</td>
+                                            <td class="num align-end">@t.Samples</td>
+                                            <td class="num align-end">@BuildRunQuery.FormatDuration(t.MedianMs)</td>
+                                            <td class="num align-end">@BuildRunQuery.FormatDuration(t.P90Ms)</td>
+                                            <td class="num align-end">@BuildRunQuery.FormatDuration(t.MaxMs)</td>
+                                            <td class="mono" style="@(t.GettingSlower ? "color: var(--color-band-red)" : null)">
+                                                @if (t.EarlierMedianMs is null)
+                                                {
+                                                    <span class="muted" title="Fewer than @BuildRunQuery.MinSamplesForTrend successful runs">too few runs</span>
+                                                }
+                                                else
+                                                {
+                                                    @(t.GettingSlower ? "▲ " : "")@BuildRunQuery.FormatDuration(t.EarlierMedianMs) <text>→</text> @BuildRunQuery.FormatDuration(t.LaterMedianMs)
+                                                }
+                                            </td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </ScrollBox>
+                    }
+                    <p class="field__help">
+                        From each target's successful runs in the window — a failing target's time-to-fail says
+                        nothing about how long the work takes. "Getting slower" compares the median of a target's
+                        later half of runs with its earlier half: at least @Pct(BuildRunQuery.SlowerRatio - 1) and
+                        @BuildRunQuery.FormatDuration(BuildRunQuery.MinSlowdownMs) slower, over
+                        @BuildRunQuery.MinSamplesForTrend or more runs.
+                    </p>
+                </div>
+            </Card>
+
+            <Card Padded="false">
+                <div class="card-body">
+                    <h2 style="font-size: 14px; margin: 0 0 var(--space-2)">Runs by commit <span class="muted">· @Caption(h)</span></h2>
+                    <table class="table table--rows">
+                        <thead>
+                            <tr><th>Commit</th><th>Latest run</th><th class="align-end">Duration</th><th>Runs</th><th>Stopped at</th></tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var c in h.Commits)
+                            {
+                                var latest = c.Latest;
+                                var open = latest is not null && _open == c.CommitSha;
+                                <tr class="@(open ? "is-selected" : null)" style="@(latest is null ? "cursor: default" : null)"
+                                    @onclick="() => Toggle(c)" title="@(latest is null ? null : "Show every run of this commit")">
+                                    <td><span class="mono">@Short(c.CommitSha)</span> <span class="muted">@c.BuiltAt.ToUniversalTime().ToString("yyyy-MM-dd HH:mm")</span></td>
+                                    <td>
+                                        @if (latest is null)
+                                        {
+                                            <span class="muted">—</span>
+                                        }
+                                        else
+                                        {
+                                            <BuildRunChip Run="latest" />
+                                        }
+                                    </td>
+                                    <td class="num align-end">@BuildRunQuery.FormatDuration(latest?.DurationMs)</td>
+                                    <td class="muted">@c.Summary()</td>
+                                    <td>@(latest?.Explanation ?? "")</td>
+                                </tr>
+                                @if (open)
+                                {
+                                    <tr style="cursor: default; background: transparent">
+                                        <td colspan="5" style="padding: var(--space-2) var(--space-3)">
+                                            <p class="field__help" style="margin: 0 0 var(--space-1)">
+                                                @(c.Runs.Count == 1 ? "1 run" : $"{c.Runs.Count} runs") of this commit, newest first — each one is its own record.
+                                            </p>
+                                            <table class="table">
+                                                <thead>
+                                                    <tr>
+                                                        <th>Ran (UTC)</th><th>Build</th><th>Requested</th><th>Result</th>
+                                                        <th class="align-end">Duration</th><th>Targets</th><th>Detail</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody>
+                                                    @foreach (var r in c.Runs)
+                                                    {
+                                                        <tr>
+                                                            <td class="mono">@r.At.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss")</td>
+                                                            <td class="mono muted">@(string.IsNullOrEmpty(r.Flavor) ? "—" : r.Flavor)</td>
+                                                            <td class="mono">@r.Requested</td>
+                                                            <td><BuildRunChip Run="r" />@(r.ExitCode is { } e && e != 0 ? $" exit {e}" : "")</td>
+                                                            <td class="num align-end">@BuildRunQuery.FormatDuration(r.DurationMs)</td>
+                                                            <td class="mono muted">@TargetCounts(r)</td>
+                                                            <td>@(r.Explanation ?? "")</td>
+                                                        </tr>
+                                                    }
+                                                </tbody>
+                                            </table>
+                                        </td>
+                                    </tr>
+                                }
+                            }
+                        </tbody>
+                    </table>
+                    <p class="field__help">One row per commit, all of its builds together. Click a commit for every run of it.</p>
+                </div>
+            </Card>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public string Client { get; set; } = "";
+    [Parameter] public string Project { get; set; } = "";
+
+    private const int MaxTargets = 15;
+    private static int Days => (int)CommitHistory.DefaultWindow.TotalDays;
+
+    private ProjectRef? _project;
+    private BuildRunHistory? _history;
+    private bool _loading = true;
+    private string? _error;
+    private string? _open;
+    private string? _invocation;
+
+    private readonly CancellationTokenSource _stop = new();
+
+    public async ValueTask DisposeAsync()
+    {
+        await _stop.CancelAsync();
+        _stop.Dispose();
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        Scope.SetProject(Client, Project);
+        (_loading, _error, _open) = (true, null, null);
+        var ct = _stop.Token;
+        try
+        {
+            await using var scope = Scopes.CreateAsyncScope();
+            var sp = scope.ServiceProvider;
+            var me = await Me.InAsync(sp);
+            _project = await sp.GetRequiredService<ProjectHubQuery>().ResolveAsync(Client, Project, await me.VisibleAsync(ct), ct);
+            _history = _project is null ? null : await sp.GetRequiredService<BuildRunQuery>().HistoryAsync(_project.ProjectId, ct: ct);
+            // Several kinds of invocation: open on the one run most, which is the build people mean.
+            _invocation = _history is { Invocations.Count: > 1 } ? _history.Invocations[0] : null;
+        }
+        catch (Exception) when (ct.IsCancellationRequested)
+        {
+            return;   // torn down mid-load: nobody is left to show it to
+        }
+        catch (Exception ex)
+        {
+            // Same rule as the hub: a page that reports whether builds pass must never imply they do.
+            (_project, _history, _error) = (null, null, ex.GetType().Name);
+        }
+        _loading = false;
+    }
+
+    private IReadOnlyList<BuildRunView> TrendRuns =>
+        _invocation is null ? _history!.Runs : _history!.Runs.Where(r => r.Requested == _invocation).ToList();
+
+    private void Toggle(CommitBuildRuns c)
+    {
+        if (c.Latest is null) return;
+        _open = _open == c.CommitSha ? null : c.CommitSha;
+    }
+
+    // "14 commits · Sep 9 → Dec 8": a history with no stated span reads as "all of it" (TFND-271).
+    private static string Caption(BuildRunHistory h)
+    {
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        var from = h.Since.ToUniversalTime().ToString("MMM d", inv);
+        var to = DateTimeOffset.UtcNow.ToString("MMM d", inv);
+        var n = h.Commits.Count == 1 ? "1 commit" : $"{h.Commits.Count} commits";
+        return h.Truncated ? $"newest {n} · {from} → {to} (window holds more)" : $"{n} · {from} → {to}";
+    }
+
+    private static string TargetCounts(BuildRunView r)
+    {
+        var parts = new List<string>();
+        if (r.Succeeded > 0) parts.Add($"{r.Succeeded} ✓");
+        if (r.Failed > 0) parts.Add($"{r.Failed} ✕");
+        if (r.Skipped > 0) parts.Add($"{r.Skipped} skipped");
+        if (r.NotRun > 0) parts.Add($"{r.NotRun} not run");
+        if (r.Cancelled > 0) parts.Add($"{r.Cancelled} cancelled");
+        return parts.Count == 0 ? (r.TargetsTotal > 0 ? $"{r.TargetsTotal}" : "—") : string.Join(" · ", parts);
+    }
+
+    private static string Pct(double? fraction) =>
+        fraction is { } f ? (f * 100).ToString("0", System.Globalization.CultureInfo.InvariantCulture) + "%" : "—";
+
+    private static string Short(string sha) => sha.Length > 7 ? sha[..7] : sha;
+}

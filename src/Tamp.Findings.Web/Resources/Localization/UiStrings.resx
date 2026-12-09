@@ -78,6 +78,9 @@
   <data name="Nav.Costs" xml:space="preserve">
     <value>Costs &amp; licences</value>
   </data>
+  <data name="Nav.Builds" xml:space="preserve">
+    <value>Build history</value>
+  </data>
   <data name="Nav.Attestation" xml:space="preserve">
     <value>Attestation</value>
   </data>

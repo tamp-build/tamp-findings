@@ -133,7 +133,7 @@ else
                 <table class="table table--rows">
                     <thead>
                         <tr>
-                            <th>Commit</th><th>Built (UTC)</th>
+                            <th>Commit</th><th>@AtHeader</th>
                             @foreach (var s in Series)
                             {
                                 <th class="align-end">@s.Name</th>
@@ -188,6 +188,10 @@ else
     /// <summary>Rendered before the caption — the caller's headline delta.</summary>
     [Parameter] public RenderFragment? Summary { get; set; }
     [Parameter] public string EmptyText { get; set; } = "No commits in the window";
+    /// <summary>What one x position is, singular ("commit"; "run" when a commit has several, TFND-292).</summary>
+    [Parameter] public string PointNoun { get; set; } = "commit";
+    /// <summary>The data table's time column header.</summary>
+    [Parameter] public string AtHeader { get; set; } = "Built (UTC)";
 
     private sealed record Line(string Name, string Color, string? Polyline, double EndX, double EndY);
     private sealed record Ref(string Label, double Y);
@@ -195,7 +199,7 @@ else
     private sealed record Column(string Sha, DateTimeOffset At, double Left, double Width, double Offset, bool FlipLeft, IReadOnlyList<ColValue> Values);
     private sealed record Mark(double X, double Y, string Color);
 
-    private List<(DateTimeOffset At, string Sha)> _xs = [];
+    private List<(DateTimeOffset At, string Key, string Sha)> _xs = [];
     private DateTimeOffset _first, _last;
     private double _lo, _hi;
     private IReadOnlyList<double> _ticks = [];
@@ -207,8 +211,8 @@ else
     protected override void OnParametersSet()
     {
         _xs = Series.SelectMany(s => s.Points)
-            .GroupBy(p => p.Sha)
-            .Select(g => (At: g.Min(p => p.At), Sha: g.Key))
+            .GroupBy(p => p.Key)
+            .Select(g => (At: g.Min(p => p.At), Key: g.Key, Sha: g.First().Sha))
             .OrderBy(x => x.At)
             .ToList();
         _lines = []; _refs = []; _columns = []; _highlight = [];
@@ -254,7 +258,7 @@ else
         }
         _refs = References.Select(r => new Ref(r.Label, Y(r.Value))).ToList();
 
-        var bySha = Series.ToDictionary(s => s.Name, s => s.Points.GroupBy(p => p.Sha).ToDictionary(g => g.Key, g => g.First().Value));
+        var byKey = Series.ToDictionary(s => s.Name, s => s.Points.GroupBy(p => p.Key).ToDictionary(g => g.Key, g => g.First().Value));
         for (var i = 0; i < _xs.Count; i++)
         {
             var x = X(_xs[i].At);
@@ -263,8 +267,8 @@ else
             var width = right - left;
             var offset = width < 1e-6 ? 50 : (x - left) / width * 100;
             var vals = Series
-                .Where(s => bySha[s.Name].ContainsKey(_xs[i].Sha))
-                .Select(s => { var v = bySha[s.Name][_xs[i].Sha]; return new ColValue(s.Name, s.Color, v, Y(v)); })
+                .Where(s => byKey[s.Name].ContainsKey(_xs[i].Key))
+                .Select(s => { var v = byKey[s.Name][_xs[i].Key]; return new ColValue(s.Name, s.Color, v, Y(v)); })
                 .ToArray();
             // Tooltips on the right half open leftward so they stay inside the chart. A compact
             // chart is narrower than its tooltip, so there it always opens right, below the row.
@@ -282,7 +286,7 @@ else
     {
         get
         {
-            var n = _xs.Count == 1 ? "1 commit" : $"{_xs.Count} commits";
+            var n = _xs.Count == 1 ? $"1 {PointNoun}" : $"{_xs.Count} {PointNoun}s";
             var span = _xs.Count == 1 ? Day(_first) : $"{Day(_first)} → {Day(_last)}";
             return Note is { Length: > 0 } note ? $"{n} · {span} · {note}" : $"{n} · {span}";
         }

@@ -72,6 +72,11 @@ public static class Routes
 
     public static string Vex(string client, string project) => $"/c/{E(client)}/p/{E(project)}/vex";
 
+    /// <summary>Build history (TFND-292): every tamp run of every commit in the window — pass/fail, the
+    /// duration trend and the slowest targets. Project-wide, like POA&amp;M and costs: a history spans commits,
+    /// so it hangs off the project rather than off one build.</summary>
+    public static string Builds(string client, string project) => $"/c/{E(client)}/p/{E(project)}/builds";
+
     /// <summary>Conformance rule review (TFND-194): promote ADR-conformance rules
     /// Draft→Reviewed — the human-review gate that lets a verdict block a build.</summary>
     public static string ConformanceRules(string client, string project) =>

@@ -82,8 +82,8 @@ public class PageARenderSweepTests
         var routes = new List<string>
         {
             "/", "/portfolio", $"/c/{w.Client.Name}", $"/c/{w.EmptyClient.Name}", $"/c/{w.Client.Name}/policy",
-            $"{Cp(w)}/policy", $"{Cp(w)}/settings/policy", $"{Cp(w)}/costs", $"{Cp(w)}/zt",
-            $"/c/{w.EmptyClient.Name}/p/{w.EmptyProject.Name}/costs", $"/c/{w.EmptyClient.Name}/p/{w.EmptyProject.Name}/zt",
+            $"{Cp(w)}/policy", $"{Cp(w)}/settings/policy", $"{Cp(w)}/costs", $"{Cp(w)}/zt", $"{Cp(w)}/builds",
+            $"/c/{w.EmptyClient.Name}/p/{w.EmptyProject.Name}/costs", $"/c/{w.EmptyClient.Name}/p/{w.EmptyProject.Name}/zt", $"/c/{w.EmptyClient.Name}/p/{w.EmptyProject.Name}/builds",
             $"/c/{w.EmptyClient.Name}/p/{w.EmptyProject.Name}/policy", $"/c/{w.EmptyClient.Name}/p/{w.EmptyProject.Name}/settings/policy",
             "/system", "/system/banned-components", "/system/eo-registry", "/system/frameworks", "/system/policy-pack",
             "/manage/policy-templates", $"/report/{w.ReportKey}", "/report/nope", "/signin", "/dev/primitives",

@@ -61,6 +61,7 @@ public static class ApplicationServiceCollectionExtensions
         services.AddScoped<Risk.CategoryFindingsQuery>();
         services.AddScoped<Code.FindingCodeQuery>();   // TFND-276
         services.AddScoped<ScanRuns.ScanRunQuery>();   // TFND-272: rescan history + scan receipts
+        services.AddScoped<BuildRuns.BuildRunQuery>();   // TFND-292: tamp build runs — pass/fail, duration, slow targets
         services.AddScoped<Triage.FindingTriageService>();   // TFND-278
         services.AddScoped<History.FindingHistoryQuery>();   // TFND-284: what was found, which build fixed it
         services.AddScoped<Evidence.EvidenceQuery>();

@@ -1,0 +1,62 @@
+@* How long a build takes, over the commit window (TFND-292) — on the shared DatedTrend (TFND-269), one
+   point per RUN rather than per commit, because a commit is built many times and every one of those
+   durations is a measurement.
+
+   Successful runs only: a run that failed in its first target took a few seconds and would read as a
+   build that got fast. The ones left out are counted in the caption, so they cannot vanish. *@
+@using Tamp.Findings.Application.BuildRuns
+
+<DatedTrend Series="_series" Height="Height" ShowTable="ShowTable" HighlightSha="@HighlightSha"
+            Unit="@_unit" Decimals="_decimals" PointNoun="run" AtHeader="Ran (UTC)"
+            AriaLabel="Build duration" Note="@Note"
+            EmptyText="@($"No successful run in the last {Days} days")">
+    <Summary>
+        @if (_plotted.Count > 0)
+        {
+            <span class="mono">median @BuildRunQuery.FormatDuration(BuildRunQuery.Percentile(_plotted.Select(r => r.DurationMs!.Value).ToArray(), 0.5))</span>
+            @if (_halves is ({ } earlier, { } later))
+            {
+                var slower = BuildRunQuery.IsSlower(earlier, later);
+                <span class="mono" style="color: @(slower ? "var(--color-band-red)" : "var(--color-neutral-600)")"
+                      title="Median of the earlier half of these runs against the later half">
+                    @(slower ? "▲ slower" : "—") @BuildRunQuery.FormatDuration(earlier) → @BuildRunQuery.FormatDuration(later)
+                </span>
+            }
+        }
+    </Summary>
+</DatedTrend>
+
+@code {
+    /// <summary>The runs to draw (any status; only the successful ones are plotted).</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<BuildRunView> Runs { get; set; } = [];
+    [Parameter] public int Height { get; set; } = 96;
+    [Parameter] public bool ShowTable { get; set; } = true;
+    [Parameter] public string? HighlightSha { get; set; }
+
+    private static int Days => (int)CommitHistory.DefaultWindow.TotalDays;
+
+    private IReadOnlyList<BuildRunView> _plotted = [];
+    private IReadOnlyList<TrendSeries> _series = [];
+    private string _unit = " s";
+    private int _decimals;
+    private (double? Earlier, double? Later) _halves;
+    private int _left;
+
+    private string? Note => _left == 0 ? null : $"{_left} not plotted (failed, cancelled, incomplete or untimed)";
+
+    protected override void OnParametersSet()
+    {
+        _plotted = Runs.Where(r => r.IsSuccess && r.DurationMs is not null)
+            .OrderBy(r => r.At).ToList();
+        _left = Runs.Count - _plotted.Count;
+
+        // Minutes once a build is long enough that seconds become hard to read on an axis.
+        var max = _plotted.Count == 0 ? 0 : _plotted.Max(r => r.DurationMs!.Value);
+        var divisor = max >= 120_000 ? 60_000d : 1000d;
+        (_unit, _decimals) = divisor > 1000 ? (" min", 1) : (" s", max < 10_000 ? 1 : 0);
+
+        _series = [new TrendSeries("Duration", "var(--dt-series-1)",
+            _plotted.Select(r => new TrendDatum(r.At, r.CommitSha, r.DurationMs!.Value / divisor, r.Id.ToString())).ToArray())];
+        _halves = BuildRunQuery.Halves(_plotted.Select(r => r.DurationMs!.Value).ToArray());
+    }
+}

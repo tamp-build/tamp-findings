@@ -160,6 +160,9 @@ else
            "no image inspected" belongs next to the other never-ran states. *@
         <BaseImageCard Images="_data.Images" />
 
+        @* TFND-292: did this commit's tamp build pass, and how long builds take — the way into Build history. *@
+        <BuildRunsCard Data="_data" />
+
         @if (_data.History.Count > 0)
         {
             <BuildHistory Rows="_data.History" />
