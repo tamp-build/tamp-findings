@@ -2,7 +2,7 @@
 @page "/portfolio"
 @attribute [Authorize]
 @rendermode InteractiveServer
-@implements IDisposable
+@implements IAsyncDisposable
 @inject RouteScope Scope
 @inject NavigationManager Nav
 @using Tamp.Findings.Web.Services
@@ -408,11 +408,16 @@
     private readonly CancellationTokenSource _stop = new();
     private CancellationToken _stopping;
 
-    // CancelAsync, not Cancel: Npgsql answers a cancelled token by opening a connection to send
-    // the server a cancel request, and Cancel() runs that inline — teardown would wait on a
-    // network round trip. Not disposed: a continuation still queued behind this reads the
-    // token, and a disposed source throws there. It holds no timer to release.
-    public void Dispose() => _ = _stop.CancelAsync();
+    // Cancel, wait for the cancellation callbacks (Npgsql's sends the server a cancel request),
+    // then dispose. Disposing is safe with operations still in flight: they hold the token, not
+    // the source, and once a source is cancelled its token only ever answers "cancelled" —
+    // IsCancellationRequested reads a flag and Register runs the callback inline, neither
+    // touching what Dispose released. Nothing reads _stop.Token after initialisation.
+    public async ValueTask DisposeAsync()
+    {
+        await _stop.CancelAsync();
+        _stop.Dispose();
+    }
 
     private async Task<T> InOwnScopeAsync<T>(Func<IServiceProvider, ScopedUser, CancellationToken, Task<T>> work)
     {

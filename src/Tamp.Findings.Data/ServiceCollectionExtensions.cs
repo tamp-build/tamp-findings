@@ -12,11 +12,19 @@ public static class ServiceCollectionExtensions
         // jsonb. We use List<Dictionary<string,string?>> for
         // SbomSnapshot.MetadataTools and Dictionary<string,string> for
         // SbomComponent.Hashes — both need dynamic JSON to round-trip.
-        var dsBuilder = new NpgsqlDataSourceBuilder(connectionString);
-        dsBuilder.EnableDynamicJson();
-        var dataSource = dsBuilder.Build();
-        services.AddSingleton(dataSource);
-        services.AddDbContext<FindingsDbContext>(o => o.UseNpgsql(dataSource));
+        //
+        // Registered by FACTORY so the container owns the data source and disposes it with
+        // itself, closing its pooled connections (TFND-286). As an instance the container never
+        // disposed it, so every container that went away — each bUnit test's, each test host —
+        // left its idle connections open until the pool's idle lifetime expired, five minutes
+        // later. CI's Postgres (max_connections 100) hit "53300 too many clients" on that.
+        services.AddSingleton(_ =>
+        {
+            var dsBuilder = new NpgsqlDataSourceBuilder(connectionString);
+            dsBuilder.EnableDynamicJson();
+            return dsBuilder.Build();
+        });
+        services.AddDbContext<FindingsDbContext>((sp, o) => o.UseNpgsql(sp.GetRequiredService<NpgsqlDataSource>()));
         return services;
     }
 }

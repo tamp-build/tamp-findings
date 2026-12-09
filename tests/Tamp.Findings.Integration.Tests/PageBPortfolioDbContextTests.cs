@@ -134,7 +134,11 @@ public class PageBPortfolioDbContextTests : IDisposable
         Assert.Null(thrown);
         Assert.True(finishedWhileParked, "Teardown waited on the roll-up's parked query.");
 
-        // And the torn-down page leaves nothing running: teardown cancels the roll-up.
+        // And the torn-down page leaves nothing behind: teardown cancels the roll-up, and the
+        // container closing closes the pool. Before the data source was container-owned its
+        // idle connections outlived every test by the pool's five-minute idle lifetime, which
+        // is what ran CI's Postgres out of slots (53300).
         Assert.Equal(0, await ParkedQuery.SettleAsync(_fx.ConnectionString!, _app));
+        Assert.Equal(0, await ParkedQuery.ClosedAsync(_fx.ConnectionString!, _app));
     }
 }
