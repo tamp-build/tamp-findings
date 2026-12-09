@@ -18,6 +18,8 @@ public static class AnalysisCoverageIngestMapper
 
 // Wire shape of POST /ingest/analysis-coverage (Api.Contracts.AnalysisCoverageIngestRequest), restated here
 // because the build talks to the API only over HTTP.
+// TODO(TAM-303): Tamp.Ingest.V1 has no PostAnalysisCoverageAsync, so this DTO and the post through the repo's own
+// IngestClient stand in for it; switch to the typed client method once it ships.
 public sealed record AnalysisCoverageIngestRequestDto(
     string Client,
     string Project,
