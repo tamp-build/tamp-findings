@@ -21,6 +21,8 @@ public sealed class PageBBuildHistoryTests(DatabaseFixture fx)
     /// Five runs of the project's commit across two flavor builds: Ci succeeded twice, failed once and was
     /// cut short once (the newest); a Dogfood invocation succeeded once.
     /// </summary>
+    private const string CiRun = "https://github.com/tamp-build/tamp-syft/actions/runs/48395281130";
+
     private static async Task SeedRunsAsync(PageBWorld w, Guid projectId, string sha)
     {
         using var scope = w.Host.Services.CreateScope();
@@ -51,6 +53,7 @@ public sealed class PageBBuildHistoryTests(DatabaseFixture fx)
         var failed = Run(web.Id, "r3", BuildRunStatus.Failed, 3, 31_000, "Ci",
             T("Compile", TargetStatus.Failure, 30_000, "exit 1"), T("Test", TargetStatus.NotRun, null, "build already failed"));
         failed.FirstFailedTarget = "Compile";
+        failed.CiRunUrl = CiRun;   // TFND-297: the only run linked to its CI run
         db.BuildRuns.AddRange(
             Run(net.Id, "r1", BuildRunStatus.Succeeded, 0, 62_000, "Ci", T("Compile", TargetStatus.Success, 60_000), T("Test", TargetStatus.Success, 2_000)),
             Run(net.Id, "r2", BuildRunStatus.Succeeded, 1, 64_000, "Ci", T("Compile", TargetStatus.Success, 61_000), T("Test", TargetStatus.Success, 3_000)),
@@ -98,6 +101,11 @@ public sealed class PageBBuildHistoryTests(DatabaseFixture fx)
         Assert.Contains("exit 1", page.Text);
         Assert.Contains("web", page.Text);
         Assert.Contains("1 ✕ · 1 not run", page.Text);
+        // TFND-297: the run that carried a CI URL links to it, in a new tab with no opener; the rest have no link.
+        var ci = Assert.Single(page.Elements, e => e.Name == "a" && e.Text.Contains("CI run", StringComparison.Ordinal));
+        Assert.Equal(CiRun, ci.Attr("href"));
+        Assert.Equal("_blank", ci.Attr("target"));
+        Assert.Equal("noopener noreferrer", ci.Attr("rel"));
         // And closes again.
         Assert.True(await page.ClickAsync(sha[..7]));
         Assert.DoesNotContain("5 runs of this commit", page.Text);

@@ -1,0 +1,15 @@
+@* A build run's link to the CI run that produced it (TFND-297), opened in a new tab. No URL, no link.
+   The URL was validated at ingest (absolute https); it is checked again here so a row written any other
+   way can never put a javascript: or http: href on the page. *@
+
+@if (Href is { } href)
+{
+    <a class="mono" href="@href" target="_blank" rel="noopener noreferrer" title="@href">CI run ↗</a>
+}
+
+@code {
+    [Parameter] public string? Url { get; set; }
+
+    private string? Href =>
+        Uri.TryCreate(Url, UriKind.Absolute, out var u) && u.Scheme == Uri.UriSchemeHttps ? Url : null;
+}

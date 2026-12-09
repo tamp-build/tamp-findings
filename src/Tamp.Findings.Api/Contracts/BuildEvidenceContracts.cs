@@ -38,6 +38,7 @@ public sealed record BuildEvidence(
 /// <summary>Tamp build runs on this build (TFND-291): how many, and the latest one's outcome.</summary>
 /// <param name="Runs">Every run posted for this build: re-runs add, a re-post of the same runId replaces.</param>
 /// <param name="LatestStatus">succeeded | failed | cancelled | incomplete.</param>
+/// <param name="LatestCiRunUrl">The CI run the latest run was linked to (TFND-297); null when none was sent.</param>
 public sealed record BuildRunEvidence(
     int Runs,
     string LatestRunId,
@@ -47,7 +48,8 @@ public sealed record BuildRunEvidence(
     double? LatestDurationMs,
     int LatestTargets,
     IReadOnlyList<string> LatestFailedTargets,
-    DateTimeOffset LatestIngestedAt);
+    DateTimeOffset LatestIngestedAt,
+    string? LatestCiRunUrl = null);
 
 /// <summary>The stored test-coverage report. Module, source-file and class counts show how much of a large report was kept.</summary>
 public sealed record CoverageEvidence(

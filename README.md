@@ -225,7 +225,7 @@ Organizational practices that aren't introspectable from automated evidence (PO.
 
 ## Build runs (formerly `tamp-beacon`)
 
-`tamp-beacon` was retired on 2026-12-09 ([ADR 0028](https://github.com/tamp-build/tamp/pull/184)). Its job, build status and timing, now lives here as evidence on the build. Tamp's `--events` NDJSON stream is posted raw to `POST /ingest/build-run` (TFND-288). Each tamp invocation becomes a build run with its outcome and per-target timings. The project's **Build history** page shows pass/fail, the duration trend and the slowest targets. The optional `buildRunSucceeded` gate is off in every template.
+`tamp-beacon` was retired on 2026-12-09 ([ADR 0028](https://github.com/tamp-build/tamp/pull/184)). Its job, build status and timing, now lives here as evidence on the build. Tamp's `--events` NDJSON stream is posted raw to `POST /ingest/build-run` (TFND-288). Each tamp invocation becomes a build run with its outcome and per-target timings. An optional `ciRunUrl` query parameter (absolute https, at most 512 characters) links the run to the CI run that produced it, and the Build history page links each run to it. The project's **Build history** page shows pass/fail, the duration trend and the slowest targets. The optional `buildRunSucceeded` gate is off in every template.
 
 ## Repo conventions
 

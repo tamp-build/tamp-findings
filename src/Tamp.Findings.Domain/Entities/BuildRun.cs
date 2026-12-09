@@ -32,6 +32,13 @@ public sealed class BuildRun
     public string? Reason { get; set; }
     public List<string> RequestedTargets { get; set; } = [];
 
+    // TFND-297: the CI run that produced this tamp invocation (e.g. a GitHub Actions run page), as the
+    // poster supplied it on ?ciRunUrl=. Validated at ingest: absolute https, at most MaxCiRunUrlLength
+    // characters, no whitespace. Null when the poster did not send one.
+    public string? CiRunUrl { get; set; }
+
+    public const int MaxCiRunUrlLength = 512;
+
     public int TargetsTotal { get; set; }
     public int Succeeded { get; set; }
     public int Failed { get; set; }
