@@ -230,6 +230,9 @@ jobs:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         run: |
           if [ -z "$SONAR_TOKEN" ]; then echo "::notice::SONAR_TOKEN not configured - skipping SonarCloud."; exit 0; fi
+          # No TRX means the test step never got as far as running tests: skip rather than publish 0% coverage.
+          # (Checked here because the build's Requires runs per target, i.e. after SonarBegin has already begun.)
+          if ! compgen -G "artifacts/test-results/*.trx" > /dev/null; then echo "::warning::No test results from 'Test and coverage' - skipping SonarCloud."; exit 0; fi
           dotnet tool install --global dotnet-sonarscanner --version 10.4.1
           export PATH="$HOME/.dotnet/tools:$PATH"
           dotnet run --project build -- SonarReuseTestResults --configuration Release

@@ -1522,8 +1522,6 @@ class Build : SecurityPipelineBuild
     // test run, so it keeps `Sonar`.
     Target SonarReuseTestResults => _ => _
         .DependsOn(nameof(SonarBegin), nameof(Compile), nameof(SonarEnd))
-        // No reports means the test step never ran. Better no analysis than one that publishes 0% coverage.
-        .Requires(() => TestResults.GlobFiles("**/*.trx").Count > 0)
         .Description("SonarCloud analysis reusing the TRX + coverage a previous Test/Coverage run left in artifacts/test-results (no re-test).");
 
     // Pulls the SonarQube Cloud analysis for THIS commit back into findings (TFND-227): open issues and
