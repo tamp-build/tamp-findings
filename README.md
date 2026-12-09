@@ -235,4 +235,4 @@ Organizational practices that aren't introspectable from automated evidence (PO.
 
 ## License
 
-TBD.
+[MIT](LICENSE), the same as the rest of the Tamp ecosystem.
