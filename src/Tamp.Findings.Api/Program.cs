@@ -73,13 +73,25 @@ builder.Services.AddProblemDetails();
 builder.Services.ConfigureHttpJsonOptions(o =>
     o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 
-// Postgres connection comes from configuration. In dev the bundled
-// docker-compose Postgres exposes this on localhost:5432; in prod, set
-// TAMP_FINDINGS_DB or ConnectionStrings:Findings to point at a real Postgres.
+// Postgres connection comes from configuration: ConnectionStrings:Findings
+// (env ConnectionStrings__Findings — what deploy/k8s sets) or TAMP_FINDINGS_DB
+// (what deploy/docker sets). Local dev gets the docker-compose.dev value from
+// appsettings.Development.json, which loads only in the Development environment
+// — so there, set ConnectionStrings__Findings to override it, not TAMP_FINDINGS_DB.
+//
+// TFND-281: there is no fallback. A hard-coded localhost:5544 default meant a
+// typo'd env var or an unmounted secret started the API anyway — pointed at a
+// developer's test database (silently writing evidence into it on a dev box,
+// failing later with a confusing connect error everywhere else).
+static string? Setting(IConfiguration c, string key) =>
+    string.IsNullOrWhiteSpace(c[key]) ? null : c[key];
 var connectionString =
-    builder.Configuration["ConnectionStrings:Findings"]
-    ?? Environment.GetEnvironmentVariable("TAMP_FINDINGS_DB")
-    ?? "Host=localhost;Port=5544;Database=tamp_findings;Username=tamp;Password=tamp";
+    Setting(builder.Configuration, "ConnectionStrings:Findings")
+    ?? Setting(builder.Configuration, "TAMP_FINDINGS_DB")
+    ?? throw new InvalidOperationException(
+        "No database configured: ConnectionStrings:Findings is not set. Set the environment variable "
+        + "ConnectionStrings__Findings (or TAMP_FINDINGS_DB) to the Postgres connection string. "
+        + "Local development reads it from appsettings.Development.json when ASPNETCORE_ENVIRONMENT=Development.");
 
 builder.Services.AddFindingsDb(connectionString);
 
