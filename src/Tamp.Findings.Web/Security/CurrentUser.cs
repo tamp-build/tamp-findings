@@ -89,9 +89,21 @@ public sealed class CurrentUser
     {
         var principal = await AtAsync(target, ct);
         return principal is null
-            ? AuthorizationDecision.Deny("You are not signed in, or your account is awaiting approval.")
+            ? AuthorizationDecision.Deny(NotSignedIn)
             : _capabilities.Evaluate(principal, capability);
     }
+
+    internal const string NotSignedIn = "You are not signed in, or your account is awaiting approval.";
+
+    /// <summary>
+    /// The same questions, answered against ANOTHER scope's services (TFND-286).
+    ///
+    /// For a component that runs its DB work in a scope of its own: the user id comes from the
+    /// claim here on the circuit (no DB), and every lookup after that runs on the given scope's
+    /// DbContext. Resolving CurrentUser itself in that scope would not work — its
+    /// AuthenticationStateProvider would be a fresh one the circuit never signed in.
+    /// </summary>
+    public async Task<ScopedUser> InAsync(IServiceProvider scope) => new(await UserIdAsync(), scope);
 
     /// <summary>
     /// The signed-in user's id from the claim only — NO database call.
