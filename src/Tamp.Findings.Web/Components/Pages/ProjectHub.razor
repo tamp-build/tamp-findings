@@ -53,9 +53,16 @@ else if (_data is null)
        recent scan is not healthy" — and a zero score would be worse still,
        implying something was measured. *@
     <div class="stack">
-        <div>
-            <h1>@_project.ProjectName</h1>
-            <p class="muted">@_project.ClientName</p>
+        <div class="hubhead">
+            <div class="hubhead__id">
+                <h1>@_project.ProjectName</h1>
+                <p class="muted">@_project.ClientName</p>
+            </div>
+            @* TFND-268: still drawn, empty but labelled — the grid says "no builds yet" rather than vanishing. *@
+            @if (_activity is not null)
+            {
+                <BuildActivityMap Grid="_activity" />
+            }
         </div>
         <Card>
             <div class="row">
@@ -94,6 +101,11 @@ else
                     </p>
                 }
             </div>
+            @* TFND-268: the project's cadence, between who it is and how it stands. *@
+            @if (_activity is not null)
+            {
+                <BuildActivityMap Grid="_activity" />
+            }
             <div class="hubhead__stats">
                 <div class="statcard" style="--band: @BandColour">
                     <div class="statcard__label">Risk · @_data.Risk.Band</div>
@@ -194,8 +206,11 @@ else
 
     public void Dispose() => _sub?.Dispose();
 
+    private Tamp.Findings.Application.Projects.BuildActivity.ActivityGrid? _activity;
+
     private sealed record Loaded(ProjectHubData? Data, Tamp.Findings.Application.Projects.ProjectStatus? Status, int PoamPastDue,
-        Tamp.Findings.Application.Attestation.SsdfAttestationDoc? Ssdf);
+        Tamp.Findings.Application.Attestation.SsdfAttestationDoc? Ssdf,
+        Tamp.Findings.Application.Projects.BuildActivity.ActivityGrid Activity);
 
     // "latest" is a sentinel, not a commit prefix. Passing it through would filter for builds whose
     // sha starts with "latest", match nothing, and render a scanned project as never-scanned.
@@ -203,10 +218,11 @@ else
         Tamp.Findings.Application.Attestation.SsdfAttestationBuilder ssdf, ProjectRef project, string? sha)
     {
         var data = await hub.LoadAsync(project, sha);
-        if (data is null) return new Loaded(null, null, 0, null);
+        var activity = await hub.ActivityAsync(project, DateOnly.FromDateTime(DateTime.UtcNow));
+        if (data is null) return new Loaded(null, null, 0, null, activity);
         var past = (await poam.BoardAsync(project.ProjectId, DateTimeOffset.UtcNow)).Stats.PastDue;
         var doc = await ssdf.BuildAsync(project.ProjectId, data.CommitSha);
-        return new Loaded(data, Tamp.Findings.Application.Projects.ProjectStatus.From(data), past, doc);
+        return new Loaded(data, Tamp.Findings.Application.Projects.ProjectStatus.From(data), past, doc, activity);
     }
 
     // Ingest landed for this project: an unpinned view re-loads in place; a pinned one only learns
@@ -227,7 +243,7 @@ else
                     var l = await LoadAsync(hub, sp.GetRequiredService<Tamp.Findings.Application.Poam.PoamQuery>(),
                         sp.GetRequiredService<Tamp.Findings.Application.Attestation.SsdfAttestationBuilder>(), _project, null);
                     if (l.Data is null || Sha != sha) return;   // navigated away mid-reload: don't clobber the new view
-                    (_data, _status, _poamPastDue, _ssdf) = (l.Data, l.Status, l.PoamPastDue, l.Ssdf);
+                    (_data, _status, _poamPastDue, _ssdf, _activity) = (l.Data, l.Status, l.PoamPastDue, l.Ssdf, l.Activity);
                 }
                 else
                 {
@@ -254,7 +270,7 @@ else
             if (_project is not null)
             {
                 var l = await LoadAsync(Hub, Poam, Ssdf, _project, IsLatest ? null : Sha);
-                (_data, _status, _poamPastDue, _ssdf) = (l.Data, l.Status, l.PoamPastDue, l.Ssdf);
+                (_data, _status, _poamPastDue, _ssdf, _activity) = (l.Data, l.Status, l.PoamPastDue, l.Ssdf, l.Activity);
                 if (_subProject != _project.ProjectId)
                 {
                     _sub?.Dispose();
@@ -262,7 +278,7 @@ else
                     _sub = Updates.Subscribe(_subProject, OnBuildUpdated);
                 }
             }
-            else { _data = null; _status = null; _poamPastDue = 0; _ssdf = null; }
+            else { _data = null; _status = null; _poamPastDue = 0; _ssdf = null; _activity = null; }
         }
         catch (Exception ex)
         {
@@ -271,6 +287,7 @@ else
             // whole shell including the navigation they need to get somewhere else.
             _project = null;
             _data = null;
+            _activity = null;
             _error = ex.GetType().Name;
         }
         _loading = false;

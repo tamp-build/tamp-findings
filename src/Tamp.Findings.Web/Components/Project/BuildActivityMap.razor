@@ -1,0 +1,104 @@
+@* The hub header's build-activity heatmap (TFND-268), GitHub-contributions
+   style. Bucketing, the day-or-week choice and the shading levels all live in
+   BuildActivity (Application) where they are tested; this only draws them.
+
+   Both layouts occupy the same ~334 × 94 box so the header does not change
+   shape between a daily and a weekly project. Colour is never the only
+   signal: every cell carries its range and count as a tooltip, the legend
+   swatches carry the counts each shade stands for, and screen readers get the
+   active buckets as a list instead of 180 unlabelled squares. *@
+
+@using static Tamp.Findings.Application.Projects.BuildActivity
+
+<figure class="actmap" aria-labelledby="actmap-summary">
+    <svg class="actmap__grid" width="@Width" height="@Height" viewBox="0 0 @Width @Height" aria-hidden="true">
+        @foreach (var label in Grid.ColumnLabels)
+        {
+            @* Wrapped: a bare <text> opening a Razor code block is Razor's own transition tag. *@
+            <g><text class="actmap__axis" x="@N(X(label.Index))" y="8">@label.Text</text></g>
+        }
+        @foreach (var label in Grid.RowLabels)
+        {
+            <g><text class="actmap__axis" x="0" y="@N(Y(label.Index) + CellH - 1)">@label.Text</text></g>
+        }
+        @foreach (var cell in Grid.Cells)
+        {
+            <rect class="@CellClass(cell)" x="@N(X(cell.Column))" y="@N(Y(cell.Row))" width="@CellW" height="@CellH" rx="2">
+                <title>@Describe(cell)</title>
+            </rect>
+        }
+    </svg>
+    <figcaption class="actmap__legend">
+        <span id="actmap-summary" class="actmap__unit" title="Canonical (main/master) commits, each counted once however many flavors were posted for it. Days are UTC.">
+            Builds · 1 cell = 1 @(Grid.Unit == ActivityUnit.Day ? "day" : "week")
+            <span class="visually-hidden">. @Summary</span>
+        </span>
+        <span class="actmap__scale">
+            <span aria-hidden="true">Less</span>
+            @foreach (var step in Grid.Legend)
+            {
+                <span class="actmap__swatch actmap__l@(step.Level)"
+                      title="@(step.Range is { } r ? $"{r} {Noun(r == "1" ? 1 : 2)}" : "No cell at this shade")"></span>
+            }
+            <span aria-hidden="true">More</span>
+        </span>
+    </figcaption>
+    @if (Grid.ActiveCells > 0)
+    {
+        <ul class="visually-hidden">
+            @foreach (var cell in Grid.Cells.Where(c => c.Count > 0))
+            {
+                <li>@Describe(cell)</li>
+            }
+        </ul>
+    }
+</figure>
+
+@code {
+    [Parameter, EditorRequired] public ActivityGrid Grid { get; set; } = default!;
+
+    private static readonly System.Globalization.CultureInfo Inv = System.Globalization.CultureInfo.InvariantCulture;
+
+    private const int Width = 334, Height = 94, Top = 12;
+    private bool Daily => Grid.Unit == ActivityUnit.Day;
+    // Day: square cells behind a weekday gutter. Week: wider-than-tall cells, no gutter (rows are
+    // week-of-month, and the tooltip names the dates), filling the same width.
+    private int Gutter => Daily ? 24 : 0;
+    private int CellW => Daily ? 10 : 25;
+    private int CellH => Daily ? 10 : 14;
+    private int Gap => Daily ? 2 : 3;
+    private int PitchY => Daily ? 12 : 16;
+    private int X(int column) => Gutter + column * (CellW + Gap);
+    private int Y(int row) => Top + row * PitchY;
+    private static string N(int v) => v.ToString(Inv);
+
+    private static string CellClass(ActivityCell c) =>
+        c.State == CellState.BeforeFirstBuild ? "actmap__cell actmap__pre" : $"actmap__cell actmap__l{c.Level}";
+
+    private static string Noun(int n) => n == 1 ? "commit built" : "commits built";
+
+    private string Describe(ActivityCell c)
+    {
+        var when = Daily ? c.From.ToString("ddd d MMM yyyy", Inv) : Range(c.From, c.To);
+        if (c.State == CellState.BeforeFirstBuild) return $"{when} · before the first build";
+        return $"{when} · {c.Count.ToString("N0", Inv)} {Noun(c.Count)}";
+    }
+
+    // "2–8 Nov 2026", "30 Nov – 6 Dec 2026", "29 Dec 2025 – 4 Jan 2026"; the current week reads "to date".
+    private string Range(DateOnly from, DateOnly to)
+    {
+        var partial = to == Grid.To && to.DayNumber - from.DayNumber < 6 ? " (to date)" : "";
+        if (from == to) return from.ToString("d MMM yyyy", Inv) + partial;
+        var head = from.Year != to.Year ? from.ToString("d MMM yyyy", Inv)
+            : from.Month != to.Month ? from.ToString("d MMM", Inv)
+            : from.Day.ToString(Inv);
+        var sep = from.Month == to.Month && from.Year == to.Year ? "–" : " – ";
+        return head + sep + to.ToString("d MMM yyyy", Inv) + partial;
+    }
+
+    private string Summary =>
+        Grid.FirstBuild is null
+            ? "No builds yet."
+            : $"{Grid.Total.ToString("N0", Inv)} {Noun(Grid.Total)} in {Grid.ActiveCells} active {(Daily ? "day" : "week")}{(Grid.ActiveCells == 1 ? "" : "s")} "
+              + $"from {Grid.From.ToString("d MMM yyyy", Inv)} to {Grid.To.ToString("d MMM yyyy", Inv)}.";
+}
