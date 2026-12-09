@@ -118,6 +118,22 @@ public sealed class PageBRenderHost : IAsyncDisposable
         return true;
     }
 
+    /// <summary>
+    /// Wait until the page text contains <paramref name="text"/>: a child that loads in its own
+    /// OnParametersSetAsync after a click re-renders when its task completes, not with the click.
+    /// </summary>
+    public async Task<bool> WaitForAsync(string text, int timeoutMs = 5000)
+    {
+        var until = DateTime.UtcNow.AddMilliseconds(timeoutMs);
+        while (!Contains(text))
+        {
+            if (DateTime.UtcNow > until) return false;
+            await Task.Delay(25);
+            await PumpVirtualizeAsync();
+        }
+        return true;
+    }
+
     /// <summary>Click the nth (0-based) clickable element satisfying a predicate.</summary>
     public async Task<bool> ClickWhereAsync(Func<Node, bool> predicate, int nth = 0)
     {

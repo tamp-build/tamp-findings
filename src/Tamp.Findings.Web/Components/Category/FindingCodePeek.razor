@@ -10,14 +10,16 @@
    Loads in its OWN scope. The page's circuit-shared DbContext is busy with the
    page's own queries, and two concurrent operations on one context throw.
 
-   This is the minimal reading surface. TFND-277 replaces it with the expandable
-   detail row (code, rule, history, triage actions) and reuses FindingCodeQuery
-   as is. *@
+   TFND-277's expandable triage row embeds it with Inline: the row's own click is
+   the "show", so the code loads as soon as the row opens, with no second toggle. *@
 
 <div>
-    <Button Variant="Button.ButtonVariant.Text"
-            aria-expanded="@(_open ? "true" : "false")"
-            OnClick="ToggleAsync">@(_open ? "Hide code" : "Show code")</Button>
+    @if (!Inline)
+    {
+        <Button Variant="Button.ButtonVariant.Text"
+                aria-expanded="@(_open ? "true" : "false")"
+                OnClick="ToggleAsync">@(_open ? "Hide code" : "Show code")</Button>
+    }
 
     @if (_open)
     {
@@ -55,6 +57,23 @@
     [Parameter, EditorRequired] public Guid ProjectId { get; set; }
     [Parameter, EditorRequired] public Guid FindingId { get; set; }
     [Parameter] public Severity Severity { get; set; } = Severity.Info;
+    /// <summary>Open from the start, without the toggle — for a container that is itself the toggle.</summary>
+    [Parameter] public bool Inline { get; set; }
+
+    private Guid? _loadedFor;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        // Re-armed when the instance is handed another finding (a diff can reuse it).
+        if (!Inline || _loadedFor == FindingId) return;
+        _loadedFor = FindingId;
+        _open = false;
+        _loaded = false;
+        _code = null;
+        _lines = [];
+        _flagged = new Dictionary<int, Severity>();
+        await ToggleAsync();
+    }
 
     private bool _open;
     private bool _loading;

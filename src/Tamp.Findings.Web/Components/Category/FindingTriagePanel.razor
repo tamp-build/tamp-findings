@@ -1,15 +1,23 @@
-@* Finding triage for a findings category (TFND-278 secrets; the same panel is meant for
-   TFND-277 SAST). Click a row to expand its detail and the actions under it; one open at a
-   time. Verdicts are stored on the finding's stable identity, so they carry into later builds.
+@* Finding triage for a findings category: secrets (TFND-278) and SAST — sastSevere / sastLow,
+   every SAST scanner (TFND-277). Click a row to expand its detail and the actions under it; one
+   open at a time; the open row is in the URL (?finding=<id>), so it can be linked. Verdicts are
+   stored on the finding's stable identity, so they carry into later builds.
+
+   One panel, category-aware: secrets get Acknowledge / Block / Resolve and a redacted preview
+   (never code — the lines ARE the secret); SAST gets Confirm / False positive / Won't fix and the
+   flagged code in context (FindingCodePeek → FindingCodeQuery), the rule, and its docs link.
 
    Loads in its OWN DI scope: the page's circuit-shared DbContext may be mid-query (the hub
    500 that taught us this). The page re-reads its score header through OnChanged. *@
 
 @using Microsoft.Extensions.DependencyInjection
 @using Tamp.Findings.Application.Triage
+@using Tamp.Findings.Domain.Code
 @using Tamp.Findings.Domain.Triage
 @inject IServiceScopeFactory Scopes
 @inject CurrentUser Me
+@inject NavigationManager Nav
+@inject IJSRuntime Js
 
 @if (_view is null)
 {
@@ -61,8 +69,8 @@ else
                 }
                 else if (Receipts.Count == 0)
                 {
-                    <Chip Label="No secret scan" Tone="var(--color-medium)" Style="Chip.ChipStyle.Dashed" Glyph="?" />
-                    <span>No secret scan was recorded for this build — a “0” here is <strong>unassessed, not clean</strong>.</span>
+                    <Chip Label="@($"No {ScanNoun} scan")" Tone="var(--color-medium)" Style="Chip.ChipStyle.Dashed" Glyph="?" />
+                    <span>No @ScanNoun scan was recorded for this build — a “0” here is <strong>unassessed, not clean</strong>.</span>
                 }
                 else
                 {
@@ -80,7 +88,12 @@ else
     }
     else
     {
+        @if (_linkMiss)
+        {
+            <p class="field__help" role="status">The linked finding is not in this build's list — it may have been fixed, or its code edited since (which makes it a new finding).</p>
+        }
         <Card Padded="false">
+            <ScrollBox Label="@($"{(_showDismissed ? "Dismissed" : "Counted")} findings")">
             <table class="table table--rows">
                 <thead>
                     <tr><th>Severity</th><th>Finding</th><th>Location</th><th>First seen</th><th>Triage</th></tr>
@@ -89,8 +102,8 @@ else
                     @foreach (var r in rows)
                     {
                         var open = _open == r.Key;
-                        <tr class="@(open ? "is-selected" : null)" tabindex="0" aria-expanded="@(open ? "true" : "false")"
-                            @onclick="() => Toggle(r.Key)" @onkeydown="e => OnRowKey(e, r.Key)">
+                        <tr @key="r.FindingId" class="@(open ? "is-selected" : null)" tabindex="0" aria-expanded="@(open ? "true" : "false")"
+                            @onclick="() => ToggleAsync(r)" @onkeydown="e => OnRowKeyAsync(e, r)">
                             <td><SeverityBadge Severity="r.Severity" /></td>
                             <td>
                                 <div>@r.Title</div>
@@ -107,23 +120,54 @@ else
                                 }
                             </td>
                             <td class="mono">@r.FirstSeenAt.ToUniversalTime().ToString("yyyy-MM-dd")</td>
-                            <td>@StateChip(r.State, r.Dismissed)</td>
+                            <td>
+                                @StateChip(r)
+                                @if (r.Previously is { } was)
+                                {
+                                    <div class="muted" style="font-size: 12px">was @TriageRules.Label(was.State) — code changed</div>
+                                }
+                            </td>
                         </tr>
                         @if (open)
                         {
-                            <tr class="triage__detail" style="cursor: default; background: transparent">
-                                <td colspan="5">@Detail(r)</td>
+                            <tr @key="(r.FindingId, 1)" class="triage__detail" style="cursor: default; background: transparent">
+                                <td colspan="5">@(IsSecrets ? SecretDetail(r) : CodeDetail(r))</td>
                             </tr>
                         }
                     }
                 </tbody>
             </table>
+            </ScrollBox>
         </Card>
+        <p class="field__help">@rows.Count finding@(rows.Count == 1 ? "" : "s") @(_showDismissed ? "dismissed" : "counted in this category") on this build.</p>
     }
 
-    @if (_error is { } err)
+    @if (_view.NotInBuild.Count > 0)
     {
-        <p class="field__help" role="alert" style="color: var(--color-critical)">@err</p>
+        <details>
+            <summary class="field__help" style="cursor: pointer">
+                @_view.NotInBuild.Count earlier mark@(_view.NotInBuild.Count == 1 ? "" : "s") in this category match@(_view.NotInBuild.Count == 1 ? "es" : "") no finding in this build
+            </summary>
+            <p class="field__help">
+                A mark is about specific code. When the flagged code is edited the finding gets a new identity and opens
+                again, to be judged afresh — the old mark stays here rather than following code nobody looked at. A fixed
+                finding leaves its mark here too.
+            </p>
+            <ul class="stack" style="list-style: none; padding: 0">
+                @foreach (var t in _view.NotInBuild)
+                {
+                    <li>
+                        @StateChip(t.State, dismissed: false, t.DueAt)
+                        <strong>@t.Title</strong> <span class="mono muted cat__rule">@t.Scanner · @t.RuleId</span>
+                        @if (t.FilePath is { } tp)
+                        {
+                            <span class="mono muted" title="@tp"> · @Shorten(tp)</span>
+                        }
+                        <div class="field__help">@Marked(t.State, t.SetByLogin, t.SetAt, t.DueAt, t.Reason)</div>
+                    </li>
+                }
+            </ul>
+        </details>
     }
 }
 
@@ -139,6 +183,10 @@ else
     private TriageView? _view;
     private bool _showDismissed;
     private TriageKey? _open;
+    private bool _linkMiss;
+
+    private bool IsSecrets => Category == "secrets";
+    private string ScanNoun => IsSecrets ? "secret" : "static-analysis";
     private (Guid Project, string? Sha, string Category)? _loaded;
 
     private AuthorizationDecision _canAuthor = AuthorizationDecision.Deny("Loading…");
@@ -161,6 +209,28 @@ else
         _open = null;
         _pending = null;
         await LoadAsync();
+        await OpenLinkedAsync();
+    }
+
+    // ?finding=<id> opens that row. A finding id is a per-build row, so an id from another build
+    // is resolved to its stable identity and opens the same code's row here, if it is here.
+    private async Task OpenLinkedAsync()
+    {
+        _linkMiss = false;
+        var query = new Uri(Nav.Uri).Query;
+        var raw = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(query).TryGetValue("finding", out var v) ? v.ToString() : null;
+        if (_view is null || !Guid.TryParse(raw, out var id)) return;
+
+        var row = _view.Active.Concat(_view.Dismissed).FirstOrDefault(r => r.FindingId == id);
+        if (row is null)
+        {
+            using var scope = Scopes.CreateScope();
+            var key = await scope.ServiceProvider.GetRequiredService<FindingTriageService>().KeyOfAsync(Project.ProjectId, id);
+            row = key is null ? null : _view.Active.Concat(_view.Dismissed).FirstOrDefault(r => r.Key == key);
+        }
+        if (row is null) { _linkMiss = true; return; }
+        _showDismissed = _view.Dismissed.Contains(row);
+        _open = row.Key;
     }
 
     private async Task LoadAsync()
@@ -181,23 +251,43 @@ else
         _view = await sp.GetRequiredService<FindingTriageService>().LoadAsync(Project.ProjectId, CommitSha, Category);
     }
 
-    private void Filter(bool dismissed)
+    private async Task Filter(bool dismissed)
     {
         _showDismissed = dismissed;
         _open = null;
         _pending = null;
+        await LinkAsync(null);
     }
 
-    private void Toggle(TriageKey key)
+    private async Task ToggleAsync(TriageRow r)
     {
-        _open = _open == key ? null : key;
+        _open = _open == r.Key ? null : r.Key;
         _pending = null;
         _error = null;
+        _linkMiss = false;
+        await LinkAsync(_open is null ? null : r.FindingId);
     }
 
-    private void OnRowKey(KeyboardEventArgs e, TriageKey key)
+    private async Task OnRowKeyAsync(KeyboardEventArgs e, TriageRow r)
     {
-        if (e.Key is "Enter" or " ") Toggle(key);
+        if (e.Key is "Enter" or " ") await ToggleAsync(r);
+    }
+
+    private string LinkFor(Guid findingId) => Nav.GetUriWithQueryParameter("finding", findingId.ToString());
+
+    // Put the open row in the address bar without a Blazor navigation: navigating would re-run the
+    // page's OnParametersSetAsync and reload everything on it for what is only a bookmark.
+    private async Task LinkAsync(Guid? findingId)
+    {
+        var url = Nav.GetUriWithQueryParameter("finding", findingId?.ToString());
+        try
+        {
+            await Js.InvokeVoidAsync("history.replaceState", null, "", url);
+        }
+        catch (Exception e) when (e is JSDisconnectedException or InvalidOperationException or TaskCanceledException)
+        {
+            // Prerender or a dropped circuit: the row still opens; only the address bar lags.
+        }
     }
 
     private void Begin(TriageKey key, TriageAction action)
@@ -239,7 +329,7 @@ else
         }
     }
 
-    private RenderFragment Detail(TriageRow r) => __builder =>
+    private RenderFragment SecretDetail(TriageRow r) => __builder =>
     {
         var verified = r.Severity == Severity.Critical;
         <div class="stack" style="padding: var(--space-2) 0">
@@ -288,22 +378,78 @@ else
                 </p>
             </div>
 
-            <p class="field__help" style="margin: 0">
-                First seen @r.FirstSeenAt.ToUniversalTime().ToString("yyyy-MM-dd")@(r.FirstSeenCommit is { } fc ? $" in {Short(fc)}" : "") ·
-                seen in @r.SeenInCommits build@(r.SeenInCommits == 1 ? "" : "s").
-                @if (r.SetBy is { } who)
-                {
-                    <text> Marked <strong>@TriageRules.Label(r.State)</strong> by <strong>@who</strong> on @r.SetAt!.Value.ToUniversalTime().ToString("yyyy-MM-dd")@(r.DueAt is { } due ? $" (until {due.ToUniversalTime():yyyy-MM-dd})" : ""): @r.Reason</text>
-                }
-                else if (r.Dismissed)
-                {
-                    <text> Dismissed by a suppression rule rather than a verdict on this finding.</text>
-                }
-            </p>
-
+            @History(r)
             @ActionsFor(r.Key, r.State)
         </div>
     };
+
+    // TFND-277: a static-analysis finding — the rule, the flagged code in context, its history.
+    private RenderFragment CodeDetail(TriageRow r) => __builder =>
+    {
+        var tool = Receipts.FirstOrDefault(x => x.Scanner == r.Key.Scanner);
+        var help = RuleReference.HelpUrl(r.Key.Scanner, r.Key.RuleId);
+        <div class="stack" style="padding: var(--space-2) 0">
+            <div>
+                <div class="field__label">Rule</div>
+                <div><strong>@r.Title</strong></div>
+                <div class="mono muted cat__rule">
+                    @r.Key.RuleId · @r.Key.Scanner@(tool is { ToolName: { } tn } ? $" ({tn}{(string.IsNullOrWhiteSpace(tool.ToolVersion) ? "" : " " + tool.ToolVersion)})" : "")
+                </div>
+                @if (r.Description is { Length: > 0 } d && !string.Equals(d.Trim(), r.Title.Trim(), StringComparison.Ordinal))
+                {
+                    <p style="margin: var(--space-1) 0 0; white-space: pre-line">@d</p>
+                }
+                @if (help is not null)
+                {
+                    <a href="@help" target="_blank" rel="noopener noreferrer">What this rule checks, and why</a>
+                }
+            </div>
+
+            <div>
+                <div class="field__label">Code</div>
+                <FindingCodePeek ProjectId="Project.ProjectId" FindingId="r.FindingId" Severity="r.Severity" Inline="true" />
+            </div>
+
+            @History(r)
+            @ActionsFor(r.Key, r.State)
+        </div>
+    };
+
+    private RenderFragment History(TriageRow r) => __builder =>
+    {
+        <p class="field__help" style="margin: 0">
+            First seen @r.FirstSeenAt.ToUniversalTime().ToString("yyyy-MM-dd")@(r.FirstSeenCommit is { } fc ? $" in {Short(fc)}" : "") ·
+            seen in @r.SeenInCommits build@(r.SeenInCommits == 1 ? "" : "s").
+            @if (r.SetBy is { } who)
+            {
+                <text> @Marked(r.State, who, r.SetAt!.Value, r.DueAt, r.Reason)</text>
+            }
+            else if (r.Dismissed)
+            {
+                <text> Dismissed by a suppression rule rather than a verdict on this finding.</text>
+            }
+            else
+            {
+                <text> Nobody has judged it yet.</text>
+            }
+            · <a href="@LinkFor(r.FindingId)">Link to this finding</a>
+        </p>
+        @if (r.Previously is { } was)
+        {
+            <p class="field__help" style="margin: 0">
+                Earlier, on different code: @Marked(was.State, was.SetByLogin, was.SetAt, was.DueAt, was.Reason).
+                That judged the code as it was then; this rule's finding in this file has changed since, so the mark
+                does not carry over — judge this one afresh.
+            </p>
+        }
+    };
+
+    private static string Marked(TriageState state, string who, DateTimeOffset at, DateTimeOffset? due, string? reason) =>
+        state == TriageState.Open
+            ? $"Reopened by {who} on {at.ToUniversalTime():yyyy-MM-dd}: {reason}"
+            : $"Marked {TriageRules.Label(state)} by {who} on {at.ToUniversalTime():yyyy-MM-dd}"
+              + (due is { } d ? $" ({(state == TriageState.WontFix ? "expires" : "due")} {d.ToUniversalTime():yyyy-MM-dd})" : "")
+              + $": {reason}";
 
     private RenderFragment ActionsFor(TriageKey key, TriageState state) => __builder =>
     {
@@ -321,6 +467,10 @@ else
                         <span class="field__label">@(p.Action == TriageAction.WontFix ? "Expires (optional)" : "Due (optional)")</span>
                         <input class="input" type="date" @bind="_due" />
                     </label>
+                }
+                @if (_error is { } err)
+                {
+                    <p class="field__help" role="alert" style="color: var(--color-critical)">@err</p>
                 }
                 <div class="row">
                     <Button Variant="@(p.Action == TriageAction.Block ? Button.ButtonVariant.Danger : Button.ButtonVariant.Primary)"
@@ -362,13 +512,20 @@ else
         _ => a.ToString(),
     };
 
-    private static string Effect(TriageAction a) => a switch
+    private string Effect(TriageAction a) => a switch
     {
+        TriageAction.FalsePositive when !IsSecrets =>
+            "Dismisses it: out of the SAST count, the score and the gates — on this build and on every later build "
+            + "where the same code is flagged, wherever the lines move. Editing the flagged code makes it a new finding, "
+            + "judged afresh. It stays listed under Dismissed.",
         TriageAction.FalsePositive =>
             "Dismisses it: out of this category's count, the score and the gates — on this build and on every later build "
             + "where the same finding appears. It stays listed under Dismissed.",
+        TriageAction.Acknowledge when !IsSecrets => "Records that it is real and someone has looked at it. It stays counted.",
         TriageAction.Acknowledge => "Records that it is real and known. It stays counted.",
-        TriageAction.WontFix => "Accepts the risk: dismissed until the expiry, if you set one, then it counts again.",
+        TriageAction.WontFix =>
+            "Accepts the risk: out of the SAST count, the score and the gates until the expiry, if you set one — then it "
+            + "reopens and counts again. It stays listed under Dismissed; editing the flagged code reopens it too.",
         TriageAction.Block =>
             "Fails the Verified secrets gate on this build and every later one — even though it may be unverified, and even "
             + "if it disappears from the scan. Deleting a leaked secret does not un-leak it: it stays in git history, forks "
@@ -380,7 +537,9 @@ else
         _ => "",
     };
 
-    private static RenderFragment StateChip(TriageState s, bool dismissed) => __builder =>
+    private RenderFragment StateChip(TriageRow r) => StateChip(r.State, r.Dismissed, r.DueAt);
+
+    private RenderFragment StateChip(TriageState s, bool dismissed, DateTimeOffset? due) => __builder =>
     {
         @switch (s)
         {
@@ -393,11 +552,15 @@ else
             case TriageState.Resolved:
                 <Chip Label="Rotated" Tone="var(--color-pass)" />
                 break;
+            case TriageState.WontFix when due is { } d && d <= DateTimeOffset.UtcNow:
+                @* Between the expiry and the hourly sweep that reopens it. *@
+                <Chip Label="Won't fix · expired" Tone="var(--color-medium)" Style="Chip.ChipStyle.Dashed" />
+                break;
             case TriageState.WontFix:
-                <Chip Label="Won't fix" Tone="var(--color-neutral-500)" />
+                <Chip Label="@(due is { } until ? $"Won't fix · to {until.ToUniversalTime():yyyy-MM-dd}" : "Won't fix")" Tone="var(--color-neutral-500)" />
                 break;
             case TriageState.Acknowledged:
-                <Chip Label="Acknowledged" Tone="var(--color-medium)" />
+                <Chip Label="@(IsSecrets ? "Acknowledged" : "Confirmed")" Tone="var(--color-medium)" />
                 break;
             default:
                 @if (dismissed)

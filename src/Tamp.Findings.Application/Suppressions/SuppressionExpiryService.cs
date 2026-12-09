@@ -31,13 +31,16 @@ public sealed class SuppressionExpiryService
     private readonly FindingsDbContext _db;
     private readonly AuditLog _audit;
     private readonly ILogger<SuppressionExpiryService> _log;
+    private readonly Projects.ScoreSnapshotService _snapshots;
 
     public SuppressionExpiryService(
-        FindingsDbContext db, AuditLog audit, ILogger<SuppressionExpiryService> log)
+        FindingsDbContext db, AuditLog audit, ILogger<SuppressionExpiryService> log,
+        Projects.ScoreSnapshotService snapshots)
     {
         _db = db;
         _audit = audit;
         _log = log;
+        _snapshots = snapshots;
     }
 
     /// <summary>
@@ -45,6 +48,11 @@ public sealed class SuppressionExpiryService
     /// </summary>
     public async Task<int> SweepAsync(DateTimeOffset asOf, CancellationToken ct = default)
     {
+        // TFND-277: a Won't fix past its expiry goes back to Open first, so the coverage check
+        // below no longer counts it and its rows reopen in this same pass.
+        var expiredVerdicts = await Triage.TriageCoverage.ExpireWontFixAsync(_db, _audit, asOf, ct);
+        var expiredKeys = expiredVerdicts.ToDictionary(t => (t.ProjectId, t.Scanner, t.RuleId, t.Hash));
+
         // Where each suppressed finding sits in the tree.
         //
         // Read separately and NO-TRACKING, then the findings themselves are
@@ -60,10 +68,15 @@ public sealed class SuppressionExpiryService
             join cv in _db.ComponentVersions.AsNoTracking() on f.ComponentVersionId equals cv.Id
             join p in _db.Projects.AsNoTracking() on cv.ProjectId equals p.Id
             where f.Status == FindingStatus.Suppressed
-            select new { f.Id, p.ClientId, ProjectId = p.Id })
+            select new { f.Id, p.ClientId, ProjectId = p.Id, cv.CommitSha, cv.CreatedAt })
             .ToArrayAsync(ct);
 
-        if (located.Length == 0) return 0;
+        if (located.Length == 0)
+        {
+            if (expiredVerdicts.Count > 0) await _db.SaveChangesAsync(ct);
+            return 0;
+        }
+        var builds = located.ToDictionary(r => r.Id, r => (r.CommitSha, r.CreatedAt));
 
         var targets = located.ToDictionary(
             r => r.Id, r => new SuppressionTarget(r.ClientId, r.ProjectId));
@@ -93,6 +106,7 @@ public sealed class SuppressionExpiryService
         var dismissed = await Triage.TriageCoverage.DismissedAsync(_db, projectIds, asOf, ct);
 
         var reopened = 0;
+        var touched = new List<(Guid ProjectId, string? Sha, DateTimeOffset At)>();
 
         foreach (var finding in suppressed)
         {
@@ -109,6 +123,11 @@ public sealed class SuppressionExpiryService
 
             finding.Status = FindingStatus.Open;
             reopened++;
+            touched.Add((target.ProjectId, builds[finding.Id].CommitSha, builds[finding.Id].CreatedAt));
+
+            var why = expiredKeys.TryGetValue((target.ProjectId, finding.Scanner, finding.RuleId, finding.Hash), out var lapsedVerdict)
+                ? lapsedVerdict.Reason
+                : Describe(pool, target, finding, asOf);
 
             // Risk class. This changes the score, and it can flip a gate from
             // pass to fail without anybody touching the project — which is
@@ -119,12 +138,18 @@ public sealed class SuppressionExpiryService
                 new ScopeTarget(target.ClientId, target.ProjectId),
                 subjectId: finding.Id,
                 subjectKind: nameof(Finding),
-                detail: $"{finding.RuleId} reopened — {Describe(pool, target, finding, asOf)}");
+                detail: $"{finding.RuleId} reopened — {why}");
         }
 
-        if (reopened == 0) return 0;
+        if (reopened == 0 && expiredVerdicts.Count == 0) return 0;
 
         await _db.SaveChangesAsync(ct);
+
+        // The score moved with nobody touching the project: re-freeze each affected project's
+        // newest reopened build (TFND-176 snapshots) so the portfolio and the trend move too,
+        // the way a person's verdict re-freezes it. Older builds keep the score they had then.
+        foreach (var p in touched.Where(t => t.Sha is not null).GroupBy(t => t.ProjectId))
+            await _snapshots.RecordForCommitAsync(p.Key, p.MaxBy(t => t.At).Sha!, ct);
 
         // Information, not debug. Findings reappearing without anyone acting is
         // surprising if you do not know why, and this is the line that explains

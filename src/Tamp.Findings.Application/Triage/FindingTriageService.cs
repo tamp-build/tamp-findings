@@ -24,7 +24,11 @@ public sealed record TriageRow(
     string? Permalink,
     DateTimeOffset FirstSeenAt, string? FirstSeenCommit, int SeenInCommits,
     TriageState State, string? Reason, string? SetBy, DateTimeOffset? SetAt, DateTimeOffset? DueAt,
-    bool Dismissed);
+    bool Dismissed,
+    // TFND-277: an earlier verdict on the same rule in the same file whose code has since changed.
+    // It does not apply — the judgement was about that code — but a reader should know someone
+    // looked before ("previously marked false positive by alice").
+    FindingTriage? Previously = null);
 
 /// <summary>
 /// The category's findings split the way the triage surface shows them: what still
@@ -34,7 +38,11 @@ public sealed record TriageRow(
 public sealed record TriageView(
     IReadOnlyList<TriageRow> Active,
     IReadOnlyList<TriageRow> Dismissed,
-    IReadOnlyList<FindingTriage> BlockedElsewhere);
+    IReadOnlyList<FindingTriage> BlockedElsewhere,
+    // TFND-277: verdicts in this category that match no finding of this build. A verdict is about
+    // specific code, so editing the flagged line (a new hash) leaves the old verdict behind rather
+    // than carrying it to code nobody judged. Listed so it is visibly stale, never silently gone.
+    IReadOnlyList<FindingTriage> NotInBuild);
 
 /// <summary>
 /// Triage of findings across builds (TFND-278, built to be reused by TFND-277).
@@ -57,7 +65,7 @@ public sealed class FindingTriageService(
             .Where(p => p.Id == projectId)
             .Select(p => new { p.GitHubRepository })
             .FirstOrDefaultAsync(ct);
-        if (project is null) return new TriageView([], [], []);
+        if (project is null) return new TriageView([], [], [], []);
 
         var cvIds = await categories.ResolveCvIdsAsync(projectId, commitSha, ct);
         var dupeIds = cvIds.Length == 0 ? [] : (await FindingDedupe.DuplicateIdsAsync(db, cvIds, ct)).ToArray();
@@ -78,20 +86,37 @@ public sealed class FindingTriageService(
 
         // History across the whole project, not just this build: "first seen" and "seen in
         // N builds" are what tell a reader whether this is new or has been sitting there.
+        //
+        // Aggregated in the database (TFND-277): a SAST category runs to hundreds of findings
+        // seen in a hundred builds — ~60k sightings for tamp-findings' Roslyn set — and this
+        // reloads after every verdict.
         var sightings = await (
             from f in db.Findings.AsNoTracking()
             join cv in db.ComponentVersions.AsNoTracking() on f.ComponentVersionId equals cv.Id
             where cv.ProjectId == projectId && hashes.Contains(f.Hash)
+            group new { cv.CommitSha, cv.CreatedAt } by f.Hash into g
+            select new
+            {
+                Hash = g.Key,
+                First = g.Min(x => x.CreatedAt),
+                Seen = g.Select(x => x.CommitSha).Distinct().Count(),
+            })
+            .ToListAsync(ct);
+        var firstAtByHash = sightings.ToDictionary(x => x.Hash, x => x.First);
+        // The commit of each first sighting: one row per (hash, earliest build), read back by date.
+        var earliest = sightings.Select(x => x.First).Distinct().ToArray();
+        var firstCommits = await (
+            from f in db.Findings.AsNoTracking()
+            join cv in db.ComponentVersions.AsNoTracking() on f.ComponentVersionId equals cv.Id
+            where cv.ProjectId == projectId && hashes.Contains(f.Hash) && earliest.Contains(cv.CreatedAt)
             select new { f.Hash, cv.CommitSha, cv.CreatedAt })
             .ToListAsync(ct);
-        var history = sightings
-            .GroupBy(s => s.Hash)
-            .ToDictionary(g => g.Key, g =>
-            {
-                var first = g.MinBy(s => s.CreatedAt)!;
-                return (first.CreatedAt, first.CommitSha,
-                    Seen: g.Select(s => s.CommitSha ?? s.CreatedAt.ToString("O")).Distinct().Count());
-            });
+        var firstCommitByHash = firstCommits
+            .Where(x => firstAtByHash.TryGetValue(x.Hash, out var at) && at == x.CreatedAt)
+            .GroupBy(x => x.Hash)
+            .ToDictionary(g => g.Key, g => g.First().CommitSha);
+        var history = sightings.ToDictionary(x => x.Hash, x =>
+            (x.First, firstCommitByHash.GetValueOrDefault(x.Hash), Seen: Math.Max(1, x.Seen)));
 
         var verdicts = await db.FindingTriages.AsNoTracking()
             .Where(t => t.ProjectId == projectId)
@@ -123,6 +148,24 @@ public sealed class FindingTriageService(
             .ToList();
 
         var inBuild = rows.Select(r => r.Key).ToHashSet();
+
+        // Verdicts this build carries no finding for — the flagged code was edited (a new hash) or
+        // fixed. Blocks are listed separately: they still hold the gate.
+        var notInBuild = verdicts
+            .Where(t => t.Category == category && t.State != TriageState.Open && !TriageRules.Blocks(t.State))
+            .Where(t => !inBuild.Contains(new TriageKey(t.Scanner, t.RuleId, t.Hash)))
+            .OrderByDescending(t => t.SetAt)
+            .ToList();
+        // An open row with no verdict of its own, whose rule a person already judged in the same
+        // file: the code changed under the mark. Newest verdict wins.
+        var lapsed = notInBuild.Where(t => t.FilePath is not null).ToList();
+        rows = rows
+            .Select(r => r.State == TriageState.Open && r.SetBy is null && r.FilePath is { } fp
+                         && lapsed.FirstOrDefault(t => t.Scanner == r.Key.Scanner && t.RuleId == r.Key.RuleId
+                                                       && RepoPath.Matches(t.FilePath, fp)) is { } prior
+                ? r with { Previously = prior }
+                : r)
+            .ToList();
         var blockedElsewhere = verdicts
             .Where(t => t.Category == category && TriageRules.Blocks(t.State))
             .Where(t => !inBuild.Contains(new TriageKey(t.Scanner, t.RuleId, t.Hash)))
@@ -132,7 +175,23 @@ public sealed class FindingTriageService(
         return new TriageView(
             rows.Where(r => !r.Dismissed).ToList(),
             rows.Where(r => r.Dismissed).ToList(),
-            blockedElsewhere);
+            blockedElsewhere,
+            notInBuild);
+    }
+
+    /// <summary>
+    /// The stable identity of a finding of this project, from any build — so a link to a finding
+    /// (<c>?finding=&lt;id&gt;</c>) still opens it on a later build, where the same code is a new row.
+    /// </summary>
+    public async Task<TriageKey?> KeyOfAsync(Guid projectId, Guid findingId, CancellationToken ct = default)
+    {
+        var row = await (
+            from f in db.Findings.AsNoTracking()
+            join cv in db.ComponentVersions.AsNoTracking() on f.ComponentVersionId equals cv.Id
+            where f.Id == findingId && cv.ProjectId == projectId
+            select new { f.Scanner, f.RuleId, f.Hash })
+            .FirstOrDefaultAsync(ct);
+        return row is null ? null : new TriageKey(row.Scanner, row.RuleId, row.Hash);
     }
 
     /// <summary>
@@ -314,6 +373,47 @@ public static class TriageCoverage
             .Where(t => TriageRules.Dismisses(t.State, t.DueAt, now))
             .Select(t => (t.ProjectId, t.Scanner, t.RuleId, t.Hash))
             .ToHashSet();
+    }
+
+    /// <summary>
+    /// Withdraw every Won't fix whose expiry has passed (TFND-277): the verdict goes back to Open,
+    /// with a system audit entry naming whose acceptance ran out. Not saved here — the hourly
+    /// sweep saves it together with the rows it reopens, so the log and the state cannot part.
+    ///
+    /// Why flip the verdict rather than leave an expired WontFix for readers to interpret:
+    /// every reader would have to remember that a WontFix with a past date means "open", and
+    /// re-marking it Won't fix would be refused as "already marked". The person and reason are
+    /// kept in the new reason text and in the audit trail.
+    /// </summary>
+    public static async Task<IReadOnlyList<FindingTriage>> ExpireWontFixAsync(
+        FindingsDbContext db, AuditLog audit, DateTimeOffset asOf, CancellationToken ct)
+    {
+        var expired = await db.FindingTriages
+            .Where(t => t.State == TriageState.WontFix && t.DueAt != null && t.DueAt <= asOf)
+            .ToListAsync(ct);
+        if (expired.Count == 0) return expired;
+
+        var clients = await db.Projects.AsNoTracking()
+            .Where(p => expired.Select(t => t.ProjectId).Contains(p.Id))
+            .ToDictionaryAsync(p => p.Id, p => p.ClientId, ct);
+
+        foreach (var t in expired)
+        {
+            var by = t.SetByLogin;
+            var was = $"won't fix by {by} until {t.DueAt:yyyy-MM-dd}: {t.Reason}";
+            t.State = TriageState.Open;
+            t.Reason = was.Length <= 2048 ? "Expired — " + was : "Expired — " + was[..2030] + "…";
+            t.DueAt = null;
+            t.SetAt = asOf;
+            t.SetByUserId = Guid.Empty;
+            t.SetByLogin = "system";
+            audit.RecordSystem(AuditActions.FindingWontFixExpired, AuditClass.Risk,
+                ScopeTarget.Project(clients.GetValueOrDefault(t.ProjectId), t.ProjectId),
+                subjectId: t.Id, subjectKind: nameof(FindingTriage),
+                detail: $"{t.Scanner} {t.RuleId}{(t.FilePath is { } p ? " in " + p : "")} [{t.Category}]: "
+                        + $"won't fix → open — the acceptance by {by} expired. Was: {was}");
+        }
+        return expired;
     }
 
     /// <summary>Secret blocks on a project, oldest first — the verifiedSecrets gate's input.</summary>

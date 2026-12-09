@@ -28,8 +28,13 @@ public sealed class FindingCodeQuery(FindingsDbContext db)
     /// The code for one finding of <paramref name="projectId"/>, or null when there is no such finding in
     /// that project. The caller has already decided the user may see the project; a finding id from
     /// another project answers null rather than trusting the id.
+    ///
+    /// <paramref name="radius"/> is the context wanted either side of the flagged lines. The build
+    /// captures <see cref="SourceExcerpt.ContextRadius"/>; asking for more (the MCP get_finding tool
+    /// does) prefers the same commit's coverage copy when it holds the file, which can cut any width.
     /// </summary>
-    public async Task<FindingCode?> LoadAsync(Guid projectId, Guid findingId, CancellationToken ct = default)
+    public async Task<FindingCode?> LoadAsync(
+        Guid projectId, Guid findingId, int radius = SourceExcerpt.ContextRadius, CancellationToken ct = default)
     {
         var row = await (
             from f in db.Findings.AsNoTracking()
@@ -51,8 +56,9 @@ public sealed class FindingCodeQuery(FindingsDbContext db)
         // covered file it names. Needed for the coverage fallback and for the permalink.
         string? relative = row.FilePath is { } fp && RepoPath.IsRelative(fp) ? RepoPath.Normalize(fp) : null;
         (Guid Id, string Path)? covered = null;
+        var wider = radius > SourceExcerpt.ContextRadius;
         var needCoverage = row.FilePath is not null
-            && (row.CodeContext is null || (relative is null && row.GitHubRepository is not null));
+            && (row.CodeContext is null || wider || (relative is null && row.GitHubRepository is not null));
         if (needCoverage)
         {
             covered = await CoveredFileAsync(projectId, row.CvId, row.CommitSha, row.FilePath!, ct);
@@ -62,9 +68,13 @@ public sealed class FindingCodeQuery(FindingsDbContext db)
         var permalink = Permalink(row.GitHubRepository, row.CommitSha, relative, flagFrom, flagTo);
         var path = relative ?? row.FilePath;
 
-        if (row.CodeContext is { } ctx && row.CodeContextFirstLine is { } first)
-            return new FindingCode(path, row.Line, CodeOrigin.Ingested,
-                Number(SourceExcerpt.SplitLines(ctx), first, flagFrom, flagTo), permalink, row.CommitSha);
+        FindingCode? Ingested() =>
+            row.CodeContext is { } ctx && row.CodeContextFirstLine is { } first
+                ? new FindingCode(path, row.Line, CodeOrigin.Ingested,
+                    Number(SourceExcerpt.SplitLines(ctx), first, flagFrom, flagTo), permalink, row.CommitSha)
+                : null;
+
+        if (!wider && Ingested() is { } captured) return captured;
 
         if (covered is { } file && row.Line is { } line)
         {
@@ -72,18 +82,45 @@ public sealed class FindingCodeQuery(FindingsDbContext db)
                 .Where(s => s.Id == file.Id).Select(s => s.SourceText).SingleAsync(ct);
             var excerpt = string.IsNullOrEmpty(text)
                 ? null
-                : SourceExcerpt.Context(SourceExcerpt.SplitLines(text), line, flagTo);
+                : SourceExcerpt.Context(SourceExcerpt.SplitLines(text), line, flagTo, radius);
             if (excerpt is not null)
                 return new FindingCode(path, row.Line, CodeOrigin.CoverageSource,
                     Number(SourceExcerpt.SplitLines(excerpt.Text), excerpt.FirstLine, flagFrom, flagTo),
                     permalink, row.CommitSha);
         }
 
+        if (Ingested() is { } fallback) return fallback;
+
         if (row.Snippet is { Length: > 0 } snippet && row.Line is { } snippetLine)
             return new FindingCode(path, row.Line, CodeOrigin.SnippetOnly,
                 Number(SourceExcerpt.SplitLines(snippet), snippetLine, flagFrom, flagTo), permalink, row.CommitSha);
 
         return new FindingCode(path, row.Line, CodeOrigin.None, [], permalink, row.CommitSha);
+    }
+
+    /// <summary>
+    /// The full text of <paramref name="filePath"/> as a coverage report of <paramref name="commitSha"/>
+    /// recorded it, for the explorer's source viewer. Null commit = the project's newest build.
+    ///
+    /// Same commit, never "any build that covered a file of that name" (the defect TFND-276 found in
+    /// the explorer and the MCP context): the flagged line numbers belong to one tree, and another
+    /// build's copy of the file puts the marks on the wrong lines. The path is matched the way
+    /// findings and coverage disagree about it — a runner-absolute URI against a repo-relative path.
+    /// </summary>
+    public async Task<string?> CoveredFileTextAsync(
+        Guid projectId, string? commitSha, string filePath, CancellationToken ct = default)
+    {
+        var cv = await db.ComponentVersions.AsNoTracking()
+            .Where(v => v.ProjectId == projectId && (commitSha == null || v.CommitSha == commitSha))
+            .OrderByDescending(v => v.CreatedAt)
+            .Select(v => new { v.Id, v.CommitSha })
+            .FirstOrDefaultAsync(ct);
+        if (cv is null) return null;
+
+        var file = await CoveredFileAsync(projectId, cv.Id, cv.CommitSha, filePath, ct);
+        if (file is null) return null;
+        return await db.CoverageSourceFiles.AsNoTracking()
+            .Where(s => s.Id == file.Value.Id).Select(s => s.SourceText).SingleAsync(ct);
     }
 
     // A covered file of the same commit that names the finding's file. Every flavor of the commit is
