@@ -142,46 +142,8 @@ else
                         <p class="field__help">@_cves.Count known CVE@(_cves.Count == 1 ? "" : "s") across this build's SBOM components.</p>
                     }
 
-                    @* Scan history — the real per-build evidence: commit, when, the scanner + advisory DB
-                       it checked against, and the CVE count. A build with no SCA scan is flagged, so a
-                       zero can't read as clean. *@
-                    @if (_cveHistory.Count > 0)
-                    {
-                        <Card Padded="false">
-                            <div class="card-body">
-                                <h2 style="font-size: 14px; margin: 0 0 var(--space-2)">Scan history <span class="muted">· @WindowCaption(_cveHistory.Count, _cveHistoryPage?.Since, _cveHistoryPage?.Truncated ?? false)</span></h2>
-                                <table class="table table--rows">
-                                    <thead>
-                                        <tr>
-                                            <th>Commit</th><th>Scanned</th><th>Scanner</th>@if (ShowAdvisoryDb) { <th>Advisory DB</th> }<th class="align-end">CVEs</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        @foreach (var h in _cveHistory)
-                                        {
-                                            <tr>
-                                                <td><span class="mono">@Short(h.CommitSha)</span> <span class="muted">@h.BuiltAt.ToUniversalTime().ToString("yyyy-MM-dd HH:mm")</span></td>
-                                                <td>
-                                                    @if (h.Scanned)
-                                                    {
-                                                        <span style="color: var(--color-pass)">✓</span>
-                                                    }
-                                                    else
-                                                    {
-                                                        <span style="color: var(--color-high)">no scan</span>
-                                                    }
-                                                </td>
-                                                <td class="mono">@(h.Scanned ? $"{h.ScannerTool} {h.ScannerVersion}".Trim() : "—")</td>
-                                                @if (ShowAdvisoryDb) { <td class="mono muted">@(DbSummary(h.Notes) ?? "—")</td> }
-                                                <td class="align-end mono">@(h.Scanned ? h.CveCount.ToString() : "—")</td>
-                                            </tr>
-                                        }
-                                    </tbody>
-                                </table>
-                                <p class="field__help">One row per commit, all of its builds together. Each is the SCA scan behind that commit's CVE result — provenance (scanner + advisory DB), not just that a scan happened.</p>
-                            </div>
-                        </Card>
-                    }
+                    @* Scan history, one row per commit; click one for its rescans and scan receipts (TFND-272). *@
+                    <Tamp.Findings.Web.Components.Category.CveScanHistory ProjectId="_project.ProjectId" Page="_cveHistoryPage" />
                 }
                 else if (Key == "coverage")
                 {
@@ -1059,10 +1021,6 @@ else
     private Tamp.Findings.Application.Risk.CommitHistoryPage<Tamp.Findings.Application.Risk.CveScanHistoryRow>? _cveHistoryPage;
     private IReadOnlyList<Tamp.Findings.Application.Risk.EcosystemCount> _scaScope = [];
 
-    // The column exists only when a receipt says which advisory DB it checked; a column that is
-    // blank on every row reads as missing data rather than as "the scanner doesn't report this".
-    private bool ShowAdvisoryDb => _cveHistory.Any(h => !string.IsNullOrWhiteSpace(DbSummary(h.Notes)));
-
     // "Last CVEs seen: 5 on 2026-10-13 (bea23a3), cleared by 9f1c2d0 on 2026-10-14." — proof the
     // pipeline catches things, from the per-commit history (newest first).
     private string TrackRecord()
@@ -1453,23 +1411,6 @@ else
         {
             _resolveBusyPurl = null;
         }
-    }
-
-    // Pull the advisory-DB provenance out of the receipt notes ("db=grype-db/v6.1.9; db_built=…") into
-    // a compact "grype-db/v6.1.9 · 2026-09-29". Falls back to the raw notes when it's not that shape.
-    private static string? DbSummary(string? notes)
-    {
-        if (string.IsNullOrWhiteSpace(notes)) return null;
-        string? Tok(string k) => notes.Split(';')
-            .Select(s => s.Trim())
-            .FirstOrDefault(s => s.StartsWith(k + "=", StringComparison.OrdinalIgnoreCase))?.Split('=', 2)[1];
-        var db = Tok("db");
-        var built = Tok("db_built");
-        if (db is null && built is null)
-            return notes.Length > 44 ? notes[..44] + "…" : notes;
-        var when = built is not null && DateTimeOffset.TryParse(built, out var dt)
-            ? dt.ToUniversalTime().ToString("yyyy-MM-dd") : built;
-        return string.Join(" · ", new[] { db, when }.Where(x => !string.IsNullOrWhiteSpace(x)));
     }
 
     private static string SourceHint(string key) => key switch

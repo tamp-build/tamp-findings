@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Tamp.Findings.Api.Ingest.Raw;
 using Tamp.Findings.Data;
+using Tamp.Findings.Domain.Values;
 
 namespace Tamp.Findings.Api.Endpoints;
 
@@ -16,7 +17,7 @@ public static class RawArtifactEndpoints
            .WithSummary("List the raw report files stored for a build (componentVersionId) — metadata only, newest first.");
         app.MapGet("/raw-artifacts/{id:guid}", DownloadAsync)
            .WithName("DownloadRawArtifact")
-           .WithSummary("Download one stored raw report file (the original .trx/cobertura/opencover/junit) by id. Requires componentVersionId for the visibility boundary.");
+           .WithSummary("Download one stored raw report file (the original .trx/cobertura/opencover/junit, or a scanner's own output such as osv-scanner JSON) by id. Requires componentVersionId for the visibility boundary.");
         return app;
     }
 
@@ -38,8 +39,10 @@ public static class RawArtifactEndpoints
             .FirstOrDefaultAsync(x => x.Id == id && x.ComponentVersionId == componentVersionId, ct);
         if (a is null) return Results.NotFound();
         var raw = RawArtifactStore.Gunzip(a.CompressedBytes);
-        var name = a.FileName ?? $"{a.Kind}-{a.Format}.xml".ToLowerInvariant();
-        return Results.File(raw, "application/xml", fileDownloadName: name);
+        // Scan output (TFND-272) is JSON; the test and coverage reports are XML.
+        var json = a.Kind == RawArtifactKind.ScanOutput;
+        var name = a.FileName ?? $"{a.Kind}-{a.Format}.{(json ? "json" : "xml")}".ToLowerInvariant();
+        return Results.File(raw, json ? "application/json" : "application/xml", fileDownloadName: name);
     }
 }
 

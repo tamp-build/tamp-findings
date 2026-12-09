@@ -1,0 +1,153 @@
+@* CVE scan history (TFND-271 rows, TFND-272 runs + receipts). One row per commit; a commit's daily
+   rescans are summarised on its row ("scanned 6× Dec 3 – Dec 8, all clean") because rescanning unchanged
+   code is how a CVE published after it shipped gets caught. Clicking a scanned row opens its runs and the
+   receipt of the latest one; clicking a run switches the receipt. Run data loads in this component's own
+   DI scope. *@
+@using Microsoft.Extensions.DependencyInjection
+@using Tamp.Findings.Application.ScanRuns
+@inject IServiceScopeFactory Scopes
+
+@if (Page is { Rows.Count: > 0 } page)
+{
+    var cols = ShowAdvisoryDb ? 6 : 5;
+    <Card Padded="false">
+        <div class="card-body">
+            <h2 style="font-size: 14px; margin: 0 0 var(--space-2)">Scan history <span class="muted">· @Caption(page)</span></h2>
+            <table class="table table--rows">
+                <thead>
+                    <tr>
+                        <th>Commit</th><th>Scanned</th><th>Scans</th><th>Scanner</th>@if (ShowAdvisoryDb) { <th>Advisory DB</th> }<th class="align-end">CVEs</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var h in page.Rows)
+                    {
+                        var sha = h.CommitSha ?? "";
+                        var runs = _runs.GetValueOrDefault(sha);
+                        var open = h.Scanned && _open == sha;
+                        <tr class="@(open ? "is-selected" : null)" style="@(h.Scanned ? null : "cursor: default")"
+                            @onclick="() => Toggle(h)" title="@(h.Scanned ? "Show this commit's scan receipts" : null)">
+                            <td><span class="mono">@Short(h.CommitSha)</span> <span class="muted">@h.BuiltAt.ToUniversalTime().ToString("yyyy-MM-dd HH:mm")</span></td>
+                            <td>
+                                @if (h.Scanned)
+                                {
+                                    <span style="color: var(--color-pass)">✓</span>
+                                }
+                                else
+                                {
+                                    <span style="color: var(--color-high)">no scan</span>
+                                }
+                            </td>
+                            <td class="muted">@(runs?.Summary() ?? "—")</td>
+                            <td class="mono">@(h.Scanned ? $"{h.ScannerTool} {h.ScannerVersion}".Trim() : "—")</td>
+                            @if (ShowAdvisoryDb) { <td class="mono muted">@(DbSummary(h.Notes) ?? "—")</td> }
+                            <td class="align-end mono">@(h.Scanned ? h.CveCount.ToString() : "—")</td>
+                        </tr>
+                        @if (open)
+                        {
+                            <tr style="cursor: default; background: transparent">
+                                <td colspan="@cols" style="padding: var(--space-2) var(--space-3)">
+                                    @if (runs is { Runs.Count: > 1 })
+                                    {
+                                        <p class="field__help" style="margin: 0 0 var(--space-1)">@runs.Runs.Count scans of this commit, newest first — each one is its own record.</p>
+                                        <table class="table table--rows" style="margin-bottom: var(--space-2)">
+                                            <thead>
+                                                <tr><th>Ran</th><th>Scanner</th><th>Build</th><th>Result</th><th class="align-end">Packages</th><th>Raw output</th></tr>
+                                            </thead>
+                                            <tbody>
+                                                @foreach (var r in runs.Runs)
+                                                {
+                                                    <tr class="@(r.Id == _run ? "is-selected" : null)" @onclick="() => _run = r.Id" @onclick:stopPropagation="true">
+                                                        <td class="mono">@r.CompletedAt.ToUniversalTime().ToString("yyyy-MM-dd HH:mm")</td>
+                                                        <td class="mono">@(r.ToolName ?? r.Scanner.ToString())</td>
+                                                        <td class="mono muted">@(r.Flavor ?? "—")</td>
+                                                        <td class="mono">@Result(r)</td>
+                                                        <td class="mono align-end">@(r.PackagesScanned?.ToString("N0") ?? "—")</td>
+                                                        <td class="muted">@(r.HasRawOutput ? "kept" : r.RawOutputPruned ? "pruned" : "not retained")</td>
+                                                    </tr>
+                                                }
+                                            </tbody>
+                                        </table>
+                                    }
+                                    @if (_run is { } runId)
+                                    {
+                                        <ScanReceiptPanel ProjectId="ProjectId" RunId="runId" />
+                                    }
+                                    else
+                                    {
+                                        <p class="field__help" style="margin: 0">No run record for this commit's scan.</p>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+            <p class="field__help">One row per commit, all of its builds together. Each is the SCA scan behind that commit's CVE result — provenance (scanner + advisory DB), not just that a scan happened. Click a scanned commit for its receipts.</p>
+        </div>
+    </Card>
+}
+
+@code {
+    [Parameter, EditorRequired] public Guid ProjectId { get; set; }
+    [Parameter] public Tamp.Findings.Application.Risk.CommitHistoryPage<Tamp.Findings.Application.Risk.CveScanHistoryRow>? Page { get; set; }
+
+    private IReadOnlyDictionary<string, CommitScanRuns> _runs = new Dictionary<string, CommitScanRuns>();
+    private object? _loadedFor;
+    private string? _open;
+    private Guid? _run;
+
+    // The column exists only when a receipt says which advisory DB it checked; a column that is
+    // blank on every row reads as missing data rather than as "the scanner doesn't report this".
+    private bool ShowAdvisoryDb => Page?.Rows.Any(h => !string.IsNullOrWhiteSpace(DbSummary(h.Notes))) ?? false;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Page is null || ReferenceEquals(_loadedFor, Page)) return;
+        _loadedFor = Page;
+        var shas = Page.Rows.Where(r => r.Scanned && r.CommitSha is not null).Select(r => r.CommitSha!).ToArray();
+        using var scope = Scopes.CreateScope();
+        _runs = await scope.ServiceProvider.GetRequiredService<ScanRunQuery>()
+            .CommitRunsAsync(ProjectId, shas, ScanRunQuery.Sca);
+    }
+
+    private void Toggle(Tamp.Findings.Application.Risk.CveScanHistoryRow h)
+    {
+        if (!h.Scanned) return;
+        if (_open == h.CommitSha) { _open = null; _run = null; return; }
+        _open = h.CommitSha;
+        _run = _runs.GetValueOrDefault(h.CommitSha ?? "")?.Runs[0].Id;   // the latest run's receipt
+    }
+
+    private static string Result(RunRow r) =>
+        r.Status != ScanRunStatus.Succeeded ? $"{r.Status}{(r.ExitCode is { } e ? $" (exit {e})" : "")}"
+        : r.FindingsCount == 0 ? "clean" : $"{r.FindingsCount} reported";
+
+    // "14 commits · Sep 9 → Dec 8": a history with no stated span reads as "all of it" (TFND-271).
+    private static string Caption(Tamp.Findings.Application.Risk.CommitHistoryPage<Tamp.Findings.Application.Risk.CveScanHistoryRow> p)
+    {
+        var from = p.Since.ToUniversalTime().ToString("MMM d", System.Globalization.CultureInfo.InvariantCulture);
+        var to = DateTimeOffset.UtcNow.ToString("MMM d", System.Globalization.CultureInfo.InvariantCulture);
+        var n = p.Rows.Count == 1 ? "1 commit" : $"{p.Rows.Count} commits";
+        return p.Truncated ? $"newest {n} · {from} → {to} (window holds more)" : $"{n} · {from} → {to}";
+    }
+
+    private static string Short(string? sha) => sha is { Length: > 7 } ? sha[..7] : (sha ?? "—");
+
+    // Receipt notes carry "db=…; db_built=…" when the scanner reports its advisory DB (Grype), and
+    // osv-scanner's run receipt carries "db=osv.dev API (live query)" (TFND-272).
+    private static string? DbSummary(string? notes)
+    {
+        if (string.IsNullOrWhiteSpace(notes)) return null;
+        string? Tok(string k) => notes.Split(';')
+            .Select(s => s.Trim())
+            .FirstOrDefault(s => s.StartsWith(k + "=", StringComparison.OrdinalIgnoreCase))?.Split('=', 2)[1];
+        var db = Tok("db");
+        var built = Tok("db_built");
+        if (db is null && built is null)
+            return notes.Length > 44 ? notes[..44] + "…" : notes;
+        var when = built is not null && DateTimeOffset.TryParse(built, out var dt)
+            ? dt.ToUniversalTime().ToString("yyyy-MM-dd") : built;
+        return string.Join(" · ", new[] { db, when }.Where(x => !string.IsNullOrWhiteSpace(x)));
+    }
+}

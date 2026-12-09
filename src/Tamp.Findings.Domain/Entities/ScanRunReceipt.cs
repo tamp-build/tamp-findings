@@ -9,7 +9,10 @@ namespace Tamp.Findings.Domain.Entities;
 // the grey "never scanned" affordance.
 //
 // Replace-on-ingest: one row per (ComponentVersionId, Scanner). Re-ingest
-// of the same scanner against the same CV overwrites the prior receipt.
+// of the same scanner against the same CV overwrites the prior receipt —
+// it is the "latest run" view the gates and dashboards read. Every run is
+// also kept as its own ScanRun (TFND-272); LatestRunId points at the one
+// this receipt currently mirrors.
 public sealed class ScanRunReceipt
 {
     public Guid Id { get; set; } = Guid.NewGuid();
@@ -32,6 +35,10 @@ public sealed class ScanRunReceipt
     public string? GateDetails { get; set; }
 
     public DateTimeOffset IngestedAt { get; set; } = DateTimeOffset.UtcNow;
+
+    // The ScanRun this receipt mirrors (TFND-272). Null only for a receipt written by something other
+    // than the scan-runs ingest (test seeds); readers fall back to the receipt itself.
+    public Guid? LatestRunId { get; set; }
 
     public ComponentVersion? ComponentVersion { get; set; }
 }

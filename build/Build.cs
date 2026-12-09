@@ -15,6 +15,8 @@ using Tamp.TruffleHog.V3;
 using SyftCli = Tamp.Syft.Syft;
 using TrufflehogCli = Tamp.TruffleHog.V3.TruffleHog;
 using OpenGrepCli = Tamp.OpenGrep.OpenGrep;
+using Tamp.OsvScanner.V2;
+using OsvScannerCli = Tamp.OsvScanner.V2.OsvScanner;
 using Tamp.Eslint.V9;
 using EslintCli = Tamp.Eslint.V9.Eslint;
 using Tamp.AxeCore;
@@ -207,6 +209,78 @@ class Build : SecurityPipelineBuild
                 .AddExclude("./.git")
                 .SetWorkingDirectory(RootDirectory));
         });
+
+    // TFND-272: osv-scanner's native JSON is the receipt of the SCA run — every package it checked
+    // (--all-packages), the lockfile/SBOM it read, each vulnerability with aliases and severity. The
+    // pipeline's SARIF lists only hits, so a clean SARIF could not say what was checked. The SARIF leg
+    // stays exactly as the base target runs it (findings, the vulnerability upsert and the pipeline's
+    // own publish stage all read it); the JSON leg runs first and never fails the target itself.
+    //
+    // Two invocations, because osv-scanner writes one format per run: the two query osv.dev seconds
+    // apart, so in principle an advisory published in between could appear in one and not the other.
+    // Upstream gaps (for a TAM ticket): Tamp.OsvScanner.V2 has no setter for --all-packages (appended
+    // to the plan below), no way to emit JSON and SARIF from one run, and reports no run metadata
+    // (start/end, exit code, advisory source), which is why this target writes its own sidecar.
+    AbsolutePath SecurityCveJsonFile => SecurityArtifactsDir / "cve.osv.json";
+    AbsolutePath SecurityCveRunFile => SecurityArtifactsDir / "cve.osv.run.json";
+
+    protected override Target SecurityScanCveSbom => _ => _
+        .Description($"Cross-ecosystem SCA: osv-scanner against {nameof(SecuritySbomFile)} → {nameof(SecuritySarifCveFile)}, plus its JSON receipt (every package checked) → cve.osv.json.")
+        .DependsOn(nameof(Sbom))
+        // Assured like the base target (#151 collect stage): one scanner failing must not suppress the
+        // others' evidence.
+        .AssuredAfterFailure()
+        .Executes(() =>
+        {
+            SecurityArtifactsDir.CreateDirectory();
+            RecordOsvJsonRun();
+            return OsvScannerCli.ScanSource(s => s
+                .SetSbomFile(SecuritySbomFile)
+                .SetOutputFile(SecuritySarifCveFile)
+                .SetFormat(OsvScannerFormat.Sarif)
+                .SetAllowNoLockfiles(true)
+                .SetWorkingDirectory(RootDirectory));
+        });
+
+    void RecordOsvJsonRun()
+    {
+        // A stale receipt from an earlier run must not be posted as this one's.
+        SecurityCveJsonFile.DeleteFile();
+        SecurityCveRunFile.DeleteFile();
+
+        var plan = OsvScannerCli.ScanSource(s => s
+            .SetSbomFile(SecuritySbomFile)
+            .SetOutputFile(SecurityCveJsonFile)
+            .SetFormat(OsvScannerFormat.Json)
+            .SetAllowNoLockfiles(true)
+            .SetWorkingDirectory(RootDirectory));
+        plan = plan with { Arguments = [.. plan.Arguments, "--all-packages"] };   // no wrapper setter (see above)
+
+        var started = DateTimeOffset.UtcNow;
+        int exit;
+        try { exit = ProcessRunner.Execute(plan); }
+        catch (System.ComponentModel.Win32Exception ex)
+        {
+            Console.WriteLine($"[security] osv-scanner JSON receipt not produced: {ex.Message}");
+            return;
+        }
+        var completed = DateTimeOffset.UtcNow;
+
+        string? version = null;
+        try
+        {
+            var v = ProcessRunner.Capture(new CommandPlan { Executable = "osv-scanner", Arguments = ["--version"] });
+            // "osv-scanner version: 2.3.8"
+            version = v.Lines.Select(l => l.Text).FirstOrDefault(t => t.StartsWith("osv-scanner version:", StringComparison.OrdinalIgnoreCase))
+                ?.Split(':', 2)[1].Trim();
+        }
+        catch (System.ComponentModel.Win32Exception) { /* the scan above already ran; the version is a nicety */ }
+
+        OsvScannerRunReceipt.Write(SecurityCveRunFile, new OsvScannerRunReceipt.Sidecar(
+            started, completed, exit, "osv-scanner " + string.Join(' ', plan.Arguments), version,
+            OsvScannerRunReceipt.LiveAdvisorySource));
+        Console.WriteLine($"[security] osv-scanner JSON receipt → {SecurityCveJsonFile.Value} (exit {exit}, {(completed - started).TotalSeconds:F1}s)");
+    }
 
     // TAM-262 update: OpenGrep v1.22.0 (2026-05-19) ships an official
     // standalone Windows binary + install.ps1; resolves as `opengrep` once
@@ -1228,6 +1302,9 @@ class Build : SecurityPipelineBuild
                 .GroupBy(r => r.Scanner)
                 .Select(g => g.OrderByDescending(r => r.CompletedAt).First())
                 .ToList();
+            // TFND-272: the osv-scanner receipt carries the run itself — real times, exit code, and
+            // the raw JSON, which the server keeps as the scan's receipt and parses.
+            dedup = OsvScannerRunReceipt.Attach(dedup, SecurityCveJsonFile.Value, SecurityCveRunFile.Value);
             // Receipts represent the build cycle, not the flavor. A single
             // OpenGrep run scans both src/ AND web/src/; splitting by
             // flavor (so ESLint went to web, OpenGrep went to net10)
@@ -1251,6 +1328,14 @@ class Build : SecurityPipelineBuild
                     Actor: ctx.Actor);
                 var resp = await client.PostScanRunsAsync(payload);
                 Console.WriteLine($"[ingest] ScanRuns   → {resp.GetProperty("receiptsUpserted")} receipt(s) ({string.Join(", ", dedup.Select(r => $"{r.Scanner}={r.FindingsCount}"))})");
+                // What became of each run's raw output, as the server reports it — "too-large" or a
+                // parse error here means the receipt view will have no package list for this scan.
+                if (resp.TryGetProperty("runs", out var runs) && runs.ValueKind == JsonValueKind.Array)
+                    foreach (var run in runs.EnumerateArray())
+                        if (run.GetProperty("rawOutput").GetString() is { } raw && raw != "none")
+                            Console.WriteLine($"[ingest] ScanRun    → {run.GetProperty("scanner")} raw output {raw}"
+                                + (run.TryGetProperty("packagesScanned", out var p) && p.ValueKind == JsonValueKind.Number ? $", {p.GetInt32()} packages" : "")
+                                + (run.TryGetProperty("rawParseError", out var e) && e.ValueKind == JsonValueKind.String ? $" — did not parse: {e.GetString()}" : ""));
             }
             else
             {
