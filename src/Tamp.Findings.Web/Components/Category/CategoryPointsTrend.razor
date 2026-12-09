@@ -1,0 +1,77 @@
+@* A category's points cost over the commit window (TFND-269) — what the category-detail
+   "points cost · last N builds" sparkline became: dated, time-spaced, scaled.
+
+   Loads in its OWN DI scope: it sits inside the interactive CategoryDetail circuit, whose
+   shared DbContext may be mid-query (the Blazor Server scope rule). *@
+@using Microsoft.Extensions.DependencyInjection
+@inject IServiceScopeFactory Scopes
+
+<Card>
+    <div class="row row--between">
+        <div>
+            <div class="kicker">points cost · last @Days days</div>
+            <div class="cathero__points" style="color: @Tone(Delta)">
+                @Current.ToString("F1")<span class="cathero__max">/ @Max.ToString("F0")</span>
+            </div>
+        </div>
+    </div>
+    @if (_trend is null)
+    {
+        <p class="muted">Loading trend…</p>
+    }
+    else
+    {
+        <DatedTrend Series="_series" Height="96" AriaLabel="@($"{Label} points cost")" HighlightSha="@HighlightSha"
+                    Note="@(_trend.Unscored > 0 ? $"{_trend.Unscored} more not yet scored" : null)"
+                    EmptyText="@($"No scored commits in the last {Days} days")">
+            <Summary>
+                @if (_points.Count >= 2)
+                {
+                    <span class="mono" style="color: @Tone(Delta)">@Arrow(Delta) @(Math.Abs(Delta) < 0.05 ? "flat" : (Delta > 0 ? "+" : "−") + Math.Abs(Delta).ToString("F1")) since @_points[0].At.ToUniversalTime().ToString("MMM d", System.Globalization.CultureInfo.InvariantCulture)</span>
+                }
+            </Summary>
+        </DatedTrend>
+    }
+    <p class="field__help">Lower is better — this is the points this category cost the score. A fall across the window is an improvement; a rise is a regression.</p>
+</Card>
+
+@code {
+    [Parameter, EditorRequired] public Guid ProjectId { get; set; }
+    /// <summary>The policy category key (e.g. "sast").</summary>
+    [Parameter, EditorRequired] public string Key { get; set; } = "";
+    [Parameter] public string Label { get; set; } = "";
+    /// <summary>The build on screen: its points and the category ceiling.</summary>
+    [Parameter] public double Current { get; set; }
+    [Parameter] public double Max { get; set; }
+    [Parameter] public string? HighlightSha { get; set; }
+
+    private static int Days => (int)CommitHistory.DefaultWindow.TotalDays;
+
+    private ProjectTrend? _trend;
+    private IReadOnlyList<TrendDatum> _points = [];
+    private IReadOnlyList<TrendSeries> _series = [];
+    private (Guid, string)? _loadedFor;
+
+    private double Delta => _points.Count >= 2 ? _points[^1].Value - _points[0].Value : 0;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_loadedFor == (ProjectId, Key)) return;
+        _loadedFor = (ProjectId, Key);
+        using var scope = Scopes.CreateScope();
+        _trend = await scope.ServiceProvider.GetRequiredService<ProjectTrendQuery>().LoadAsync(ProjectId);
+        // A commit whose snapshot has no entry for this category (disabled in the policy at the
+        // time, say) is absent from the line rather than drawn as zero.
+        _points = _trend.Points
+            .Where(p => p.Breakdown is not null && p.Breakdown.ContainsKey(Key))
+            .Select(p => new TrendDatum(p.BuiltAt, p.CommitSha, p.Breakdown![Key]))
+            .ToArray();
+        _series = [new TrendSeries("Points", "var(--dt-series-1)", _points)];
+    }
+
+    private static string Tone(double delta) =>
+        Math.Abs(delta) < 0.05 ? "var(--color-neutral-600)"
+        : delta < 0 ? "var(--color-band-green)" : "var(--color-band-red)";
+
+    private static string Arrow(double delta) => Math.Abs(delta) < 0.05 ? "—" : delta < 0 ? "▼" : "▲";
+}

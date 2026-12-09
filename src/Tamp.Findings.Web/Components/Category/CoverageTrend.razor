@@ -1,0 +1,99 @@
+@* Coverage % over the commit window (TFND-280), directly under the headline cards.
+
+   The page used to carry only the generic "points cost · last 6 builds" sparkline, at the
+   very bottom under ~400 rows of the coverage tree, plotting score penalty rather than the
+   percentage a reader of this page came for, with no dates. This plots line % and branch %
+   per canonical commit on a real 0–100% axis, with the lines the gates judge against.
+
+   Own DI scope, like every data-loading child of an interactive page. *@
+@using Microsoft.Extensions.DependencyInjection
+@inject IServiceScopeFactory Scopes
+
+<Card>
+    <div class="kicker">Coverage · last @Days days</div>
+    @if (_trend is null)
+    {
+        <p class="muted">Loading trend…</p>
+    }
+    else
+    {
+        <DatedTrend Series="_series" References="_refs" YMin="0" YMax="100" Unit="%" Height="140"
+                    AriaLabel="Coverage" HighlightSha="@CommitSha" Note="@_note"
+                    EmptyText="@($"No coverage ingested on main in the last {Days} days")" />
+        @if (_refNote is not null)
+        {
+            <p class="field__help">@_refNote</p>
+        }
+    }
+</Card>
+
+@code {
+    [Parameter, EditorRequired] public ProjectRef Project { get; set; } = default!;
+    /// <summary>The build on screen — ringed on the chart, and the build the regression line is drawn for.</summary>
+    [Parameter] public string? CommitSha { get; set; }
+
+    private static int Days => (int)CommitHistory.DefaultWindow.TotalDays;
+
+    private ProjectTrend? _trend;
+    private IReadOnlyList<TrendSeries> _series = [];
+    private IReadOnlyList<TrendReference> _refs = [];
+    private string? _note;
+    private string? _refNote;
+    private (Guid, string?)? _loadedFor;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_loadedFor == (Project.ProjectId, CommitSha)) return;
+        _loadedFor = (Project.ProjectId, CommitSha);
+
+        using var scope = Scopes.CreateScope();
+        var sp = scope.ServiceProvider;
+        _trend = await sp.GetRequiredService<ProjectTrendQuery>().LoadAsync(Project.ProjectId);
+        // The MERGED gate set (ADR 0007) — the same thresholds the build is judged against.
+        var gates = await sp.GetRequiredService<Tamp.Findings.Application.Policy.PolicyResolver>()
+            .EffectiveGatesAsync(Project.ProjectId, Project.GatesConfig);
+
+        var measured = _trend.Points.Where(p => p.LinePercent is not null).ToArray();
+        _series =
+        [
+            new TrendSeries("Line %", "var(--dt-series-1)",
+                measured.Select(p => new TrendDatum(p.BuiltAt, p.CommitSha, p.LinePercent!.Value)).ToArray()),
+            new TrendSeries("Branch %", "var(--dt-series-2)",
+                measured.Where(p => p.BranchPercent is not null)
+                    .Select(p => new TrendDatum(p.BuiltAt, p.CommitSha, p.BranchPercent!.Value)).ToArray()),
+        ];
+
+        var unmeasured = _trend.Points.Count - measured.Length;
+        _note = unmeasured > 0 ? $"{unmeasured} more without coverage" : null;
+
+        var refs = new List<TrendReference>();
+        var notes = new List<string>();
+        if (gates.Gates.TryGetValue(GateKeys.CoverageFloor, out var floor) && floor.Enabled && floor.Threshold is { } f)
+        {
+            refs.Add(new TrendReference($"floor {f:0.#}%", f));
+            notes.Add($"Dashed lines are gate thresholds. The coverage floor fails any build whose line coverage is under {f:0.#}%.");
+        }
+        // coverageRegression is RELATIVE — current vs the commit before it — so its line belongs to
+        // one build: the one on screen, drawn at "prior minus the allowed drop".
+        if (gates.Gates.TryGetValue(GateKeys.CoverageRegression, out var reg) && reg.Enabled)
+        {
+            var allowed = reg.Threshold ?? 0;
+            var all = _trend.Points;
+            var at = CommitSha is { Length: > 0 } sha
+                ? all.ToList().FindLastIndex(p => p.CommitSha.StartsWith(sha, StringComparison.OrdinalIgnoreCase))
+                : all.Count - 1;
+            if (at > 0 && all[at - 1].LinePercent is { } prior)
+            {
+                var limit = Math.Max(0, prior - allowed);
+                refs.Add(new TrendReference($"regression limit {limit:0.#}%", limit));
+                notes.Add($"The regression gate allows a drop of {allowed:0.#}pp from the commit before this one ({all[at - 1].CommitSha[..Math.Min(7, all[at - 1].CommitSha.Length)]}, {prior:F1}%), so this build must reach {limit:0.#}%.");
+            }
+            else if (at == 0 || (at > 0 && all[at - 1].LinePercent is null))
+            {
+                notes.Add("The regression gate is on, but the commit before this one has no coverage to compare against.");
+            }
+        }
+        _refs = refs;
+        _refNote = notes.Count > 0 ? string.Join(" ", notes) : null;
+    }
+}

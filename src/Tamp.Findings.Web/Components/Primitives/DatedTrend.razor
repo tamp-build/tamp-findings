@@ -1,0 +1,313 @@
+@* Every trend in the product (TFND-269): one commit per point, x spaced by TIME, drawn as
+   a step (a commit's value stands until the next commit), the timeframe written down, the
+   y scale shown, and every point readable on hover.
+
+   It replaces Sparkline, which drew "+12.6 over 6 builds" with no dates, spaced points by
+   index (an 18-day gap and a 9-minute gap got the same width) and normalised min→max with
+   no scale (a 0.3-point wobble filled the full height). The window rule is the caller's —
+   every caller passes the CommitHistory window, so "N commits · Oct 13 → Dec 8" always
+   means the same thing.
+
+   Native SVG + CSS, no script: the lines are SVG in a 0–100 box stretched to the plot
+   (non-scaling strokes keep them 2px); dots, labels and tooltips are HTML positioned in
+   percent, so the chart is fluid and nothing distorts. Hover is pure CSS — each commit owns
+   a full-height column reaching halfway to its neighbours (so the pointer only has to be
+   nearest in x, never on a 2px line) — which also works where the page is not interactive.
+   The columns are not tab stops (a 100-commit chart would be 100 of them); the "Data"
+   table below is the keyboard and screen-reader route to every value. *@
+
+@if (_xs.Count == 0)
+{
+    <span class="muted dt__empty">@EmptyText</span>
+}
+else
+{
+    <figure class="dt @(Compact ? "dt--compact" : null)" style="@(Width is { } w ? $"width: {w}px" : null)"
+            role="group" aria-label="@AriaText">
+        @if (!Compact)
+        {
+            <figcaption class="dt__head">
+                @Summary
+                <span class="dt__caption mono">@CaptionText</span>
+                @if (Series.Count >= 2)
+                {
+                    @* Two or more series: a legend, so identity is never colour-matching alone. *@
+                    <span class="dt__legend">
+                        @foreach (var s in Series)
+                        {
+                            <span class="dt__key"><i style="background: @s.Color"></i>@s.Name</span>
+                        }
+                    </span>
+                }
+            </figcaption>
+        }
+
+        <div class="dt__frame">
+            @if (!Compact)
+            {
+                <div class="dt__yaxis mono" aria-hidden="true" style="height: @(Height)px">
+                    @foreach (var t in _ticks)
+                    {
+                        <span style="top: @P(TrendScale.Y(t, _lo, _hi))%">@Tick(t)</span>
+                    }
+                </div>
+            }
+            <div class="dt__col">
+                <div class="dt__plot" style="height: @(Height)px">
+                    <svg class="dt__svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+                        @if (!Compact)
+                        {
+                            @foreach (var t in _ticks)
+                            {
+                                var y = P(TrendScale.Y(t, _lo, _hi));
+                                <line class="dt__grid" x1="0" x2="100" y1="@y" y2="@y" vector-effect="non-scaling-stroke" />
+                            }
+                        }
+                        @foreach (var r in _refs)
+                        {
+                            <line class="dt__ref" x1="0" x2="100" y1="@P(r.Y)" y2="@P(r.Y)" vector-effect="non-scaling-stroke" />
+                        }
+                        @foreach (var s in _lines)
+                        {
+                            @if (s.Polyline is not null)
+                            {
+                                <polyline points="@s.Polyline" fill="none" stroke="@s.Color" stroke-width="@(Compact ? 1.5 : 2)"
+                                          stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke" />
+                            }
+                        }
+                    </svg>
+
+                    @foreach (var r in _refs)
+                    {
+                        <span class="dt__reflabel mono" style="top: @P(r.Y)%">@r.Label</span>
+                    }
+
+                    @* The newest value of each series carries a dot; the commit being viewed, when it
+                       is not the newest, carries a ring so the reader can find "this build". *@
+                    @foreach (var s in _lines)
+                    {
+                        <span class="dt__dot" style="left: @P(s.EndX)%; top: @P(s.EndY)%; background: @s.Color"></span>
+                    }
+                    @foreach (var h in _highlight)
+                    {
+                        <span class="dt__dot dt__dot--ring" style="left: @P(h.X)%; top: @P(h.Y)%; border-color: @h.Color"></span>
+                    }
+
+                    @foreach (var c in _columns)
+                    {
+                        <div class="dt__hit" style="left: @P(c.Left)%; width: @P(c.Width)%" aria-hidden="true">
+                            <span class="dt__xhair" style="left: @P(c.Offset)%"></span>
+                            @foreach (var v in c.Values)
+                            {
+                                <span class="dt__dot" style="left: @P(c.Offset)%; top: @P(v.Y)%; background: @v.Color"></span>
+                            }
+                            <div class="dt__tip @(c.FlipLeft ? "dt__tip--left" : null)"
+                                 style="@(c.FlipLeft ? $"right: {P(100 - c.Offset)}%" : $"left: {P(c.Offset)}%")">
+                                <div class="dt__tiphead mono">@Short(c.Sha) · @Stamp(c.At)</div>
+                                @foreach (var v in c.Values)
+                                {
+                                    <div class="dt__tiprow"><i style="background: @v.Color"></i><strong class="num">@Value(v.Value)</strong> <span>@v.Name</span></div>
+                                }
+                            </div>
+                        </div>
+                    }
+                </div>
+                <div class="dt__xaxis mono" aria-hidden="true">
+                    <span>@Day(_first)</span>
+                    @if (_xs.Count > 1)
+                    {
+                        <span>@Day(_last)</span>
+                    }
+                </div>
+            </div>
+        </div>
+
+        @if (Compact)
+        {
+            @* No caption row in a table cell; the timeframe still travels with the chart. *@
+        }
+        else if (ShowTable)
+        {
+            <details class="dt__table">
+                <summary>Data (@_xs.Count)</summary>
+                <table class="table table--rows">
+                    <thead>
+                        <tr>
+                            <th>Commit</th><th>Built (UTC)</th>
+                            @foreach (var s in Series)
+                            {
+                                <th class="align-end">@s.Name</th>
+                            }
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var c in Enumerable.Reverse(_columns))
+                        {
+                            <tr>
+                                <td class="mono">@Short(c.Sha)</td>
+                                <td class="mono muted">@c.At.ToUniversalTime().ToString("yyyy-MM-dd HH:mm", Inv)</td>
+                                @foreach (var s in Series)
+                                {
+                                    var v = c.Values.FirstOrDefault(x => x.Name == s.Name);
+                                    <td class="mono align-end">@(v is null ? "—" : Value(v.Value))</td>
+                                }
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </details>
+        }
+    </figure>
+}
+
+@code {
+    private static readonly System.Globalization.CultureInfo Inv = System.Globalization.CultureInfo.InvariantCulture;
+
+    /// <summary>The lines. Each carries only the commits it has a value for; the x axis is their union.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<TrendSeries> Series { get; set; } = [];
+    /// <summary>Thresholds to draw as labelled horizontal lines (gate floors and the like).</summary>
+    [Parameter] public IReadOnlyList<TrendReference> References { get; set; } = [];
+    /// <summary>Fixed y domain (e.g. 0–100 for a percentage). Both or neither; otherwise a rounded data range.</summary>
+    [Parameter] public double? YMin { get; set; }
+    [Parameter] public double? YMax { get; set; }
+    /// <summary>Appended to every value and tick ("%" for coverage).</summary>
+    [Parameter] public string Unit { get; set; } = "";
+    [Parameter] public int Decimals { get; set; } = 1;
+    /// <summary>Plot height in px. Width is fluid unless <see cref="Width"/> is set.</summary>
+    [Parameter] public int Height { get; set; } = 96;
+    [Parameter] public int? Width { get; set; }
+    /// <summary>Table-cell form: no axis gutter, caption or data table — dates under the ends and hover remain.</summary>
+    [Parameter] public bool Compact { get; set; }
+    [Parameter] public bool ShowTable { get; set; } = true;
+    /// <summary>The commit on screen, ringed when it is not the newest.</summary>
+    [Parameter] public string? HighlightSha { get; set; }
+    /// <summary>What the chart plots, for screen readers ("Risk score").</summary>
+    [Parameter] public string AriaLabel { get; set; } = "Trend";
+    /// <summary>Extra caption text, e.g. how many commits had no measurement.</summary>
+    [Parameter] public string? Note { get; set; }
+    /// <summary>Rendered before the caption — the caller's headline delta.</summary>
+    [Parameter] public RenderFragment? Summary { get; set; }
+    [Parameter] public string EmptyText { get; set; } = "No commits in the window";
+
+    private sealed record Line(string Name, string Color, string? Polyline, double EndX, double EndY);
+    private sealed record Ref(string Label, double Y);
+    private sealed record ColValue(string Name, string Color, double Value, double Y);
+    private sealed record Column(string Sha, DateTimeOffset At, double Left, double Width, double Offset, bool FlipLeft, IReadOnlyList<ColValue> Values);
+    private sealed record Mark(double X, double Y, string Color);
+
+    private List<(DateTimeOffset At, string Sha)> _xs = [];
+    private DateTimeOffset _first, _last;
+    private double _lo, _hi;
+    private IReadOnlyList<double> _ticks = [];
+    private List<Line> _lines = [];
+    private List<Ref> _refs = [];
+    private List<Column> _columns = [];
+    private List<Mark> _highlight = [];
+
+    protected override void OnParametersSet()
+    {
+        _xs = Series.SelectMany(s => s.Points)
+            .GroupBy(p => p.Sha)
+            .Select(g => (At: g.Min(p => p.At), Sha: g.Key))
+            .OrderBy(x => x.At)
+            .ToList();
+        _lines = []; _refs = []; _columns = []; _highlight = [];
+        if (_xs.Count == 0) return;
+
+        _first = _xs[0].At;
+        _last = _xs[^1].At;
+
+        var values = Series.SelectMany(s => s.Points.Select(p => p.Value)).Concat(References.Select(r => r.Value)).ToArray();
+        if (YMin is { } fixedLo && YMax is { } fixedHi)
+        {
+            (_lo, _hi) = (fixedLo, fixedHi);
+            _ticks = TrendScale.FixedTicks(fixedLo, fixedHi, Compact || Height < 80 ? 2 : 4);
+        }
+        else
+        {
+            (_lo, _hi, _ticks) = TrendScale.Nice(values.Min(), values.Max(), Height < 80 ? 2 : 3);
+        }
+
+        double X(DateTimeOffset at) => TrendScale.X(at, _first, _last);
+        double Y(double v) => TrendScale.Y(v, _lo, _hi);
+
+        foreach (var s in Series)
+        {
+            var pts = s.Points.OrderBy(p => p.At).ToArray();
+            if (pts.Length == 0) continue;
+            // Stepped, not interpolated: a commit's value stands until the next commit replaces
+            // it. A straight line from 95% on Nov 20 to 29% on Dec 8 drew a three-week decline
+            // that never happened; the step shows the cliff on the day it landed.
+            string? poly = null;
+            if (pts.Length >= 2)
+            {
+                var coords = new List<string>(pts.Length * 2) { $"{P(X(pts[0].At))},{P(Y(pts[0].Value))}" };
+                for (var i = 1; i < pts.Length; i++)
+                {
+                    var x = P(X(pts[i].At));
+                    coords.Add($"{x},{P(Y(pts[i - 1].Value))}");
+                    coords.Add($"{x},{P(Y(pts[i].Value))}");
+                }
+                poly = string.Join(" ", coords);
+            }
+            _lines.Add(new Line(s.Name, s.Color, poly, X(pts[^1].At), Y(pts[^1].Value)));
+        }
+        _refs = References.Select(r => new Ref(r.Label, Y(r.Value))).ToList();
+
+        var bySha = Series.ToDictionary(s => s.Name, s => s.Points.GroupBy(p => p.Sha).ToDictionary(g => g.Key, g => g.First().Value));
+        for (var i = 0; i < _xs.Count; i++)
+        {
+            var x = X(_xs[i].At);
+            var left = i == 0 ? 0 : (X(_xs[i - 1].At) + x) / 2;
+            var right = i == _xs.Count - 1 ? 100 : (x + X(_xs[i + 1].At)) / 2;
+            var width = right - left;
+            var offset = width < 1e-6 ? 50 : (x - left) / width * 100;
+            var vals = Series
+                .Where(s => bySha[s.Name].ContainsKey(_xs[i].Sha))
+                .Select(s => { var v = bySha[s.Name][_xs[i].Sha]; return new ColValue(s.Name, s.Color, v, Y(v)); })
+                .ToArray();
+            // Tooltips on the right half open leftward so they stay inside the chart. A compact
+            // chart is narrower than its tooltip, so there it always opens right, below the row.
+            _columns.Add(new Column(_xs[i].Sha, _xs[i].At, left, width, offset, !Compact && x > 55, vals));
+
+            if (HighlightSha is { Length: > 0 } hs && i < _xs.Count - 1
+                && _xs[i].Sha.StartsWith(hs, StringComparison.OrdinalIgnoreCase))
+            {
+                _highlight.AddRange(vals.Select(v => new Mark(x, v.Y, v.Color)));
+            }
+        }
+    }
+
+    private string CaptionText
+    {
+        get
+        {
+            var n = _xs.Count == 1 ? "1 commit" : $"{_xs.Count} commits";
+            var span = _xs.Count == 1 ? Day(_first) : $"{Day(_first)} → {Day(_last)}";
+            return Note is { Length: > 0 } note ? $"{n} · {span} · {note}" : $"{n} · {span}";
+        }
+    }
+
+    private string AriaText
+    {
+        get
+        {
+            var text = $"{AriaLabel}: {CaptionText}.";
+            foreach (var s in Series.Where(s => s.Points.Count > 0))
+            {
+                var pts = s.Points.OrderBy(p => p.At).ToArray();
+                text += $" {s.Name} {Value(pts[0].Value)} to {Value(pts[^1].Value)}, range {Value(pts.Min(p => p.Value))}–{Value(pts.Max(p => p.Value))}.";
+            }
+            return text;
+        }
+    }
+
+    // Invariant, fixed precision: these strings are coordinates, and a comma decimal would break the SVG.
+    private static string P(double v) => v.ToString("0.###", Inv);
+    private string Value(double v) => v.ToString("F" + Decimals, Inv) + Unit;
+    private string Tick(double v) => v.ToString(Math.Abs(v % 1) < 1e-9 ? "0" : "0.#", Inv) + Unit;
+    private static string Short(string sha) => sha.Length > 7 ? sha[..7] : sha;
+    private string Day(DateTimeOffset at) =>
+        at.ToUniversalTime().ToString(_first.Year != _last.Year ? "MMM d, yyyy" : "MMM d", Inv);
+    private static string Stamp(DateTimeOffset at) => at.ToUniversalTime().ToString("MMM d, yyyy HH:mm", Inv) + " UTC";
+}

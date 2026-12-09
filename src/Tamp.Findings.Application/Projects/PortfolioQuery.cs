@@ -28,12 +28,15 @@ public sealed class PortfolioQuery
     private readonly FindingsDbContext _db;
     private readonly RiskInputsBuilder _inputs;
     private readonly Risk.ScoringPolicyResolver _scoring;
+    private readonly ProjectTrendQuery _trends;
 
-    public PortfolioQuery(FindingsDbContext db, RiskInputsBuilder inputs, Risk.ScoringPolicyResolver scoring)
+    public PortfolioQuery(FindingsDbContext db, RiskInputsBuilder inputs, Risk.ScoringPolicyResolver scoring,
+        ProjectTrendQuery trends)
     {
         _db = db;
         _inputs = inputs;
         _scoring = scoring;
+        _trends = trends;
     }
 
     /// <summary>
@@ -83,16 +86,11 @@ public sealed class PortfolioQuery
                 rows.Add(new PortfolioRow(
                     project.Id, project.Name, project.ClientName,
                     Score: null, Band: null, Gates: null, LastBuild: null,
-                    Blocking: ["never ingested a build"], Trend: []));
+                    Blocking: ["never ingested a build"], Trend: null));
                 continue;
             }
 
-            // Resolve config AND name together — the trend reuses a snapshot only when its
-            // PolicyName matches, and the snapshot service names the policy the same way (both
-            // now go through ScoringPolicyResolver, so the compliance template drives the score).
-            var resolved = await _scoring.ForProjectAsync(project.Id, ct);
-            var config = resolved.Config;
-            var policyName = resolved.Name;
+            var config = (await _scoring.ForProjectAsync(project.Id, ct)).Config;
 
             var ids = await _db.ComponentVersions.AsNoTracking()
                 .Where(cv => cv.CommitSha == latest.CommitSha
@@ -105,7 +103,8 @@ public sealed class PortfolioQuery
             var gates = GateEvaluator.Evaluate(
                 project.GatesConfig ?? new ProjectGatesConfig(), inputs, result.Score, prior: null, priorScore: null);
 
-            var trend = await ComputeTrendAsync(project.Id, config, policyName, now, ct);
+            // The same dated, time-windowed trend the hub draws (TFND-269).
+            var trend = await _trends.LoadAsync(project.Id, ct: ct);
 
             rows.Add(new PortfolioRow(
                 project.Id, project.Name, project.ClientName,
@@ -121,69 +120,6 @@ public sealed class PortfolioQuery
             .ThenByDescending(r => r.Ship == ShipState.Blocked)
             .ThenByDescending(r => r.Score ?? 0)
             .ToArray();
-    }
-
-    /// <summary>
-    /// Cap on trend points shown per project. A persisted per-build snapshot
-    /// (TFND-176) means most points are now a cheap lookup; only builds without
-    /// a current-policy snapshot fall back to a live RiskInputs + scorer pass,
-    /// so this cap bounds that worst case rather than every point.
-    /// </summary>
-    private const int TrendMaxPoints = 12;
-
-    /// <summary>
-    /// Scores of the recent CANONICAL builds inside the staleness window, OLDEST
-    /// first, for the portfolio sparkline. Reads each build's persisted snapshot
-    /// (TFND-176) when it was scored under the policy in force now; falls back to
-    /// a live re-score for any build without a matching snapshot, so behaviour is
-    /// unchanged and the cache fills in as builds ingest. Fewer than two canonical
-    /// builds returns empty — a single point is not a trend.
-    /// </summary>
-    private async Task<IReadOnlyList<double>> ComputeTrendAsync(
-        Guid projectId, RiskPolicyConfig config, string policyName, DateTimeOffset now, CancellationToken ct)
-    {
-        var windowStart = now - StaleAfter;
-
-        // One representative timestamp per canonical commit in the window,
-        // newest first, capped.
-        var commits = await _db.ComponentVersions.AsNoTracking()
-            .Where(cv => cv.CommitSha != null
-                && cv.PullRequestRef == null
-                && (cv.BranchName == null || cv.BranchName == "main" || cv.BranchName == "master")
-                && cv.CreatedAt >= windowStart
-                && cv.ProjectId == projectId)
-            .GroupBy(cv => cv.CommitSha!)
-            .Select(g => new { Commit = g.Key, At = g.Max(x => x.CreatedAt) })
-            .OrderByDescending(x => x.At)
-            .Take(TrendMaxPoints)
-            .ToArrayAsync(ct);
-
-        if (commits.Length < 2) return [];
-
-        // Snapshots for these commits, computed under the CURRENT policy — the only
-        // ones safe to reuse (a policy change is a different score).
-        var commitKeys = commits.Select(c => c.Commit).ToArray();
-        var snapshots = await _db.ScoreSnapshots.AsNoTracking()
-            .Where(s => s.ProjectId == projectId && commitKeys.Contains(s.CommitSha) && s.PolicyName == policyName)
-            .ToDictionaryAsync(s => s.CommitSha, s => s.Score, ct);
-
-        // Score oldest-first so the sparkline reads left (past) to right (now).
-        var scores = new List<double>(commits.Length);
-        foreach (var commit in commits.OrderBy(x => x.At))
-        {
-            if (snapshots.TryGetValue(commit.Commit, out var snapped)) { scores.Add(snapped); continue; }
-
-            var ids = await _db.ComponentVersions.AsNoTracking()
-                .Where(cv => cv.CommitSha == commit.Commit
-                    && cv.ProjectId == projectId)
-                .Select(cv => cv.Id)
-                .ToArrayAsync(ct);
-            if (ids.Length == 0) continue;
-            var inputs = await _inputs.BuildAsync(ids, config, projectId, ct);
-            scores.Add(RiskScorer.Compute(config, inputs).Score);
-        }
-
-        return scores.Count >= 2 ? scores : [];
     }
 
     /// <summary>
@@ -221,18 +157,22 @@ public sealed record PortfolioRow(
     GateEvaluation? Gates,
     DateTimeOffset? LastBuild,
     IReadOnlyList<string> Blocking,
-    // Scores of the recent canonical builds inside the 30-day window, OLDEST
-    // first. Drives the portfolio sparkline. Fewer than two points renders as
-    // "no scans" — a single dot is not a trend. Computed live today; see the
-    // score-snapshot ticket for the scale fix.
-    IReadOnlyList<double> Trend)
+    // The canonical commits in the trend window (CommitHistory.DefaultWindow),
+    // OLDEST first, dated (TFND-269). Null when the project never ingested a
+    // build. Points with no score yet (over the backfill budget) are kept —
+    // they are commits — and the portfolio plots the scored ones.
+    ProjectTrend? Trend)
 {
+    /// <summary>The scored points, oldest first.</summary>
+    public IReadOnlyList<ProjectTrendPoint> Scored =>
+        Trend?.Points.Where(p => p.Score is not null).ToArray() ?? [];
+
     /// <summary>
-    /// Signed change across the trend window (last − first). Lower is better,
-    /// so a negative delta is an improvement. Null when there are not two
-    /// points to compare.
+    /// Signed change across the trend window (last − first scored commit).
+    /// Lower is better, so a negative delta is an improvement. Null when there
+    /// are not two points to compare.
     /// </summary>
-    public double? TrendDelta => Trend.Count >= 2 ? Trend[^1] - Trend[0] : null;
+    public double? TrendDelta => Scored is { Count: >= 2 } s ? s[^1].Score - s[0].Score : null;
 
     /// <summary>
     /// Three states, matching the project hub's verdict chip. Derived rather

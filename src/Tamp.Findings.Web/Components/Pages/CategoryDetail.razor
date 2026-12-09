@@ -173,6 +173,7 @@ else
                                 </div>
                             </div>
                         </Card>
+                        <Tamp.Findings.Web.Components.Category.CoverageTrend Project="_project" CommitSha="@_commitSha" />
                         @if (_coverage.ToolName is not null)
                         {
                             <p class="field__help mono">@($"{_coverage.ToolName} {_coverage.ToolVersion}".Trim())@(_coverage.IngestedAt is { } ing ? " · ingested " + ing.ToUniversalTime().ToString("yyyy-MM-dd HH:mm") + " UTC" : "")</p>
@@ -855,24 +856,9 @@ else
             }
             else
             {
-                var points = Enumerable.Reverse(hist).Select(x => x.Row!.Contribution).ToList();   // oldest→newest for the plot
                 var current = hist[0].Row!.Contribution;
-                var windowDelta = current - hist[^1].Row!.Contribution;   // vs the oldest build in view (lower is better)
-                <Card>
-                    <div class="row row--between">
-                        <div>
-                            <div class="kicker">points cost · last @hist.Count builds</div>
-                            <div class="cathero__points" style="color: @TrendColor(windowDelta)">
-                                @current.ToString("F1")<span class="cathero__max">/ @hist[0].Row!.EffectiveMax.ToString("F0")</span>
-                            </div>
-                        </div>
-                        <div class="row" style="gap: var(--space-3); align-items: center">
-                            <span class="mono" style="color: @TrendColor(windowDelta)">@TrendArrow(windowDelta) @(windowDelta == 0 ? "flat" : (windowDelta > 0 ? "+" : "") + windowDelta.ToString("F1"))</span>
-                            <Sparkline Points="points" Color="@TrendColor(windowDelta)" AriaLabel="@($"{Label(Key)} points over the last {hist.Count} builds")" />
-                        </div>
-                    </div>
-                    <p class="field__help">Lower is better — this is the points this category cost the score. A fall since the oldest build in view is an improvement; a rise is a regression.</p>
-                </Card>
+                <Tamp.Findings.Web.Components.Category.CategoryPointsTrend ProjectId="_project.ProjectId" Key="@Key" Label="@Label(Key)"
+                    Current="current" Max="hist[0].Row!.EffectiveMax" HighlightSha="@_commitSha" />
                 <Card Padded="false">
                     <ScrollBox Label="Per-build">
                         <table class="table table--rows">
@@ -1205,9 +1191,6 @@ else
     // Contribution is points COST, so a fall (negative delta) is an improvement → green.
     private static string TrendColor(double delta) =>
         delta < -0.05 ? "var(--color-pass)" : delta > 0.05 ? "var(--color-critical)" : "var(--color-neutral-600)";
-
-    private static string TrendArrow(double delta) =>
-        delta < -0.05 ? "↓" : delta > 0.05 ? "↑" : "—";
 
     private static string Shorten(string path)
     {

@@ -51,12 +51,28 @@ public class PageAPrimitivesAndShellTests
         await using var h5b = await PageAHost.ForAsync(_fx, w.Admin, "/");
         (await h5b.OpenAsync<TreeRow>(("Name", "src"), ("Group", true))).Expect("src");
 
+        // DatedTrend (TFND-269): dated caption, scaled axis, per-commit tooltip, flat and single-point series.
+        var t0 = new DateTimeOffset(2026, 10, 13, 22, 8, 0, TimeSpan.Zero);
+        IReadOnlyList<TrendSeries> Trend(params double[] v) =>
+            [new TrendSeries("Score", "red", v.Select((x, i) => new TrendDatum(t0.AddDays(i * 7), $"abcdef{i}9999", x)).ToArray())];
         await using var h6 = await PageAHost.ForAsync(_fx, w.Admin, "/");
-        (await h6.OpenAsync<Sparkline>(("Points", (IReadOnlyList<double>)new List<double> { 1, 5, 3, 9 }))).ThrowIfErrors();
+        var dt = await h6.OpenAsync<DatedTrend>(("Series", Trend(15.2, 28.1, 22.8, 27.9)));
+        dt.ThrowIfErrors();
+        dt.Expect("4 commits · Oct 13 → Nov 3");
+        dt.Expect("abcdef0 · Oct 13, 2026 22:08 UTC");   // hover: short sha + date/time + value
+        dt.Expect("28.1");
         await using var h6b = await PageAHost.ForAsync(_fx, w.Admin, "/");
-        (await h6b.OpenAsync<Sparkline>(("Points", (IReadOnlyList<double>)new List<double> { 4 }))).ThrowIfErrors();
+        (await h6b.OpenAsync<DatedTrend>(("Series", Trend(4)))).Expect("1 commit · Oct 13");
         await using var h6c = await PageAHost.ForAsync(_fx, w.Admin, "/");
-        (await h6c.OpenAsync<Sparkline>(("Points", (IReadOnlyList<double>)new List<double> { 2, 2, 2 }))).ThrowIfErrors();
+        (await h6c.OpenAsync<DatedTrend>(("Series", Trend(2, 2, 2)), ("Compact", true), ("Width", 120))).ThrowIfErrors();
+        await using var h6d = await PageAHost.ForAsync(_fx, w.Admin, "/");
+        (await h6d.OpenAsync<DatedTrend>(("Series", (IReadOnlyList<TrendSeries>)[]), ("EmptyText", "nothing yet"))).Expect("nothing yet");
+        await using var h6e = await PageAHost.ForAsync(_fx, w.Admin, "/");
+        var cov = await h6e.OpenAsync<DatedTrend>(("Series", Trend(95, 29.1)), ("YMin", (double?)0), ("YMax", (double?)100), ("Unit", "%"),
+            ("References", (IReadOnlyList<TrendReference>)[new TrendReference("floor 70%", 70)]));
+        cov.Expect("100%");      // a real percent axis, not min→max normalised
+        cov.Expect("floor 70%");
+        cov.Expect("29.1%");
 
         await using var h7 = await PageAHost.ForAsync(_fx, w.Admin, "/");
         (await h7.OpenAsync<Icon>(("Name", "definitely-not-an-icon"), ("Title", "t"), ("Class", "x"))).ThrowIfErrors();

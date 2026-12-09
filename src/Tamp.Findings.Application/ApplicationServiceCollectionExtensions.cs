@@ -69,6 +69,7 @@ public static class ApplicationServiceCollectionExtensions
         services.AddScoped<Projects.PortfolioQuery>();
         services.AddSingleton<Projects.BuildUpdateNotifier>();   // TFND-224
         services.AddScoped<Projects.ScoreSnapshotService>();
+        services.AddScoped<Projects.ProjectTrendQuery>();   // TFND-269: dated, time-windowed trends
         services.AddScoped<Projects.HierarchyService>();
         services.AddScoped<Explorer.FindingsExplorerQuery>();
         services.AddScoped<Explorer.DastExplorerQuery>();

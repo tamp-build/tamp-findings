@@ -88,8 +88,9 @@ public class ScoreSnapshotIntegrationTests
         {
             var portfolio = scope.ServiceProvider.GetRequiredService<PortfolioQuery>();
             var row = (await portfolio.LoadAsync(VisibleSet.Everything)).Single(r => r.ProjectName == projectName);
-            // Oldest-first, straight from the snapshots.
-            Assert.Equal(new[] { s0, s1 }, row.Trend);
+            // Oldest-first, straight from the snapshots, one dated point per commit (TFND-269).
+            Assert.Equal(new double?[] { s0, s1 }, row.Scored.Select(p => p.Score));
+            Assert.Equal(new[] { builds[0].Sha, builds[1].Sha }, row.Scored.Select(p => p.CommitSha));
         }
     }
 
@@ -115,8 +116,8 @@ public class ScoreSnapshotIntegrationTests
         {
             var portfolio = scope.ServiceProvider.GetRequiredService<PortfolioQuery>();
             var row = (await portfolio.LoadAsync(VisibleSet.Everything)).Single(r => r.ProjectName == projectName);
-            Assert.Equal(2, row.Trend.Count);
-            Assert.DoesNotContain(999d, row.Trend);   // wrong-policy snapshot never leaks into the trend
+            Assert.Equal(2, row.Scored.Count);
+            Assert.DoesNotContain(999d, row.Scored.Select(p => p.Score));   // wrong-policy snapshot never leaks into the trend
         }
     }
 

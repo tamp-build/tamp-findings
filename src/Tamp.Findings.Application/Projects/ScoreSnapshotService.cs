@@ -32,14 +32,30 @@ public sealed class ScoreSnapshotService(FindingsDbContext db, RiskInputsBuilder
 
     public async Task RecordForCommitAsync(Guid projectId, string commitSha, CancellationToken ct = default)
     {
-        if (string.IsNullOrWhiteSpace(commitSha)) return;
+        if (await UpsertAsync(projectId, commitSha, ct) is not null) notifier.Publish(projectId);
+    }
+
+    /// <summary>
+    /// Score a commit that has no current-policy snapshot and store it, WITHOUT announcing a
+    /// new build (TFND-269). The dated trends read a 90-day window of snapshots, and commits
+    /// ingested before snapshots existed (or under a since-replaced policy) have none; a trend
+    /// that scores them once and keeps the result fills that gap after a page view or two,
+    /// where re-scoring on every view would make the window unaffordable. Nothing was
+    /// ingested, so the "new build" banner must not fire.
+    /// </summary>
+    public Task<ScoreSnapshot?> BackfillAsync(Guid projectId, string commitSha, CancellationToken ct = default) =>
+        UpsertAsync(projectId, commitSha, ct);
+
+    private async Task<ScoreSnapshot?> UpsertAsync(Guid projectId, string commitSha, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(commitSha)) return null;
 
         var cvs = await db.ComponentVersions.AsNoTracking()
             .Where(v => v.CommitSha == commitSha
                 && v.ProjectId == projectId)
             .Select(v => new { v.Id, v.CreatedAt })
             .ToListAsync(ct);
-        if (cvs.Count == 0) return;
+        if (cvs.Count == 0) return null;
 
         var ids = cvs.Select(x => x.Id).ToArray();
         var builtAt = cvs.Max(x => x.CreatedAt);
@@ -55,12 +71,13 @@ public sealed class ScoreSnapshotService(FindingsDbContext db, RiskInputsBuilder
             .FirstOrDefaultAsync(s => s.ProjectId == projectId && s.CommitSha == commitSha, ct);
         if (snap is null)
         {
-            db.ScoreSnapshots.Add(new ScoreSnapshot
+            snap = new ScoreSnapshot
             {
                 ProjectId = projectId, CommitSha = commitSha,
                 Score = result.Score, Band = result.Band, CoveragePercent = coverage,
                 Breakdown = breakdown, BuiltAt = builtAt, ComputedAt = now, PolicyName = policyName,
-            });
+            };
+            db.ScoreSnapshots.Add(snap);
         }
         else
         {
@@ -68,7 +85,7 @@ public sealed class ScoreSnapshotService(FindingsDbContext db, RiskInputsBuilder
             snap.Breakdown = breakdown; snap.BuiltAt = builtAt; snap.ComputedAt = now; snap.PolicyName = policyName;
         }
         await db.SaveChangesAsync(ct);
-        notifier.Publish(projectId);
+        return snap;
     }
 
     private async Task<(RiskPolicyConfig Config, string Name)> ResolvePolicyAsync(Guid projectId, CancellationToken ct)

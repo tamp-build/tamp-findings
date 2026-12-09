@@ -25,14 +25,21 @@
         </div>
     </div>
 
-    @* The trend across the recent canonical builds — the multi-build view the
-       single "vs prior" delta cannot give. Lower is better, so a falling line is
-       an improving posture. *@
-    @if (TrendSeries.Count >= 2)
+    @* The trend over the commit window (TFND-269) — the multi-build view the single
+       "vs prior" delta cannot give, with its timeframe written down and x spaced by
+       time. Lower is better, so a falling line is an improving posture. *@
+    @if (Trend is not null)
     {
-        <div class="score__trend" title="@TrendTitle">
-            <Sparkline Points="TrendSeries" Color="@TrendColor" Width="220" Height="44" AriaLabel="@TrendTitle" />
-            <span class="mono score__trendlabel" style="color: @TrendColor">@TrendLabel</span>
+        <div class="score__trend">
+            <DatedTrend Series="TrendSeriesList" Height="72" AriaLabel="Risk score" HighlightSha="@Data.CommitSha"
+                        Note="@TrendNote" EmptyText="@($"No canonical commits in the last {(int)CommitHistory.DefaultWindow.TotalDays} days")">
+                <Summary>
+                    @if (TrendScored.Count >= 2)
+                    {
+                        <span class="mono score__trendlabel" style="color: @TrendColor">@TrendLabel</span>
+                    }
+                </Summary>
+            </DatedTrend>
         </div>
     }
 
@@ -89,10 +96,17 @@
     [Parameter, EditorRequired] public ProjectHubData Data { get; set; } = default!;
     [Parameter] public string Sha { get; set; } = Routes.LatestBuild;
 
-    // History is newest-first; the sparkline reads left (past) to right (now).
-    private IReadOnlyList<double> TrendSeries => Data.History.Select(h => h.Score).Reverse().ToArray();
+    /// <summary>The commit window's trend (TFND-269); null while it loads or when the caller has none.</summary>
+    [Parameter] public ProjectTrend? Trend { get; set; }
 
-    private double TrendChange => TrendSeries is { Count: >= 2 } s ? s[^1] - s[0] : 0;
+    private IReadOnlyList<ProjectTrendPoint> TrendScored =>
+        Trend?.Points.Where(p => p.Score is not null).ToArray() ?? [];
+
+    private IReadOnlyList<TrendSeries> TrendSeriesList =>
+        [new TrendSeries("Score", "var(--dt-series-1)",
+            TrendScored.Select(p => new TrendDatum(p.BuiltAt, p.CommitSha, p.Score!.Value)).ToArray())];
+
+    private double TrendChange => TrendScored is { Count: >= 2 } s ? s[^1].Score!.Value - s[0].Score!.Value : 0;
     private bool TrendFlat => Math.Abs(TrendChange) < 0.05;
     private bool TrendImproving => TrendChange < 0;   // lower is better
 
@@ -100,22 +114,27 @@
         TrendFlat ? "var(--color-neutral-600)"
         : TrendImproving ? "var(--color-band-green)" : "var(--color-band-red)";
 
+    // "▲ +12.6 since Oct 13 (worsening)": first to last scored commit — the change has a date.
     private string TrendLabel
     {
         get
         {
-            var n = TrendSeries.Count;
-            if (TrendFlat) return $"— flat over {n} builds";
+            var since = TrendScored[0].BuiltAt.ToUniversalTime().ToString("MMM d", System.Globalization.CultureInfo.InvariantCulture);
+            if (TrendFlat) return $"— flat since {since}";
             var arrow = TrendImproving ? "▼" : "▲";
             var sign = TrendChange > 0 ? "+" : "−";
-            return $"{arrow} {sign}{Math.Abs(TrendChange):F1} over {n} builds";
+            return $"{arrow} {sign}{Math.Abs(TrendChange):F1} since {since} ({(TrendImproving ? "improving" : "worsening")})";
         }
     }
 
-    private string TrendTitle =>
-        TrendSeries.Count < 2 ? ""
-        : $"{TrendSeries.Count} builds: {TrendSeries[0]:F1} → {TrendSeries[^1]:F1} "
-          + $"({(TrendFlat ? "flat" : TrendImproving ? "improving" : "worsening")})";
+    // Commits in the window the score could not be read for yet are said, not hidden.
+    private string? TrendNote =>
+        Trend is null ? null
+        : string.Join(" · ", new[]
+            {
+                Trend.Unscored > 0 ? $"{Trend.Unscored} more not yet scored" : null,
+                Trend.Truncated ? $"newest {CommitHistory.MaxCommits} only" : null,
+            }.Where(x => x is not null));
 
     private string CategoryHref(string key) =>
         Routes.Category(Data.Project.ClientName, Data.Project.ProjectName,

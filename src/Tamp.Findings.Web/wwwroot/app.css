@@ -743,9 +743,71 @@ summary.account__trigger:focus-visible { outline: 2px solid var(--color-accent);
 .score__delta { color: var(--color-accent-700); white-space: nowrap; font-size: var(--text-secondary); }
 .score__caption { margin-left: auto; text-align: right; font-size: var(--text-kicker); max-width: 34ch; }
 
-/* Trend across recent builds, under the score row. */
-.score__trend { display: flex; align-items: center; gap: var(--space-3); margin-top: var(--space-2); }
+/* Trend over the commit window, under the score row (TFND-269). */
+.score__trend { margin-top: var(--space-3); }
 .score__trendlabel { font-size: var(--text-secondary); white-space: nowrap; }
+
+/* ── DatedTrend (TFND-269) ──────────────────────────────────────────────
+   Every trend: time-spaced x, start/end dates, a labelled y scale, hover per
+   commit. Series colours are validated as a pair on --color-surface with the
+   dataviz palette check (dark): blue/magenta adjacent CVD ΔE 12.1, normal-vision
+   ΔE 26.6, both ≥ 3:1. Magenta rather than orange so the second series can
+   never be mistaken for the "high" status colour. Text never wears them. */
+.dt {
+  --dt-series-1: var(--color-accent);
+  --dt-series-2: #e24d8b;
+  --dt-grid: var(--color-neutral-300);
+  --dt-ref: var(--color-neutral-600);
+  margin: 0;
+  min-width: 0;
+}
+.dt__empty { font-size: var(--text-secondary); }
+.dt__head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2) var(--space-3); margin-bottom: var(--space-2); }
+.dt__caption { font-size: var(--text-secondary); color: var(--color-neutral-600); }
+.dt__legend { display: inline-flex; gap: var(--space-3); margin-left: auto; font-size: var(--text-secondary); color: var(--color-neutral-700); }
+.dt__key { display: inline-flex; align-items: center; gap: 5px; }
+.dt__key i { display: inline-block; width: 12px; height: 2px; }
+.dt__frame { display: flex; gap: 6px; }
+.dt__yaxis { position: relative; flex: none; min-width: 26px; font-size: var(--text-kicker); color: var(--color-neutral-500); text-align: right; }
+.dt__yaxis span { position: absolute; right: 0; transform: translateY(-50%); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.dt__col { flex: 1; min-width: 0; padding: 0 5px; }
+.dt__plot { position: relative; }
+.dt__svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.dt__grid { stroke: var(--dt-grid); stroke-width: 1; }
+/* Thresholds are dashed so they cannot be read as a gridline or as data. */
+.dt__ref { stroke: var(--dt-ref); stroke-width: 1; stroke-dasharray: 4 3; }
+.dt__reflabel {
+  position: absolute; left: 0; transform: translateY(-100%);
+  font-size: var(--text-kicker); color: var(--color-neutral-700);
+  background: var(--color-surface); padding: 0 3px; pointer-events: none; white-space: nowrap;
+}
+.dt__xaxis { display: flex; justify-content: space-between; margin-top: 3px; font-size: var(--text-kicker); color: var(--color-neutral-500); }
+/* 8px dot with a 2px surface ring, so it stays legible where it crosses a line. */
+.dt__dot {
+  position: absolute; width: 8px; height: 8px; border-radius: 50%;
+  transform: translate(-50%, -50%); box-shadow: 0 0 0 2px var(--color-surface); pointer-events: none;
+}
+.dt__dot--ring { background: var(--color-surface); border: 2px solid; }
+.dt__hit { position: absolute; top: 0; bottom: 0; }
+.dt__hit > * { visibility: hidden; }
+.dt__hit:hover { z-index: 3; }
+.dt__hit:hover > * { visibility: visible; }
+.dt__xhair { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--color-neutral-600); transform: translateX(-50%); pointer-events: none; }
+.dt__tip {
+  position: absolute; top: 0; margin: 0 10px; z-index: 4;
+  background: var(--color-neutral-200); border: 1px solid var(--color-neutral-400); box-shadow: var(--shadow-lg);
+  padding: 5px 8px; white-space: nowrap; pointer-events: none; font-size: var(--text-secondary); color: var(--color-neutral-700);
+}
+.dt__tiphead { color: var(--color-neutral-600); margin-bottom: 3px; }
+.dt__tiprow { display: flex; align-items: center; gap: 6px; }
+.dt__tiprow i { display: inline-block; width: 10px; height: 2px; }
+.dt__tiprow strong { color: var(--color-text); }
+.dt__table { margin-top: var(--space-2); font-size: var(--text-secondary); }
+.dt__table summary { cursor: pointer; color: var(--color-neutral-600); }
+.dt__table table { margin-top: var(--space-2); }
+/* Table-cell form: dates under the ends, tooltip drops below the row. */
+.dt--compact .dt__col { padding: 0 4px; }
+.dt--compact .dt__tip { top: calc(100% + 14px); }
 
 .contrib { margin-top: var(--space-4); }
 .contrib__row {
@@ -853,7 +915,7 @@ summary.account__trigger:focus-visible { outline: 2px solid var(--color-accent);
 }
 .portfolio__project { font-family: var(--font-heading); font-weight: 600; font-size: 15px; }
 
-/* 30-day trend: sparkline + arrow and signed delta on one line. */
+/* Commit-window trend (TFND-269): dated chart + arrow and signed delta on one line. */
 .portfolio__trend { display: flex; align-items: center; gap: 8px; }
 .portfolio__delta { font-size: 11px; white-space: nowrap; }
 
