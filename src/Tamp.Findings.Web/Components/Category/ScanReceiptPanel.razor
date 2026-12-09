@@ -1,0 +1,170 @@
+@* The receipt of one scan run (TFND-272): what ran, when, against what advisory data, which packages it
+   checked, what it reported — and the raw file it said it in, with the checksum an auditor can match.
+   A clean result is exactly what invites "which packages, against what?", so the answer is the scanner's
+   own output, not our summary of it. Loads in its own DI scope (Blazor Server: never the circuit's
+   shared DbContext). *@
+@using Microsoft.Extensions.DependencyInjection
+@using Tamp.Findings.Application.ScanRuns
+@inject IServiceScopeFactory Scopes
+
+@if (_loading)
+{
+    <p class="muted">Loading the scan receipt…</p>
+}
+else if (_view is null)
+{
+    <p class="muted">This scan run is not available.</p>
+}
+else
+{
+    var run = _view.Run;
+    var sightings = (_view.History?.Sightings ?? []).ToDictionary(s => s.Key, StringComparer.Ordinal);
+    <div style="display: grid; gap: var(--space-2)">
+        <div class="row" style="flex-wrap: wrap; gap: var(--space-2)">
+            @if (run.Status != ScanRunStatus.Succeeded)
+            {
+                <Chip Label="@run.Status.ToString()" Tone="var(--color-critical)" Glyph="!" />
+            }
+            else if (run.FindingsCount == 0)
+            {
+                <Chip Label="Clean" Tone="var(--color-pass)" Glyph="✓" />
+            }
+            else
+            {
+                <Chip Label="@($"{run.FindingsCount} reported")" Tone="var(--color-high)" Glyph="!" />
+            }
+            <span class="mono">@(run.ToolName ?? run.Scanner.ToString())@(string.IsNullOrWhiteSpace(run.ToolVersion) ? "" : " " + run.ToolVersion)</span>
+            <span class="muted mono">
+                @Stamp(run.StartedAt)@(run.Duration is { } d ? $" → {run.CompletedAt.ToUniversalTime():HH:mm:ss} UTC ({Dur(d)})" : " UTC (duration not recorded)")
+            </span>
+            @if (run.ExitCode is { } exit)
+            {
+                <span class="muted mono">exit @exit</span>
+            }
+            @if (!string.IsNullOrWhiteSpace(run.Flavor))
+            {
+                <span class="muted mono">build @run.Flavor</span>
+            }
+        </div>
+
+        <p class="field__help" style="margin: 0">
+            Advisory data: <strong>@(run.AdvisorySource ?? "not recorded")</strong>@(run.AdvisorySource is null ? "." : $", queried {Stamp(run.CompletedAt)} UTC.")
+            @if (run.CommandLine is { } cmd)
+            {
+                <br /><span class="mono" style="font-size: 11px; word-break: break-all">@cmd</span>
+            }
+        </p>
+
+        @if (_view.Report is { } report)
+        {
+            var reported = report.Reported.ToList();
+            <div>
+                <strong>@($"{report.Packages.Count:N0} package{(report.Packages.Count == 1 ? "" : "s")} checked")</strong>
+                @if (report.Packages.Count > 0)
+                {
+                    <span class="muted mono"> · @report.EcosystemSummary</span>
+                }
+                @if (report.Sources.Count > 0)
+                {
+                    <span class="muted"> · read from </span><span class="mono muted" style="word-break: break-all">@string.Join(", ", report.Sources)</span>
+                }
+            </div>
+
+            @if (reported.Count == 0)
+            {
+                <p style="margin: 0">
+                    <span style="color: var(--color-pass)">✓</span>
+                    Nothing reported: none of the @report.Packages.Count.ToString("N0") packages matched an advisory
+                    @(run.AdvisorySource is null ? "" : $"in {run.AdvisorySource}") at @Stamp(run.CompletedAt) UTC.
+                </p>
+            }
+            else
+            {
+                <table class="table">
+                    <thead>
+                        <tr><th>Advisory</th><th>Also known as</th><th>Package</th><th>Severity</th><th>First seen on this commit</th></tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var (pkg, v) in reported)
+                        {
+                            var key = OsvScanReport.AdvisoryKey(v.Id, pkg.Name, pkg.Version);
+                            <tr>
+                                <td class="mono">@v.Id</td>
+                                <td class="mono muted">@string.Join(", ", v.Aliases.Where(a => a != v.Id))</td>
+                                <td class="mono">@pkg.Name <span class="muted">@pkg.Version</span></td>
+                                <td class="mono">@(v.Severity ?? "—")@(v.Cvss is { } c ? $" · CVSS {c}" : "")</td>
+                                <td class="mono muted">@(sightings.TryGetValue(key, out var s) ? Stamp(s.FirstSeen) : "—")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+
+            @if (report.Packages.Count > 0)
+            {
+                <details>
+                    <summary class="muted" style="cursor: pointer">@($"Every package it checked ({report.Packages.Count:N0})")</summary>
+                    <table class="table">
+                        <thead><tr><th>Package</th><th>Version</th><th>Ecosystem</th><th class="align-end">Reported</th></tr></thead>
+                        <tbody>
+                            @foreach (var p in report.Packages.OrderBy(p => p.Ecosystem, StringComparer.OrdinalIgnoreCase).ThenBy(p => p.Name, StringComparer.OrdinalIgnoreCase))
+                            {
+                                <tr>
+                                    <td class="mono">@p.Name</td>
+                                    <td class="mono muted">@p.Version</td>
+                                    <td class="mono muted">@p.Ecosystem</td>
+                                    <td class="mono align-end">@(p.Vulnerabilities.Count == 0 ? "—" : p.Vulnerabilities.Count.ToString())</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </details>
+            }
+        }
+        else if (run.PackagesScanned is { } n)
+        {
+            <p style="margin: 0"><strong>@($"{n:N0} packages checked")</strong>@(run.Ecosystems is { } e ? $" · {e}" : "")</p>
+        }
+        else if (_view.ParseError is { } why)
+        {
+            <p class="field__help" style="margin: 0">The raw output is stored but did not parse as osv-scanner JSON (@why); download it below.</p>
+        }
+
+        @if (_view.Raw is { } raw)
+        {
+            <p style="margin: 0">
+                <a class="mono" href="@($"/raw-artifacts/{raw.ArtifactId}?componentVersionId={raw.ComponentVersionId}")" download>⭳ @(raw.FileName ?? "scan-output.json")</a>
+                <span class="muted mono" style="font-size: 11px"> · @raw.Format · @Bytes(raw.SizeBytes)</span>
+                <br /><span class="muted mono" style="font-size: 11px; word-break: break-all">sha256 @raw.Sha256</span>
+            </p>
+            <p class="field__help" style="margin: 0">The scanner's own output, stored byte-for-byte at ingest — the checksum matches the file the build produced.</p>
+        }
+        else
+        {
+            <p class="field__help" style="margin: 0">@_view.RawMissingReason</p>
+        }
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public Guid ProjectId { get; set; }
+    [Parameter, EditorRequired] public Guid RunId { get; set; }
+
+    private ScanReceiptView? _view;
+    private bool _loading = true;
+    private Guid _loaded;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_loaded == RunId) return;
+        _loaded = RunId;
+        _loading = true;
+        using var scope = Scopes.CreateScope();
+        _view = await scope.ServiceProvider.GetRequiredService<ScanRunQuery>().ReceiptAsync(ProjectId, RunId);
+        _loading = false;
+    }
+
+    private static string Stamp(DateTimeOffset d) => d.ToUniversalTime().ToString("yyyy-MM-dd HH:mm");
+    private static string Dur(TimeSpan d) => d.TotalSeconds < 60 ? $"{d.TotalSeconds:F1}s" : $"{(int)d.TotalMinutes}m {d.Seconds}s";
+    private static string Bytes(long b) => b < 1024 ? $"{b} B" : b < 1024 * 1024 ? $"{b / 1024.0:F1} KB" : $"{b / 1024.0 / 1024.0:F1} MB";
+}

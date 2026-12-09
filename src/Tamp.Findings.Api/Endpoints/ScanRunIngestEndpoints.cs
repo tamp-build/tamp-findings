@@ -1,6 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using Tamp.Findings.Api.Authentication;
 using Tamp.Findings.Api.Contracts;
+using Tamp.Findings.Api.Ingest;
+using Tamp.Findings.Application.Retention;
 using Tamp.Findings.Data;
 using Tamp.Findings.Domain.Entities;
 
@@ -15,7 +17,7 @@ public static class ScanRunIngestEndpoints
         app.MapPost("/ingest/scan-runs", IngestAsync)
            .WithName("IngestScanRuns")
            .WithIngestContract<ScanRunIngestResponse>(
-               "Receipts that a scanner ran against a build, one per (build, scanner). A scanner without a receipt is treated as 'never ran' on the dashboard, so emit one even when the scan ran clean. Requires Authorization: Bearer cli_… or prj_… ingest token.", replaceOnIngest: true)
+               "Receipts that a scanner ran against a build, one per (build, scanner). A scanner without a receipt is treated as 'never ran' on the dashboard, so emit one even when the scan ran clean. The receipt is replaced on re-ingest, but every post is also kept as its own scan run (rescan history), optionally with the scanner's raw output (rawOutputBase64 + rawFormat, e.g. osv-json) as its receipt. Requires Authorization: Bearer cli_… or prj_… ingest token.", replaceOnIngest: true)
            .AllowAnonymous()
            .AddEndpointFilter<IngestAuthFilter>();
         return app;
@@ -33,43 +35,38 @@ public static class ScanRunIngestEndpoints
         var version = resolved!;
 
         var upserted = 0;
+        var runs = new List<ScanRunRecorded>();
         foreach (var r in req.Receipts ?? [])
         {
-            var existing = await db.ScanRunReceipts
-                .FirstOrDefaultAsync(x => x.ComponentVersionId == version.Id && x.Scanner == r.Scanner, ct);
+            // Local first: two receipts for one scanner in a single post must land on one row, not two Adds.
+            var existing = db.ScanRunReceipts.Local.FirstOrDefault(x => x.ComponentVersionId == version.Id && x.Scanner == r.Scanner)
+                ?? await db.ScanRunReceipts.FirstOrDefaultAsync(x => x.ComponentVersionId == version.Id && x.Scanner == r.Scanner, ct);
             if (existing is null)
             {
-                db.ScanRunReceipts.Add(new ScanRunReceipt
-                {
-                    ComponentVersionId = version.Id,
-                    Scanner = r.Scanner,
-                    Status = r.Status,
-                    StartedAt = r.StartedAt,
-                    CompletedAt = r.CompletedAt,
-                    FindingsCount = r.FindingsCount,
-                    ToolName = r.ToolName,
-                    ToolVersion = r.ToolVersion,
-                    Notes = r.Notes,
-                    GateStatus = r.GateStatus,
-                    GateDetails = r.GateDetails,
-                });
+                existing = new ScanRunReceipt { ComponentVersionId = version.Id, Scanner = r.Scanner };
+                db.ScanRunReceipts.Add(existing);
             }
-            else
-            {
-                existing.Status = r.Status;
-                existing.StartedAt = r.StartedAt;
-                existing.CompletedAt = r.CompletedAt;
-                existing.FindingsCount = r.FindingsCount;
-                existing.ToolName = r.ToolName;
-                existing.ToolVersion = r.ToolVersion;
-                existing.Notes = r.Notes;
-                existing.GateStatus = r.GateStatus;
-                existing.GateDetails = r.GateDetails;
-                existing.IngestedAt = DateTimeOffset.UtcNow;
-            }
+            existing.Status = r.Status;
+            existing.StartedAt = r.StartedAt;
+            existing.CompletedAt = r.CompletedAt;
+            existing.FindingsCount = r.FindingsCount;
+            existing.ToolName = r.ToolName;
+            existing.ToolVersion = r.ToolVersion;
+            existing.Notes = r.Notes;
+            existing.GateStatus = r.GateStatus;
+            existing.GateDetails = r.GateDetails;
+            existing.IngestedAt = DateTimeOffset.UtcNow;
+
+            // TFND-272: the receipt is replaced, the run is kept — every rescan is its own record.
+            var (run, outcome) = await ScanRunRecorder.RecordAsync(db, version.Id, r, ct);
+            existing.LatestRunId = run.Id;
+            runs.Add(outcome);
             upserted++;
         }
         await db.SaveChangesAsync(ct);
+
+        foreach (var scanner in runs.Where(o => o.RawOutput is "stored" or "shared").Select(o => o.Scanner).Distinct())
+            await ScanRunRetention.PruneRawOutputAsync(db, version.Id, scanner, ct);
 
         await IngestAudit.RecordAsync(audit, db, token, version.Id,
             $"scan-runs: {upserted} receipts — {req.Project}@{req.Version}", ct);
@@ -77,7 +74,7 @@ public static class ScanRunIngestEndpoints
 
         await snapshots.RecordForBuildAsync(version.Id, ct);   // TFND-176: receipts move the missing-scanners score
 
-        return Results.Ok(new ScanRunIngestResponse(version.Id, upserted, ResolvedBuild.From(version)));
+        return Results.Ok(new ScanRunIngestResponse(version.Id, upserted, ResolvedBuild.From(version), runs));
     }
 
     private static async Task<(ComponentVersion? version, IResult? error)> ResolveCvAsync(

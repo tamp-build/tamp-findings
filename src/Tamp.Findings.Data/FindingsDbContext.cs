@@ -34,6 +34,7 @@ public sealed class FindingsDbContext(DbContextOptions<FindingsDbContext> option
     public DbSet<CoverageSourceFile> CoverageSourceFiles => Set<CoverageSourceFile>();
     public DbSet<CoverageClass> CoverageClasses => Set<CoverageClass>();
     public DbSet<ScanRunReceipt> ScanRunReceipts => Set<ScanRunReceipt>();
+    public DbSet<ScanRun> ScanRuns => Set<ScanRun>();
     public DbSet<TestRunReport> TestRunReports => Set<TestRunReport>();
     public DbSet<TestSuiteResult> TestSuiteResults => Set<TestSuiteResult>();
     public DbSet<TestCaseResult> TestCaseResults => Set<TestCaseResult>();
@@ -560,6 +561,27 @@ public sealed class FindingsDbContext(DbContextOptions<FindingsDbContext> option
             e.HasOne(x => x.ComponentVersion).WithMany().HasForeignKey(x => x.ComponentVersionId).OnDelete(DeleteBehavior.Cascade);
             // Replace-on-ingest: one receipt per (CV, Scanner).
             e.HasIndex(x => new { x.ComponentVersionId, x.Scanner }).IsUnique();
+        });
+
+        b.Entity<ScanRun>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.Property(x => x.ToolName).HasMaxLength(128);
+            e.Property(x => x.ToolVersion).HasMaxLength(64);
+            e.Property(x => x.Notes).HasMaxLength(2048);
+            e.Property(x => x.GateStatus).HasMaxLength(16);
+            e.Property(x => x.GateDetails).HasMaxLength(4096);
+            e.Property(x => x.CommandLine).HasMaxLength(1024);
+            e.Property(x => x.AdvisorySource).HasMaxLength(256);
+            e.Property(x => x.Ecosystems).HasMaxLength(512);
+            // Read whole with the run, never queried into — same jsonb treatment as PoamItem.LinkedFindingIds.
+            e.Property(x => x.ReportedAdvisories).HasColumnType("jsonb");
+            e.HasOne(x => x.ComponentVersion).WithMany().HasForeignKey(x => x.ComponentVersionId).OnDelete(DeleteBehavior.Cascade);
+            // Several runs can share one content-addressed raw artifact; dropping the artifact (retention)
+            // leaves the run and its lifted summary, so the history still says the scan happened.
+            e.HasOne(x => x.RawReportArtifact).WithMany().HasForeignKey(x => x.RawReportArtifactId).OnDelete(DeleteBehavior.SetNull);
+            // Append-only (TFND-272): a build's runs of one scanner, read newest first.
+            e.HasIndex(x => new { x.ComponentVersionId, x.Scanner, x.CompletedAt });
         });
 
         b.Entity<IngestToken>(e =>

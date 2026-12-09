@@ -147,7 +147,14 @@ public sealed record ScanRunReceiptDto(
     int FindingsCount,
     string? ToolName,
     string? ToolVersion,
-    string? Notes);
+    string? Notes,
+    // TFND-272: the run itself (see OsvScannerRunReceipt). Optional; only osv-scanner fills them today.
+    int? ExitCode = null,
+    string? CommandLine = null,
+    string? AdvisorySource = null,
+    string? RawOutputBase64 = null,
+    string? RawFormat = null,
+    string? RawFileName = null);
 
 public sealed record ScanRunIngestRequestDto(
     string Client,
