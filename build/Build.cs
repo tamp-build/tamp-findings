@@ -31,6 +31,8 @@ using Tamp.Docker.V27;
 using DockerCli = Tamp.Docker.V27.Docker;
 using Tamp.Kubectl;
 using KubectlCli = Tamp.Kubectl.Kubectl;
+using AnalysisCoverageAccountant = Tamp.Conformance.Quality.AnalysisCoverageAccountant;
+using CoverageContribution = Tamp.Conformance.Quality.CoverageContribution;
 
 // tamp.findings self-hosted build script. Run with:
 //   dotnet run --project build -- <target>
@@ -1538,30 +1540,30 @@ class Build : SecurityPipelineBuild
                 body.Append(text.TrimEnd('\n', '\r')).Append('\n');
             }
 
-            // TODO(TAM-301): Tamp.Ingest.V1 has no PostBuildRunAsync yet; post the raw stream directly.
-            var query = string.Join("&", new (string Key, string? Value)[]
-                {
-                    ("client", ctx.Client), ("project", ctx.Project), ("version", ctx.Version), ("flavor", ctx.Flavor),
-                    ("commitSha", ctx.CommitSha), ("branch", ctx.Branch), ("buildId", ctx.BuildId), ("pullRequestRef", ctx.PullRequestRef),
-                }
-                .Where(kv => !string.IsNullOrWhiteSpace(kv.Value))
-                .Select(kv => $"{kv.Key}={Uri.EscapeDataString(kv.Value!)}"));
-            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
-            using var request = new HttpRequestMessage(HttpMethod.Post, $"{IngestUrl.TrimEnd('/')}/ingest/build-run?{query}")
+            // TFND-298: Tamp.Ingest.V1 0.8.0's PostBuildRunAsync sends the tuple as query parameters, the body
+            // verbatim as application/x-ndjson, and returns the typed response.
+            var hierarchy = new Tamp.Ingest.V1.IngestHierarchy
             {
-                Content = new StringContent(body.ToString(), Encoding.UTF8, "application/x-ndjson"),
+                Client = ctx.Client, Project = ctx.Project, Component = ctx.Component, ComponentKind = ctx.ComponentKind,
+                Flavor = ctx.Flavor, Version = ctx.Version, CommitSha = ctx.CommitSha, Branch = ctx.Branch,
+                BuildId = ctx.BuildId, PullRequestRef = ctx.PullRequestRef,
             };
-            request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", IngestToken);
-            using var response = await http.SendAsync(request);
-            var responseText = await response.Content.ReadAsStringAsync();
-            if (!response.IsSuccessStatusCode)
-                throw new InvalidOperationException($"[build-run] {(int)response.StatusCode} {response.ReasonPhrase}: {responseText}");
+            using var ingest = new Tamp.Ingest.V1.TampIngestClient(new Uri(IngestUrl), new Secret("TAMP_FINDINGS_INGEST_TOKEN", IngestToken))
+            {
+                RequestTimeout = TimeSpan.FromSeconds(60),
+            };
+            Tamp.Ingest.V1.BuildRunIngestResponse result;
+            try
+            {
+                result = await ingest.PostBuildRunAsync(hierarchy, body.ToString());
+            }
+            catch (Tamp.Http.ApiException ex)
+            {
+                throw new InvalidOperationException($"[build-run] {(int)ex.StatusCode} {ex.StatusCode}: {ex.ResponseBody}", ex);
+            }
 
-            using var doc = System.Text.Json.JsonDocument.Parse(responseText);
-            var root = doc.RootElement;
-            var runs = root.GetProperty("runs").EnumerateArray()
-                .Select(r => $"{r.GetProperty("status").GetString()}{(r.GetProperty("replaced").GetBoolean() ? " (replaced)" : "")}");
-            Console.WriteLine($"[build-run] {files.Count} stream(s) → {string.Join(", ", runs)}  lines={root.GetProperty("linesRead")} ignored={root.GetProperty("linesIgnored")}");
+            var runs = result.Runs.Select(r => $"{r.Status}{(r.Replaced ? " (replaced)" : "")}");
+            Console.WriteLine($"[build-run] {files.Count} stream(s) → {string.Join(", ", runs)}  lines={result.LinesRead} ignored={result.LinesIgnored}");
         });
 
     Target IngestDast => _ => _
@@ -1630,6 +1632,55 @@ class Build : SecurityPipelineBuild
     [Parameter("SonarCloud project key")]
     readonly string SonarProjectKey = "tamp-build_tamp-findings";
 
+    // What SonarCloud is told to leave out. Build tooling is not shipped product code; EF migrations are generated.
+    // Stated once because the analysis-coverage denominator (TFND-300) has to leave out the same directories:
+    // otherwise build/tools/*.py, which nothing is configured to analyse, reads as an unanalysed language.
+    const string SonarExclusions = "build/**,docs/**,**/Migrations/**,**/obj/**,**/bin/**";
+
+    // Directory names the analysis-coverage inventory skips: AnalysisCoverageAccountant's own defaults (restated,
+    // because passing a list replaces them), .sonarqube (the scanner's working directory on the nightly run), and
+    // each directory in SonarExclusions. The accountant matches by name at any depth; in this repo build/ and docs/
+    // exist only at the root and Migrations/ only under Tamp.Findings.Data, so that matches the globs exactly.
+    static IReadOnlyList<string> AnalysisCoverageExcludedDirs() =>
+        new[] { "bin", "obj", "node_modules", ".git", ".vs", "artifacts", "dist", "out", "packages", "TestResults", ".idea", ".sonarqube" }
+            .Concat(SonarExclusions.Split(',').Select(glob => glob.Trim().Replace("**/", "").TrimEnd('*').TrimEnd('/')))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+    [Parameter("Minutes IngestSonar waits for SonarCloud to finish analysing this commit before it skips")]
+    readonly int SonarWaitMinutes = 10;
+
+    // TFND-300. Returns this commit's analysis once it is the branch's latest; null (having said why) when there
+    // is none, when a newer commit has been analysed since, or when SonarWaitMinutes runs out first.
+    async Task<SonarAnalysis?> AwaitSonarAnalysisAsync(SonarCloudClient sonar, string branch, string? headSha)
+    {
+        var deadline = DateTimeOffset.UtcNow.AddMinutes(Math.Max(0, SonarWaitMinutes));
+        var head = headSha?[..Math.Min(7, headSha.Length)];
+        while (true)
+        {
+            var recent = await sonar.RecentAnalysesAsync(SonarProjectKey, branch);
+            var latest = recent.Count > 0 ? recent[0].Revision?[..Math.Min(7, recent[0].Revision!.Length)] : null;
+            switch (SonarAnalysisBinding.Decide(recent.Select(a => a.Revision).ToList(), headSha))
+            {
+                case SonarBinding.Ready:
+                    return recent[0];
+                case SonarBinding.NoAnalysis:
+                    Console.WriteLine($"[ingest] Sonar      — no analysis for branch '{branch}' in {SonarProjectKey}; nothing to ingest");
+                    return null;
+                case SonarBinding.Superseded:
+                    Console.WriteLine($"[ingest] Sonar      — {head} was analysed, but the latest analysis is now of {latest}; skipping (SonarCloud's results describe that newer commit)");
+                    return null;
+                case SonarBinding.NotYetAnalysed when DateTimeOffset.UtcNow < deadline:
+                    Console.WriteLine($"[ingest] Sonar      — latest analysis is of {latest}, not {head}; waiting for SonarCloud ({(deadline - DateTimeOffset.UtcNow).TotalMinutes:0.0} min left)");
+                    await Task.Delay(TimeSpan.FromSeconds(30));
+                    break;
+                default:
+                    Console.WriteLine($"::warning::[ingest] Sonar — SonarCloud had not analysed {head} after {SonarWaitMinutes} min (latest is {latest}); skipping. Nothing from SonarCloud, analysis coverage included, is posted for this build.");
+                    return null;
+            }
+        }
+    }
+
     Target SonarBegin => _ => _
         .Description("Initialize the SonarCloud pre-build phase.")
         .Before(nameof(Compile))
@@ -1640,7 +1691,7 @@ class Build : SecurityPipelineBuild
             .SetHostUrl(SonarHostUrl)
             .SetToken(SonarToken)
             // Build tooling is not shipped product code; EF migrations are generated.
-            .SetProperty("sonar.exclusions", "build/**,docs/**,**/Migrations/**,**/obj/**,**/bin/**")
+            .SetProperty("sonar.exclusions", SonarExclusions)
             // wwwroot/*.js is the browser-side glue (clipboard, <details> menus): the suite is .NET-only, so
             // nothing produces JS coverage and every new line reads as uncovered. It is still analysed for
             // bugs and vulnerabilities (sonar.exclusions does not list it); only the coverage metric skips it.
@@ -1687,21 +1738,33 @@ class Build : SecurityPipelineBuild
             var branch = ctx.Branch ?? "main";
             var sonar = new SonarCloudClient(SonarHostUrl, Environment.GetEnvironmentVariable("SONAR_TOKEN"));
 
-            var analysis = await sonar.LatestAnalysisAsync(SonarProjectKey, branch);
-            if (analysis is null)
+            // TFND-300: on a push, ci.yml's SonarCloud job analyses this same commit in parallel and may not have
+            // finished yet. Wait for it (bounded); never fall back to another commit's analysis.
+            var analysis = await AwaitSonarAnalysisAsync(sonar, branch, ctx.CommitSha);
+            if (analysis is null) return;
+
+            // Every read below describes the branch's LATEST analysis, so read everything first and confirm the
+            // latest is still this commit's before posting any of it.
+            var issues = await sonar.OpenIssuesAsync(SonarProjectKey, branch);
+            var hotspots = await sonar.OpenHotspotsAsync(SonarProjectKey, branch);
+            var gate = await sonar.QualityGateAsync(SonarProjectKey, branch);
+            var measures = gate is null ? null : SonarCloudIngestMapper.MapMeasures(await sonar.MeasuresAsync(SonarProjectKey, branch));
+            IReadOnlyList<string>? indexed = null;
+            try
             {
-                Console.WriteLine($"[ingest] Sonar      — no analysis for branch '{branch}' in {SonarProjectKey}; nothing to ingest");
-                return;
+                indexed = await sonar.IndexedFilesAsync(SonarProjectKey, branch);
             }
-            if (ctx.CommitSha is not null && !string.Equals(analysis.Revision, ctx.CommitSha, StringComparison.OrdinalIgnoreCase))
+            catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or TaskCanceledException or JsonException)
             {
-                Console.WriteLine($"[ingest] Sonar      — latest analysis is of {analysis.Revision?[..Math.Min(7, analysis.Revision.Length)]}, not {ctx.CommitSha[..7]}; skipping (SonarCloud has not analysed this commit yet)");
+                Console.WriteLine($"::warning::[ingest] AnalysisCov — could not read SonarCloud's file index ({ex.Message}); analysis coverage will not be posted");
+            }
+            if (await sonar.LatestAnalysisAsync(SonarProjectKey, branch) is not { } stillLatest || stillLatest.Key != analysis.Key)
+            {
+                Console.WriteLine($"[ingest] Sonar      — a newer analysis replaced {analysis.Key} while it was being read; skipping rather than mixing two commits' results");
                 return;
             }
 
             var client = new IngestClient(IngestUrl, IngestToken);
-            var issues = await sonar.OpenIssuesAsync(SonarProjectKey, branch);
-            var hotspots = await sonar.OpenHotspotsAsync(SonarProjectKey, branch);
             var findings = SonarCloudIngestMapper.MapIssues(issues, SonarProjectKey)
                 .Concat(SonarCloudIngestMapper.MapHotspots(hotspots, SonarProjectKey)).ToList();
 
@@ -1720,14 +1783,30 @@ class Build : SecurityPipelineBuild
                 ctx.Client, ctx.Project, ctx.Component, ctx.ComponentKind, ctx.Flavor, ctx.Version,
                 ctx.CommitSha, ctx.Branch, ctx.BuildId, ctx.PullRequestRef, receipts, ctx.Actor));
 
-            if (await sonar.QualityGateAsync(SonarProjectKey, branch) is { } gate)
+            if (gate is { } g)
             {
-                var (status, conditions) = SonarCloudIngestMapper.MapQualityGate(gate);
-                var measures = SonarCloudIngestMapper.MapMeasures(await sonar.MeasuresAsync(SonarProjectKey, branch));
+                var (status, conditions) = SonarCloudIngestMapper.MapQualityGate(g);
                 await client.PostQualityGateAsync(new QualityGateIngestRequestDto(
                     ctx.Client, ctx.Project, ctx.Flavor, ctx.Version, ctx.CommitSha, ctx.Branch, ctx.BuildId, ctx.PullRequestRef,
                     status, conditions, analysis.Key, measures, $"sonarcloud:{SonarProjectKey}", analysis.Date, ctx.Actor));
                 Console.WriteLine($"[ingest] SonarGate  → {status} ({conditions.Count} condition(s))");
+            }
+
+            // TFND-300: analysis coverage. The numerator is every file SonarCloud indexed for this commit (indexed
+            // means analysed, findings or not); the denominator is this checkout, inventoried by language. An
+            // empty index is a failed read, not a measurement, so it posts nothing rather than "nothing analysed".
+            if (indexed is { Count: > 0 })
+            {
+                var report = new AnalysisCoverageAccountant(RootDirectory, AnalysisCoverageExcludedDirs())
+                    .Compute([new CoverageContribution("sonarqube", indexed)]);
+                var coverageResp = await client.PostAnalysisCoverageAsync(AnalysisCoverageIngestMapper.Map(report, ctx, analysis.Date));
+                var gaps = report.Overall.LanguagesWithFootprintNoAnalyzer;
+                Console.WriteLine($"[ingest] AnalysisCov → {report.Languages.Count} language(s), {report.Overall.FilesAnalyzed}/{report.Overall.FilesTotal} files analysed "
+                    + $"({string.Join(", ", report.Languages.Select(l => $"{l.LanguageName} {l.PercentAnalyzed}%"))}); gaps: {(gaps.Count == 0 ? "none" : string.Join(", ", gaps))}  response={coverageResp}");
+            }
+            else if (indexed is not null)
+            {
+                Console.WriteLine("::warning::[ingest] AnalysisCov — SonarCloud's file index for this analysis is empty; analysis coverage not posted");
             }
         });
 
