@@ -20,7 +20,7 @@ namespace Tamp.Findings.Application.Risk;
 public sealed class CategoryFindingsQuery(FindingsDbContext db, Licensing.LicenseResolutionService licenses)
 {
     // The build's CV set: the requested commit, or the latest canonical one.
-    private async Task<Guid[]> ResolveCvIdsAsync(Guid projectId, string? commitSha, CancellationToken ct)
+    internal async Task<Guid[]> ResolveCvIdsAsync(Guid projectId, string? commitSha, CancellationToken ct)
     {
         var sha = commitSha;
         if (string.IsNullOrWhiteSpace(sha))
@@ -726,7 +726,7 @@ public sealed class CategoryFindingsQuery(FindingsDbContext db, Licensing.Licens
     private static readonly ScannerKind[] Sast = ScannerKinds.Sast.ToArray();
     private static readonly ScannerKind[] QualityScanners = ScannerKinds.Quality.ToArray();
 
-    private static IQueryable<Finding>? Filter(string key, IQueryable<Finding> q) => key switch
+    internal static IQueryable<Finding>? Filter(string key, IQueryable<Finding> q) => key switch
     {
         // Typed-unified routing (TFND-175), mirroring RiskInputsBuilder so the list and the score
         // agree: the issue TYPE on SubCategory wins over the scanner's default bucket. A code smell

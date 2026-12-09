@@ -365,6 +365,12 @@ public sealed class RiskInputsBuilder(FindingsDbContext db, VexResolver vexResol
             .DefaultIfEmpty(null)
             .Max();
 
+        // TFND-278: project-wide, not filtered to this CV set — a block holds every build
+        // until rotation is attested, including builds where the finding no longer appears.
+        var secretBlocks = projectId is { } blockPid
+            ? await Triage.TriageCoverage.SecretBlocksAsync(db, blockPid, ct)
+            : null;
+
         return new RiskInputs(
             CveCritical: cveBySev.GetValueOrDefault(Severity.Critical, 0),
             CveHigh:     cveBySev.GetValueOrDefault(Severity.High, 0),
@@ -402,7 +408,8 @@ public sealed class RiskInputsBuilder(FindingsDbContext db, VexResolver vexResol
             // Either lane answers the question; neither means nobody looked.
             RanExposureAnalysis: ranSecrets || ranDast,
             ExposuresByClass: exposures.ByClass,
-            LicenseComponents: licenseObligations);
+            LicenseComponents: licenseObligations,
+            SecretBlocks: secretBlocks);
     }
 
     // Per-policy severity ceiling. Default (no override) returns the

@@ -38,7 +38,9 @@ public sealed record IngestFindingDto(
     string? SubCategory = null,
     // TFND-276: the flagged lines with context either side, for display only.
     string? CodeContext = null,
-    int? CodeContextFirstLine = null);
+    int? CodeContextFirstLine = null,
+    // Native-tool provenance, stored verbatim on the finding (API IngestFinding.Source).
+    string? Source = null);
 
 public sealed record SbomIngestRequestDto(
     string Client,

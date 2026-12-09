@@ -1,0 +1,417 @@
+@* Finding triage for a findings category (TFND-278 secrets; the same panel is meant for
+   TFND-277 SAST). Click a row to expand its detail and the actions under it; one open at a
+   time. Verdicts are stored on the finding's stable identity, so they carry into later builds.
+
+   Loads in its OWN DI scope: the page's circuit-shared DbContext may be mid-query (the hub
+   500 that taught us this). The page re-reads its score header through OnChanged. *@
+
+@using Microsoft.Extensions.DependencyInjection
+@using Tamp.Findings.Application.Triage
+@using Tamp.Findings.Domain.Triage
+@inject IServiceScopeFactory Scopes
+@inject CurrentUser Me
+
+@if (_view is null)
+{
+    <p class="muted">Loading…</p>
+}
+else
+{
+    <div class="row" role="tablist" aria-label="Filter findings">
+        <Button Variant="@(_showDismissed ? Button.ButtonVariant.Secondary : Button.ButtonVariant.Primary)"
+                OnClick="() => Filter(false)" role="tab" aria-selected="@(!_showDismissed)">@($"Counted ({_view.Active.Count})")</Button>
+        <Button Variant="@(_showDismissed ? Button.ButtonVariant.Primary : Button.ButtonVariant.Secondary)"
+                OnClick="() => Filter(true)" role="tab" aria-selected="@_showDismissed">@($"Dismissed ({_view.Dismissed.Count})")</Button>
+    </div>
+
+    @if (_view.BlockedElsewhere.Count > 0)
+    {
+        <Card>
+            <div class="row">
+                <Chip Label="Blocked" Tone="var(--color-critical)" Style="Chip.ChipStyle.Solid" Glyph="⛔" />
+                <span>
+                    @_view.BlockedElsewhere.Count blocked finding@(_view.BlockedElsewhere.Count == 1 ? " is" : "s are") not in this build
+                    but still hold@(_view.BlockedElsewhere.Count == 1 ? "s" : "") the gate — removing a leaked secret from the code does not un-leak it.
+                </span>
+            </div>
+            @foreach (var b in _view.BlockedElsewhere)
+            {
+                var key = new TriageKey(b.Scanner, b.RuleId, b.Hash);
+                <div class="card-body" style="padding-inline: 0">
+                    <div><strong>@b.Title</strong> <span class="mono muted cat__rule">@b.Scanner · @b.RuleId</span></div>
+                    @if (b.FilePath is { } bp)
+                    {
+                        <div class="mono muted" title="@bp">@Shorten(bp)</div>
+                    }
+                    <p class="field__help">Blocked by <strong>@b.SetByLogin</strong> on @b.SetAt.ToUniversalTime().ToString("yyyy-MM-dd"): @b.Reason</p>
+                    @ActionsFor(key, TriageState.Blocked)
+                </div>
+            }
+        </Card>
+    }
+
+    var rows = _showDismissed ? _view.Dismissed : _view.Active;
+    @if (rows.Count == 0)
+    {
+        <Card>
+            <div class="row">
+                @if (_showDismissed)
+                {
+                    <span class="muted">Nothing in this category has been dismissed.</span>
+                }
+                else if (Receipts.Count == 0)
+                {
+                    <Chip Label="No secret scan" Tone="var(--color-medium)" Style="Chip.ChipStyle.Dashed" Glyph="?" />
+                    <span>No secret scan was recorded for this build — a “0” here is <strong>unassessed, not clean</strong>.</span>
+                }
+                else
+                {
+                    <Chip Label="Scanned · clean" Tone="var(--color-pass)" Glyph="✓" />
+                    <span>
+                        Nothing counted in this category for this build — @Receipts.Count scan@(Receipts.Count == 1 ? "" : "s") ran (below).
+                        @if (_view.Dismissed.Count > 0)
+                        {
+                            <text> @_view.Dismissed.Count dismissed finding@(_view.Dismissed.Count == 1 ? " is" : "s are") under <em>Dismissed</em>.</text>
+                        }
+                    </span>
+                }
+            </div>
+        </Card>
+    }
+    else
+    {
+        <Card Padded="false">
+            <table class="table table--rows">
+                <thead>
+                    <tr><th>Severity</th><th>Finding</th><th>Location</th><th>First seen</th><th>Triage</th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var r in rows)
+                    {
+                        var open = _open == r.Key;
+                        <tr class="@(open ? "is-selected" : null)" tabindex="0" aria-expanded="@(open ? "true" : "false")"
+                            @onclick="() => Toggle(r.Key)" @onkeydown="e => OnRowKey(e, r.Key)">
+                            <td><SeverityBadge Severity="r.Severity" /></td>
+                            <td>
+                                <div>@r.Title</div>
+                                <div class="mono muted cat__rule">@r.Key.Scanner · @r.Key.RuleId</div>
+                            </td>
+                            <td class="mono">
+                                @if (r.FilePath is { } path)
+                                {
+                                    <span title="@path">@Shorten(path)@(r.Line is { } ln ? $":{ln}" : "")</span>
+                                }
+                                else
+                                {
+                                    <span class="muted">—</span>
+                                }
+                            </td>
+                            <td class="mono">@r.FirstSeenAt.ToUniversalTime().ToString("yyyy-MM-dd")</td>
+                            <td>@StateChip(r.State, r.Dismissed)</td>
+                        </tr>
+                        @if (open)
+                        {
+                            <tr class="triage__detail" style="cursor: default; background: transparent">
+                                <td colspan="5">@Detail(r)</td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </Card>
+    }
+
+    @if (_error is { } err)
+    {
+        <p class="field__help" role="alert" style="color: var(--color-critical)">@err</p>
+    }
+}
+
+@code {
+    [Parameter, EditorRequired] public ProjectRef Project { get; set; } = default!;
+    [Parameter] public string? CommitSha { get; set; }
+    [Parameter, EditorRequired] public string Category { get; set; } = "";
+    /// <summary>This build's receipts for the category's scanners — what makes an empty list "clean" rather than "unassessed".</summary>
+    [Parameter] public IReadOnlyList<ReceiptRow> Receipts { get; set; } = [];
+    /// <summary>A verdict moved the score; the page re-reads its header.</summary>
+    [Parameter] public EventCallback OnChanged { get; set; }
+
+    private TriageView? _view;
+    private bool _showDismissed;
+    private TriageKey? _open;
+    private (Guid Project, string? Sha, string Category)? _loaded;
+
+    private AuthorizationDecision _canAuthor = AuthorizationDecision.Deny("Loading…");
+    private AuthorizationDecision _canHarden = AuthorizationDecision.Deny("Loading…");
+
+    // The action being confirmed, and its form.
+    private (TriageKey Key, TriageAction Action)? _pending;
+    private string _reason = "";
+    private DateTime? _due;
+    private bool _busy;
+    private string? _error;
+
+    private ScopeTarget Scope => ScopeTarget.Project(Project.ClientId, Project.ProjectId);
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var want = (Project.ProjectId, CommitSha, Category);
+        if (_loaded == want) return;
+        _loaded = want;
+        _open = null;
+        _pending = null;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        var userId = await Me.UserIdAsync();
+        using var scope = Scopes.CreateScope();
+        var sp = scope.ServiceProvider;
+        var resolver = sp.GetRequiredService<PrincipalResolver>();
+        var caps = sp.GetRequiredService<CapabilityEvaluator>();
+        var principal = userId is { } uid ? await resolver.ResolveAsync(uid, Scope) : null;
+        _canAuthor = principal is null
+            ? AuthorizationDecision.Deny("You are not signed in, or your account is awaiting approval.")
+            : caps.Evaluate(principal, Capability.AuthorSuppression);
+        _canHarden = principal is null
+            ? _canAuthor
+            : caps.Evaluate(principal, Capability.HardenGates);
+
+        _view = await sp.GetRequiredService<FindingTriageService>().LoadAsync(Project.ProjectId, CommitSha, Category);
+    }
+
+    private void Filter(bool dismissed)
+    {
+        _showDismissed = dismissed;
+        _open = null;
+        _pending = null;
+    }
+
+    private void Toggle(TriageKey key)
+    {
+        _open = _open == key ? null : key;
+        _pending = null;
+        _error = null;
+    }
+
+    private void OnRowKey(KeyboardEventArgs e, TriageKey key)
+    {
+        if (e.Key is "Enter" or " ") Toggle(key);
+    }
+
+    private void Begin(TriageKey key, TriageAction action)
+    {
+        _pending = (key, action);
+        _reason = "";
+        _due = null;
+        _error = null;
+    }
+
+    private async Task ConfirmAsync()
+    {
+        if (_pending is not { } p) return;
+        _busy = true;
+        _error = null;
+        try
+        {
+            var userId = await Me.UserIdAsync();
+            using var scope = Scopes.CreateScope();
+            var sp = scope.ServiceProvider;
+            var principal = userId is { } uid ? await sp.GetRequiredService<PrincipalResolver>().ResolveAsync(uid, Scope) : null;
+            if (principal is null) { _error = "You are not signed in."; return; }
+
+            DateTimeOffset? due = _due is { } d ? new DateTimeOffset(d.Date.AddDays(1).AddTicks(-1), TimeSpan.Zero) : null;
+            var res = await sp.GetRequiredService<FindingTriageService>()
+                .ApplyAsync(principal, Project.ProjectId, Category, p.Key, p.Action, _reason, due);
+            if (!res.Success) { _error = res.Error; return; }
+
+            _pending = null;
+            _view = await sp.GetRequiredService<FindingTriageService>().LoadAsync(Project.ProjectId, CommitSha, Category);
+            // Keep the row open wherever it moved to (counted ↔ dismissed), so the reader sees the result.
+            if (_view.Dismissed.Any(r => r.Key == p.Key)) _showDismissed = true;
+            else if (_view.Active.Any(r => r.Key == p.Key)) _showDismissed = false;
+            await OnChanged.InvokeAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private RenderFragment Detail(TriageRow r) => __builder =>
+    {
+        var verified = r.Severity == Severity.Critical;
+        <div class="stack" style="padding: var(--space-2) 0">
+            <div class="row">
+                @if (verified)
+                {
+                    <Chip Label="Verified" Tone="var(--color-critical)" Style="Chip.ChipStyle.Solid" Glyph="!" />
+                    <span>The scanner authenticated this credential against the live <strong>@r.Key.RuleId</strong> service when it scanned — it worked at that moment.</span>
+                }
+                else
+                {
+                    <Chip Label="Unverified" Tone="var(--color-high)" Style="Chip.ChipStyle.Dashed" Glyph="?" />
+                    <span>It matches the <strong>@r.Key.RuleId</strong> detector's pattern; verification was off or failed. That is not proof it is dead.</span>
+                }
+            </div>
+
+            <div>
+                <div class="field__label">Redacted preview</div>
+                @if (r.Snippet is { Length: > 0 } snip)
+                {
+                    <code class="mono" style="word-break: break-all">@snip</code>
+                }
+                else
+                {
+                    <span class="muted">The scanner reported no preview for this detector.</span>
+                }
+                <p class="field__help">Only the scanner's redacted preview is stored. The raw secret is never stored or shown here.</p>
+            </div>
+
+            <div>
+                <div class="field__label">Where</div>
+                <span class="mono" style="word-break: break-all">@(r.FilePath ?? "—")@(r.Line is { } ln ? $":{ln}" : "")</span>
+                @if (r.Permalink is { } link)
+                {
+                    <text> · </text><a href="@link" target="_blank" rel="noopener">open on GitHub</a>
+                }
+                <p class="field__help">
+                    @if (r.ScanMode == "git" && r.IntroducedInCommit is { } c)
+                    {
+                        <text>Introduced in commit <span class="mono">@Short(c)</span>. The line is that commit's line, not this build's — the file may have moved on, and the secret may since have been deleted. Deleted or not, it is in history: only rotation fixes it.</text>
+                    }
+                    else
+                    {
+                        <text>Path and line as the scanner reported them for this build's tree. TruffleHog's filesystem line numbers can be off; search the file for the preview if the line does not match.</text>
+                    }
+                </p>
+            </div>
+
+            <p class="field__help" style="margin: 0">
+                First seen @r.FirstSeenAt.ToUniversalTime().ToString("yyyy-MM-dd")@(r.FirstSeenCommit is { } fc ? $" in {Short(fc)}" : "") ·
+                seen in @r.SeenInCommits build@(r.SeenInCommits == 1 ? "" : "s").
+                @if (r.SetBy is { } who)
+                {
+                    <text> Marked <strong>@TriageRules.Label(r.State)</strong> by <strong>@who</strong> on @r.SetAt!.Value.ToUniversalTime().ToString("yyyy-MM-dd")@(r.DueAt is { } due ? $" (until {due.ToUniversalTime():yyyy-MM-dd})" : ""): @r.Reason</text>
+                }
+                else if (r.Dismissed)
+                {
+                    <text> Dismissed by a suppression rule rather than a verdict on this finding.</text>
+                }
+            </p>
+
+            @ActionsFor(r.Key, r.State)
+        </div>
+    };
+
+    private RenderFragment ActionsFor(TriageKey key, TriageState state) => __builder =>
+    {
+        @if (_pending is { } p && p.Key == key)
+        {
+            <div class="card-body" style="padding-inline: 0">
+                <p><strong>@ActionLabel(p.Action).</strong> @Effect(p.Action)</p>
+                <label class="field">
+                    <span class="field__label">@(p.Action == TriageAction.Resolve ? "Attestation — what was rotated or revoked, and when" : "Reason")</span>
+                    <textarea class="textarea" @bind="_reason" @bind:event="oninput" maxlength="2048"></textarea>
+                </label>
+                @if (p.Action is TriageAction.Acknowledge or TriageAction.WontFix)
+                {
+                    <label class="field">
+                        <span class="field__label">@(p.Action == TriageAction.WontFix ? "Expires (optional)" : "Due (optional)")</span>
+                        <input class="input" type="date" @bind="_due" />
+                    </label>
+                }
+                <div class="row">
+                    <Button Variant="@(p.Action == TriageAction.Block ? Button.ButtonVariant.Danger : Button.ButtonVariant.Primary)"
+                            Disabled="@(_busy || string.IsNullOrWhiteSpace(_reason))" DisabledReason="Give a reason first."
+                            OnClick="ConfirmAsync">@ActionLabel(p.Action)</Button>
+                    <Button OnClick="() => _pending = null">Cancel</Button>
+                </div>
+            </div>
+        }
+        else
+        {
+            <div class="row" style="flex-wrap: wrap">
+                @foreach (var a in TriageRules.ActionsFor(Category))
+                {
+                    var action = a;
+                    var refusal = TriageRules.Refusal(state, action);
+                    var cap = TriageRules.IsHardening(action) ? _canHarden : _canAuthor;
+                    // A refused move is not offered at all (re-marking a state it already has); a
+                    // missing capability is offered disabled, with why (the design's rule).
+                    @if (refusal is null || state == TriageState.Blocked)
+                    {
+                        <Button Variant="@(action == TriageAction.Block ? Button.ButtonVariant.Danger : Button.ButtonVariant.Secondary)"
+                                Disabled="@(refusal is not null || !cap.Allowed)" DisabledReason="@(refusal ?? cap.Reason)"
+                                OnClick="() => Begin(key, action)">@ActionLabel(action)</Button>
+                    }
+                }
+            </div>
+        }
+    };
+
+    private string ActionLabel(TriageAction a) => a switch
+    {
+        TriageAction.FalsePositive => "False positive",
+        TriageAction.Acknowledge => Category == "secrets" ? "Acknowledge" : "Confirm",
+        TriageAction.WontFix => "Won't fix",
+        TriageAction.Block => "Block",
+        TriageAction.Resolve => "Resolve — rotated / revoked",
+        TriageAction.Reopen => "Reopen",
+        _ => a.ToString(),
+    };
+
+    private static string Effect(TriageAction a) => a switch
+    {
+        TriageAction.FalsePositive =>
+            "Dismisses it: out of this category's count, the score and the gates — on this build and on every later build "
+            + "where the same finding appears. It stays listed under Dismissed.",
+        TriageAction.Acknowledge => "Records that it is real and known. It stays counted.",
+        TriageAction.WontFix => "Accepts the risk: dismissed until the expiry, if you set one, then it counts again.",
+        TriageAction.Block =>
+            "Fails the Verified secrets gate on this build and every later one — even though it may be unverified, and even "
+            + "if it disappears from the scan. Deleting a leaked secret does not un-leak it: it stays in git history, forks "
+            + "and CI logs. Only a Resolve, attesting the secret was rotated or revoked, lifts a block.",
+        TriageAction.Resolve =>
+            "Attests the credential was rotated or revoked. Lifts a block and dismisses the finding — a rotated "
+            + "credential authenticates nothing.",
+        TriageAction.Reopen => "Withdraws the verdict. It counts again.",
+        _ => "",
+    };
+
+    private static RenderFragment StateChip(TriageState s, bool dismissed) => __builder =>
+    {
+        @switch (s)
+        {
+            case TriageState.Blocked:
+                <Chip Label="Blocked" Tone="var(--color-critical)" Style="Chip.ChipStyle.Solid" />
+                break;
+            case TriageState.FalsePositive:
+                <Chip Label="False positive" Tone="var(--color-neutral-500)" />
+                break;
+            case TriageState.Resolved:
+                <Chip Label="Rotated" Tone="var(--color-pass)" />
+                break;
+            case TriageState.WontFix:
+                <Chip Label="Won't fix" Tone="var(--color-neutral-500)" />
+                break;
+            case TriageState.Acknowledged:
+                <Chip Label="Acknowledged" Tone="var(--color-medium)" />
+                break;
+            default:
+                @if (dismissed)
+                {
+                    <Chip Label="Suppressed" Tone="var(--color-neutral-500)" Style="Chip.ChipStyle.Dashed" />
+                }
+                else
+                {
+                    <span class="muted">untriaged</span>
+                }
+                break;
+        }
+    };
+
+    private static string Short(string sha) => sha.Length > 7 ? sha[..7] : sha;
+    private static string Shorten(string p) => p.Length <= 60 ? p : "…" + p[^59..];
+}

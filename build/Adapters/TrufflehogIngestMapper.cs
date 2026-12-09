@@ -31,16 +31,34 @@ public static class TrufflehogIngestMapper
 
             var verified = obj.TryGetProperty("Verified", out var v) && v.GetBoolean();
 
+            // TFND-278: git-history mode reports SourceMetadata.Data.Git, with the commit that
+            // INTRODUCED the secret — and its line is that commit's line, not the scanned one.
+            // Only Filesystem was read, so a git-mode scan lost path, line and commit alike.
+            // The mode and commit go in Source so the UI can say which tree the line is from.
+            // Location only — never the secret.
             string? filePath = null;
             int? line2 = null;
+            string? mode = null;
+            string? commit = null;
             if (obj.TryGetProperty("SourceMetadata", out var sm)
-                && sm.TryGetProperty("Data", out var data)
-                && data.TryGetProperty("Filesystem", out var fs))
+                && sm.TryGetProperty("Data", out var data))
             {
-                if (fs.TryGetProperty("file", out var fp)) filePath = fp.GetString();
-                if (fs.TryGetProperty("line", out var ln) && ln.ValueKind == JsonValueKind.Number)
-                    line2 = ln.GetInt32();
+                JsonElement loc = default;
+                if (data.TryGetProperty("Filesystem", out var fs)) { mode = "filesystem"; loc = fs; }
+                else if (data.TryGetProperty("Git", out var git))
+                {
+                    mode = "git";
+                    loc = git;
+                    if (git.TryGetProperty("commit", out var c) && c.ValueKind == JsonValueKind.String) commit = c.GetString();
+                }
+                if (mode is not null)
+                {
+                    if (loc.TryGetProperty("file", out var fp)) filePath = fp.GetString();
+                    if (loc.TryGetProperty("line", out var ln) && ln.ValueKind == JsonValueKind.Number)
+                        line2 = ln.GetInt32();
+                }
             }
+            var source = mode is null ? null : JsonSerializer.Serialize(new { mode, commit });
 
             // Redacted preview — TruffleHog provides Redacted, but the raw
             // is needed for hash stability. We hash on the Redacted value
@@ -59,7 +77,8 @@ public static class TrufflehogIngestMapper
                     : $"TruffleHog detected a value matching the {detector} pattern; verification disabled or failed.",
                 FilePath: filePath,
                 Line: line2,
-                Snippet: redacted));
+                Snippet: redacted,
+                Source: source));
         }
 
         if (findings.Count == 0) return null;

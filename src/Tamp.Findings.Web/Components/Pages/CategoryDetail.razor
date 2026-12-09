@@ -738,6 +738,12 @@ else
                     </Card>
                 }
             }
+            else if (Key == "secrets" && _row.Enabled)
+            {
+                @* TFND-278: expandable rows + triage, durable across builds. *@
+                <Tamp.Findings.Web.Components.Category.FindingTriagePanel Project="_project" CommitSha="@_commitSha" Category="@Key"
+                    Receipts="CategoryReceipts(Key)" OnChanged="RefreshScoreAsync" />
+            }
             else if (_findings.Count == 0)
             {
                 <Card>
@@ -1379,6 +1385,15 @@ else
         // The score has NOT moved — nothing is exempt yet. Only the pending markers
         // are new, so that is all this reloads.
         await LoadExemptionRequestsAsync();
+    }
+
+    // A triage verdict moved the score (TFND-278): re-read the header and the counted rows.
+    private async Task RefreshScoreAsync()
+    {
+        if (_project is null) return;
+        var data = await Hub.LoadAsync(_project, string.Equals(Sha, Routes.LatestBuild, StringComparison.OrdinalIgnoreCase) ? null : Sha);
+        _row = data?.Risk.Breakdown.FirstOrDefault(b => b.Key == Key) ?? _row;
+        _findings = await CategoryFindings.LoadAsync(_project.ProjectId, _commitSha, Key);
     }
 
     // Attest a license for an unresolved package. The write is global (TFND-222); it
