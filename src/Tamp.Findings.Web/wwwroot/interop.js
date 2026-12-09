@@ -62,6 +62,16 @@ window.tampFindings = {
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape') closeMenus(null);
   });
+
+  // The phone drawer (TFND-296) is a native [popover]: the Menu button opens it, Escape and a
+  // tap outside close it. Following a link must close it too — enhanced navigation swaps the
+  // page under it, so without this the drawer would stay open over the page just reached.
+  document.addEventListener('click', function (e) {
+    const link = e.target.closest && e.target.closest('#primary-nav a');
+    if (!link) return;
+    const nav = document.getElementById('primary-nav');
+    if (nav && nav.hidePopover && nav.matches(':popover-open')) nav.hidePopover();
+  });
 })();
 
 // Hand a generated file to the browser (TFND-101).
