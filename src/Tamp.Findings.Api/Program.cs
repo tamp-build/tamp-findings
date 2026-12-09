@@ -673,7 +673,9 @@ app.MapGet(Tamp.Findings.Web.Routing.ViewPreferences.Endpoint,
             {
                 Path = "/",
                 HttpOnly = true,
-                Secure = ctx.Request.IsHttps,
+                // Always Secure: behind the Cloudflare tunnel the app sees plain HTTP, so IsHttps would drop it.
+                // Browsers still accept Secure cookies on http://localhost for local development.
+                Secure = true,
                 SameSite = SameSiteMode.Lax,
                 MaxAge = TimeSpan.FromDays(365),
                 IsEssential = true,

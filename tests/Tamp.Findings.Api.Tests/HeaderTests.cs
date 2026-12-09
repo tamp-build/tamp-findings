@@ -157,6 +157,7 @@ public class HeaderTests : IClassFixture<TestApiFactory>
         var cookie = Assert.Single(resp.Headers.GetValues("Set-Cookie"), c => c.StartsWith("tf.density=", StringComparison.Ordinal));
         Assert.StartsWith("tf.density=Compact", cookie, StringComparison.Ordinal);
         Assert.Contains("httponly", cookie, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("secure", cookie, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
