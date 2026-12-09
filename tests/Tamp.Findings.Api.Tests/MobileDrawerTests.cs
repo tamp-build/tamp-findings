@@ -43,12 +43,12 @@ public class MobileDrawerTests : IClassFixture<TestApiFactory>
 
         // A [popover] is display:none while closed and position:fixed from the UA stylesheet. The base rule
         // must undo that, or the desktop sidebar would vanish or float over the page.
-        var baseRule = Regex.Match(css, @"\n\.sidebar \{[^}]*position: static;[^}]*\}");
+        var baseRule = Regex.Match(css, @"\r?\n\.sidebar \{[^}]*position: static;[^}]*\}");
         Assert.True(baseRule.Success, "base .sidebar rule must reset the popover's UA position");
         Assert.Contains("margin: 0", baseRule.Value, StringComparison.Ordinal);
         Assert.Contains("border: 0", baseRule.Value, StringComparison.Ordinal);
 
-        var phone = Regex.Match(css, @"@media \(max-width: 900px\) \{\n  \.layout \{ flex-direction: column; \}(?<body>[\s\S]*?)\n\}\n");
+        var phone = Regex.Match(css, @"@media \(max-width: 900px\) \{\r?\n  \.layout \{ flex-direction: column; \}(?<body>[\s\S]*?)\r?\n\}\r?\n");
         Assert.True(phone.Success, "the 900px block must exist");
         var block = phone.Groups["body"].Value;
         Assert.Contains(".sidebar:not(:popover-open) { display: none; }", block, StringComparison.Ordinal);
