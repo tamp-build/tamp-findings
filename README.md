@@ -223,9 +223,9 @@ Two probes, and the difference matters: `GET /health` answers "is the process al
 
 Organizational practices that aren't introspectable from automated evidence (PO.1.1, PO.2.1, PO.5.1, PS.1.1, PW.1.1, PW.2.1, PW.6.1, RV.2.1) are flagged **Manual** so a human signatory attests them from procedure artifacts outside the tool.
 
-## Why a separate dashboard (not bolted onto `tamp-beacon`)?
+## Build runs (formerly `tamp-beacon`)
 
-`tamp-beacon` covers build status and build-failure alerts. `tamp.findings` has a much richer data model (multi-scanner, SBOM with dep graphs, RBAC, federal evidence) and a heavier UI. They share the ADR 0018 emission contract (owned by `tamp-build`) but nothing else — no shared code, no shared runtime.
+`tamp-beacon` was retired on 2026-12-09 ([ADR 0028](https://github.com/tamp-build/tamp/pull/184)). Its job, build status and timing, now lives here as evidence on the build. Tamp's `--events` NDJSON stream is posted raw to `POST /ingest/build-run` (TFND-288). Each tamp invocation becomes a build run with its outcome and per-target timings. The project's **Build history** page shows pass/fail, the duration trend and the slowest targets. The optional `buildRunSucceeded` gate is off in every template.
 
 ## Repo conventions
 
