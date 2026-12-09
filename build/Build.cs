@@ -1,3 +1,4 @@
+using System.Text;
 using Tamp;
 using Tamp.Findings.Build;
 using Tamp.Findings.Build.Adapters;
@@ -1505,6 +1506,64 @@ class Build : SecurityPipelineBuild
     // every artifact in artifacts/security — correct when scanning this repo,
     // wrong when the DAST target is somebody else's app, because it would file
     // this repo's SBOM, coverage and SAST findings under that hierarchy.
+    // TFND-288: tamp build runs (the former tamp-beacon role). Each tamp invocation in the dogfood job writes its
+    // own --events file under artifacts/tamp-events/ (the file is truncated per run, so every step needs its own
+    // path); this posts them all as one concatenated NDJSON body. The server keys each run on tamp's runId, so a
+    // re-post is idempotent and a re-run of the job adds history.
+    AbsolutePath TampEventsDir => Artifacts / "tamp-events";
+
+    Target IngestBuildRuns => _ => _
+        .RequiresNetwork().Capability(CapabilityTier.SideEffectful)
+        .Description("POST every tamp event stream under artifacts/tamp-events/*.ndjson to /ingest/build-run (build status + timing per tamp invocation).")
+        .Executes(async () =>
+        {
+            var files = TampEventsDir.DirectoryExists()
+                ? TampEventsDir.GlobFiles("*.ndjson").OrderBy(f => f.Name, StringComparer.Ordinal).ToList()
+                : [];
+            if (files.Count == 0)
+            {
+                Console.WriteLine($"[build-run] no event streams under {TampEventsDir}; nothing to post.");
+                return;
+            }
+            if (string.IsNullOrWhiteSpace(IngestToken))
+                throw new InvalidOperationException("TAMP_FINDINGS_INGEST_TOKEN is not set.");
+
+            var ctx = BuildIngestContext();
+            WarnIfRemote();
+            var body = new StringBuilder();
+            foreach (var f in files)
+            {
+                var text = File.ReadAllText(f);
+                if (string.IsNullOrWhiteSpace(text)) continue;
+                body.Append(text.TrimEnd('\n', '\r')).Append('\n');
+            }
+
+            // TODO(TAM-301): Tamp.Ingest.V1 has no PostBuildRunAsync yet; post the raw stream directly.
+            var query = string.Join("&", new (string Key, string? Value)[]
+                {
+                    ("client", ctx.Client), ("project", ctx.Project), ("version", ctx.Version), ("flavor", ctx.Flavor),
+                    ("commitSha", ctx.CommitSha), ("branch", ctx.Branch), ("buildId", ctx.BuildId), ("pullRequestRef", ctx.PullRequestRef),
+                }
+                .Where(kv => !string.IsNullOrWhiteSpace(kv.Value))
+                .Select(kv => $"{kv.Key}={Uri.EscapeDataString(kv.Value!)}"));
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
+            using var request = new HttpRequestMessage(HttpMethod.Post, $"{IngestUrl.TrimEnd('/')}/ingest/build-run?{query}")
+            {
+                Content = new StringContent(body.ToString(), Encoding.UTF8, "application/x-ndjson"),
+            };
+            request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", IngestToken);
+            using var response = await http.SendAsync(request);
+            var responseText = await response.Content.ReadAsStringAsync();
+            if (!response.IsSuccessStatusCode)
+                throw new InvalidOperationException($"[build-run] {(int)response.StatusCode} {response.ReasonPhrase}: {responseText}");
+
+            using var doc = System.Text.Json.JsonDocument.Parse(responseText);
+            var root = doc.RootElement;
+            var runs = root.GetProperty("runs").EnumerateArray()
+                .Select(r => $"{r.GetProperty("status").GetString()}{(r.GetProperty("replaced").GetBoolean() ? " (replaced)" : "")}");
+            Console.WriteLine($"[build-run] {files.Count} stream(s) → {string.Join(", ", runs)}  lines={root.GetProperty("linesRead")} ignored={root.GetProperty("linesIgnored")}");
+        });
+
     Target IngestDast => _ => _
         .RequiresNetwork().Capability(CapabilityTier.SideEffectful)
         .Description("POST only the DAST SARIF + scan receipts. Use with the INGEST_CLIENT/PROJECT/COMPONENT overrides when the scan target isn't this repo.")
