@@ -13,7 +13,16 @@
 @inject NavigationManager Nav
 @implements IDisposable
 
-<nav class="sidebar" aria-label="Primary">
+@* id + popover (TFND-296): below the dense breakpoint this is the drawer ADR 0003 §1
+   specifies, opened by the Menu button in the header (popovertarget) and closed by Escape,
+   a tap outside, the close button, or following a link (interop.js). A native popover
+   because the layout is static: no circuit, no @onclick (TFND-270). Above the breakpoint
+   app.css keeps it on screen as the ordinary column. *@
+<nav class="sidebar" id="primary-nav" popover aria-label="Primary">
+    <button type="button" class="sidebar__close btn btn--text" popovertarget="primary-nav" popovertargetaction="hide">
+        <Icon Name="x" Size="16" />
+        <span>@L["Header.CloseMenu"]</span>
+    </button>
     <div class="sidebar__brand">
         <div class="brand">tamp<span class="brand__accent">.findings</span></div>
         <div class="kicker">@L["Brand.Kicker"]</div>

@@ -21,6 +21,17 @@
 @implements IDisposable
 
 <header class="appheader">
+    @* Phones only (TFND-296): the Menu button opens the sidebar drawer. Hidden above
+       the dense breakpoint, where the sidebar is always on screen. *@
+    <div class="mobilebar">
+        <button type="button" class="mobilebar__menu btn btn--text" popovertarget="primary-nav"
+                aria-controls="primary-nav">
+            <Icon Name="menu" Size="18" />
+            <span>@L["Header.Menu"]</span>
+        </button>
+        <a class="brand mobilebar__brand" href="@Routes.Portfolio">tamp<span class="brand__accent">.findings</span></a>
+    </div>
+
     <Tabs Items="TabItems" Active="@ActiveTab" />
 
     <div class="urlrow">

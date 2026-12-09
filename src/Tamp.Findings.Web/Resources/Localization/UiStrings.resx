@@ -141,6 +141,12 @@
   <data name="Account.SignOutSub" xml:space="preserve">
     <value>Ends this session</value>
   </data>
+  <data name="Header.Menu" xml:space="preserve">
+    <value>Menu</value>
+  </data>
+  <data name="Header.CloseMenu" xml:space="preserve">
+    <value>Close menu</value>
+  </data>
   <data name="Header.CopyLink" xml:space="preserve">
     <value>copy link</value>
   </data>
