@@ -59,7 +59,10 @@ public sealed class PageBFindingHistoryTests(DatabaseFixture fx)
         for (var i = 0; i < 100 && !page.Contains("Resolved"); i++) await Task.Delay(100);
 
         Assert.Empty(page.Errors);
-        Assert.Contains("Resolved · 2", page.Text);
+        // The fix is the only resolved row; the unscanned one has its own group, outside the count.
+        Assert.Contains("Resolved · 1", page.Text);
+        Assert.Contains("Not rescanned · 1", page.Text);
+        Assert.Contains($"Roslyn last reported them on {a[..7]}", page.Text);
         Assert.Contains("SQL built from request input", page.Text);
         Assert.Contains("fixed — no longer reported", page.Text);
         Assert.Contains("2 days", page.Text);

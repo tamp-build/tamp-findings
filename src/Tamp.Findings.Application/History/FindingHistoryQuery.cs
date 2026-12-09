@@ -17,8 +17,8 @@ public sealed record HistoryCommit(string Sha, DateTimeOffset At);
 /// <param name="How">"false positive", "won't fix", "resolved", "suppressed", "accepted risk".</param>
 public sealed record HistoryDismissal(string How, string? By, string? Reason, DateTimeOffset? At);
 
-/// <summary>An earlier stretch of a reopened finding: present from → last seen, fixed by.</summary>
-public sealed record HistoryInterval(HistoryCommit From, HistoryCommit LastSeen, HistoryCommit? FixedBy, bool ByRescan);
+/// <summary>An earlier stretch of a reopened finding: present from → last seen, fixed by (or re-identified on).</summary>
+public sealed record HistoryInterval(HistoryCommit From, HistoryCommit LastSeen, HistoryCommit? FixedBy, bool ByRescan, bool Reidentified = false);
 
 /// <summary>
 /// One finding that is no longer among the current findings, or came back after a fix.
@@ -33,12 +33,15 @@ public sealed record HistoryInterval(HistoryCommit From, HistoryCommit LastSeen,
 /// <param name="ResolvedAt">When: the commit's first ingest, or the rescan's completion.</param>
 /// <param name="Verdict">A triage verdict on the identity, whatever happened to it ("blocked by alice").</param>
 /// <param name="Earlier">A reopened finding's previous stretches, oldest first.</param>
+/// <param name="MovedTo">Re-identified: where the same rule in the same file reappeared ("path:line").</param>
+/// <param name="Lineage">How many re-identifications <paramref name="Introduced"/> was carried back through.</param>
 public sealed record FindingHistoryRow(
     string Key, HistoryKind Kind, Severity? Severity,
     string Title, string? Detail, string? Location, string? Note, string? ReferenceUrl,
     HistoryCommit Introduced, bool IntroducedBeforeWindow, HistoryCommit LastSeen,
     HistoryCommit? ResolvedBy, DateTimeOffset? ResolvedAt, bool ResolvedByRescan,
-    HistoryDismissal? Dismissal, string? Verdict, IReadOnlyList<HistoryInterval> Earlier)
+    HistoryDismissal? Dismissal, string? Verdict, IReadOnlyList<HistoryInterval> Earlier,
+    string? MovedTo = null, int Lineage = 0)
 {
     /// <summary>
     /// How long it was open: to the fix, to the dismissal, or — not rescanned — at least until
@@ -55,7 +58,7 @@ public sealed record FindingHistoryRow(
     /// <summary>When the row's state was reached — what the list is ordered by, newest first.</summary>
     public DateTimeOffset EventAt => Kind switch
     {
-        HistoryKind.Fixed => ResolvedAt ?? LastSeen.At,
+        HistoryKind.Fixed or HistoryKind.Reidentified => ResolvedAt ?? LastSeen.At,
         HistoryKind.Dismissed => Dismissal?.At ?? LastSeen.At,
         HistoryKind.Reopened => Earlier.Count > 0 && Earlier[^1].FixedBy is { } f ? f.At : LastSeen.At,
         _ => LastSeen.At,
@@ -89,6 +92,10 @@ public sealed record FindingHistoryView(
 /// commit's unflavored build while its findings sit on the "deployed" flavor, so a per-flavor
 /// test would call every DAST finding unscanned forever. Like-for-like comes from the scanner
 /// instead — each scanner reports from the one flavor it runs on.
+///
+/// A SAST/DAST/secret identity is a hash, and a hash changes when the code under it is touched or
+/// the emitter respells the path: those "fix + new finding" pairs on one commit are re-identified,
+/// not fixed (<see cref="Reidentification"/>), and the new identity keeps the old one's start.
 ///
 /// Findings categories are aggregated in SQL (one row per identity, not per build): tamp-findings
 /// holds ~65k finding rows across ~110 commits. Per-commit detail is read only for identities whose
@@ -182,12 +189,34 @@ public sealed class FindingHistoryQuery(FindingsDbContext db)
         public string? Verdict { get; set; }
         /// <summary>When the rescan that dropped it completed, per commit index.</summary>
         public Dictionary<int, DateTimeOffset> DropAt { get; } = [];
+        /// <summary>Intervals that ended in a re-identification, not a fix: where it went.</summary>
+        public Dictionary<int, string?> MovedTo { get; } = [];
+        /// <summary>Intervals that began as a re-identification of an older identity's interval.</summary>
+        public Dictionary<int, (Tracked From, int Interval)> InheritsFrom { get; } = [];
+    }
+
+    /// <summary>
+    /// Where an interval's finding really started: through any chain of re-identifications back to
+    /// the identity it was first seen under (the window's edge being an earlier "introduced before").
+    /// </summary>
+    private static (HistoryCommit At, bool BeforeWindow, int Hops) IntroducedOf(Tracked t, int interval, Window w)
+    {
+        var hops = 0;
+        while (t.InheritsFrom.TryGetValue(interval, out var from) && hops < 64)
+        {
+            (t, interval) = from;
+            hops++;
+        }
+        return interval == 0 && t.IntroducedBefore is { } before
+            ? (before, true, hops)
+            : (w.At(t.Intervals[interval].First), false, hops);
     }
 
     private static FindingHistoryRow? ToRow(Tracked t, Window w)
     {
         var intervals = t.Intervals;
         if (FindingLifecycle.Classify(intervals, t.Dismissal is not null) is not { } kind) return null;
+        if (kind == HistoryKind.Fixed && t.MovedTo.ContainsKey(intervals.Count - 1)) kind = HistoryKind.Reidentified;
 
         var last = intervals[^1];
         HistoryCommit? resolvedBy = null;
@@ -199,15 +228,17 @@ public sealed class FindingHistoryQuery(FindingsDbContext db)
         }
 
         var earlier = intervals.Take(intervals.Count - 1)
-            .Select(i => new HistoryInterval(w.At(i.First), w.At(i.LastPresent),
-                i.ResolvedAt is { } x ? w.At(x) : null, i.End == IntervalEnd.FixedByRescan))
+            .Select((i, n) => new HistoryInterval(w.At(i.First), w.At(i.LastPresent),
+                i.ResolvedAt is { } x ? w.At(x) : null, i.End == IntervalEnd.FixedByRescan, t.MovedTo.ContainsKey(n)))
             .ToList();
 
+        var (introduced, beforeWindow, hops) = IntroducedOf(t, 0, w);
         return new FindingHistoryRow(
             t.Key, kind, t.Severity, t.Title, t.Detail, t.Location, t.Note, t.ReferenceUrl,
-            t.IntroducedBefore ?? w.At(intervals[0].First), t.IntroducedBefore is not null,
+            introduced, beforeWindow,
             w.At(last.LastPresent), resolvedBy, resolvedAt, last.End == IntervalEnd.FixedByRescan,
-            kind == HistoryKind.Dismissed ? t.Dismissal : null, t.Verdict, earlier);
+            kind == HistoryKind.Dismissed ? t.Dismissal : null, t.Verdict, earlier,
+            kind == HistoryKind.Reidentified ? t.MovedTo[intervals.Count - 1] : null, hops);
     }
 
     /// <summary>The commits where any of <paramref name="scanners"/> has a SUCCEEDED run or receipt.</summary>
@@ -239,6 +270,28 @@ public sealed class FindingHistoryQuery(FindingsDbContext db)
         var ids = w.Ids;
         var succeeded = await SucceededAsync(w, null, ct);
         var scanned = succeeded.Select(s => (s.Index, s.Scanner)).ToHashSet();
+        // A commit the scanner posted findings for is a scan too — ingest's own rule for
+        // auto-closing (TFND-155: a non-empty batch is proof it ran). Before receipts were sent
+        // for every scanner, that was the only evidence; without it a fix lands on the next commit
+        // that HAS a receipt, and the new identity a re-identification would pair it with started
+        // commits earlier (the lab's a7ad0af: 191 "fixes" that were line moves). A build whose run
+        // of that scanner did not succeed stays unscanned — partial output proves nothing.
+        var notOk = (await db.ScanRuns.AsNoTracking()
+                .Where(r => ids.Contains(r.ComponentVersionId) && r.Status != ScanRunStatus.Succeeded)
+                .Select(r => new { r.ComponentVersionId, r.Scanner })
+                .Concat(db.ScanRunReceipts.AsNoTracking()
+                    .Where(r => ids.Contains(r.ComponentVersionId) && r.Status != ScanRunStatus.Succeeded)
+                    .Select(r => new { r.ComponentVersionId, r.Scanner }))
+                .ToListAsync(ct))
+            .Select(r => (r.ComponentVersionId, r.Scanner))
+            .ToHashSet();
+        var posted = await db.Findings.AsNoTracking()
+            .Where(f => ids.Contains(f.ComponentVersionId))
+            .Select(f => new { f.ComponentVersionId, f.Scanner })
+            .Distinct()
+            .ToListAsync(ct);
+        foreach (var p in posted)
+            if (!notOk.Contains((p.ComponentVersionId, p.Scanner))) scanned.Add((w.IndexOfBuild[p.ComponentVersionId], p.Scanner));
         // The same set as SQL-comparable keys, so the aggregate can count scanned sightings.
         var scannedKeys = scanned.Select(s => w.Commits[s.Index].CommitSha + ":" + (int)s.Scanner).Distinct().ToArray();
 
@@ -337,6 +390,8 @@ public sealed class FindingHistoryQuery(FindingsDbContext db)
             }
         }
 
+        await PairReidentificationsAsync(w, tracked, ct);
+
         // Which identities would show — before paying for their display rows.
         var stillPresent = tracked
             .Where(kv => kv.Value.Intervals is { Count: > 0 } iv && iv[^1].End == IntervalEnd.StillPresent)
@@ -397,6 +452,73 @@ public sealed class FindingHistoryQuery(FindingsDbContext db)
             .CountAsync(ct);
 
         return (shown.Values.ToList(), older);
+    }
+
+    /// <summary>
+    /// Pair "stopped on commit C" with "started on commit C" for the same scanner, rule and file
+    /// (<see cref="Reidentification"/>): a hash that changed is a move, not a fix. The new identity
+    /// inherits the old one's start, so a finding that moved twice still reads as introduced where
+    /// it first appeared. Not for CVEs (keyed on advisory + package) or tests (keyed on the name).
+    /// </summary>
+    private async Task PairReidentificationsAsync(
+        Window w, Dictionary<(ScannerKind, string, string), Tracked> tracked, CancellationToken ct)
+    {
+        var ends = tracked
+            .SelectMany(kv => kv.Value.Intervals.Select((iv, j) => (Key: kv.Key, J: j, Iv: iv)))
+            .Where(x => x.Iv.End is IntervalEnd.Fixed or IntervalEnd.FixedByRescan && x.Iv.ResolvedAt is not null)
+            .Select(x => (C: x.Iv.ResolvedAt!.Value, x.Key, x.J, Last: x.Iv.LastPresent))
+            .ToList();
+        if (ends.Count == 0) return;
+        var groups = ends.Select(e => (e.C, e.Key.Item1, e.Key.Item2)).ToHashSet();
+        var starts = tracked
+            .SelectMany(kv => kv.Value.Intervals.Select((iv, j) => (C: iv.First, Key: kv.Key, J: j)))
+            .Where(s => groups.Contains((s.C, s.Key.Item1, s.Key.Item2)))
+            .ToList();
+        if (starts.Count == 0) return;
+
+        // Where each side was: the old one on its last sighting, the new one on commit C.
+        var builds = ends.Select(e => e.Last).Concat(starts.Select(s => s.C)).Distinct()
+            .SelectMany(i => w.Commits[i].ComponentVersionIds).ToArray();
+        var hashes = ends.Select(e => e.Key.Item3).Concat(starts.Select(s => s.Key.Item3)).Distinct().ToArray();
+        var rows = (await db.Findings.AsNoTracking()
+                .Where(f => builds.Contains(f.ComponentVersionId) && hashes.Contains(f.Hash))
+                .Select(f => new { f.ComponentVersionId, f.Scanner, f.RuleId, f.Hash, f.FilePath, f.Line, f.Snippet })
+                .ToListAsync(ct))
+            .GroupBy(f => (f.Scanner, f.RuleId, f.Hash, w.IndexOfBuild[f.ComponentVersionId]))
+            .ToDictionary(g => g.Key, g => g.First());
+
+        var startsBy = starts.ToLookup(s => (s.C, s.Key.Item1, s.Key.Item2));
+        foreach (var group in ends.GroupBy(e => (e.C, e.Key.Item1, e.Key.Item2)))
+        {
+            var gone = group
+                .Where(e => rows.ContainsKey((e.Key.Item1, e.Key.Item2, e.Key.Item3, e.Last)))
+                .ToList();
+            // An identity a rescan of C dropped also "starts" on C — never its own replacement.
+            var goneKeys = group.Select(e => e.Key).ToHashSet();
+            var arrived = startsBy[group.Key]
+                .Where(s => !goneKeys.Contains(s.Key) && rows.ContainsKey((s.Key.Item1, s.Key.Item2, s.Key.Item3, s.C)))
+                .ToList();
+            if (gone.Count == 0 || arrived.Count == 0) continue;
+
+            var pairs = Reidentification.Match(
+                gone.Select((e, i) =>
+                {
+                    var r = rows[(e.Key.Item1, e.Key.Item2, e.Key.Item3, e.Last)];
+                    return new ReidCandidate($"g{i}", r.FilePath, r.Line, r.Snippet);
+                }).ToList(),
+                arrived.Select((s, i) =>
+                {
+                    var r = rows[(s.Key.Item1, s.Key.Item2, s.Key.Item3, s.C)];
+                    return new ReidCandidate($"a{i}", r.FilePath, r.Line, r.Snippet);
+                }).ToList());
+            foreach (var (g, a) in pairs)
+            {
+                var old = gone[int.Parse(g.Key[1..], System.Globalization.CultureInfo.InvariantCulture)];
+                var now = arrived[int.Parse(a.Key[1..], System.Globalization.CultureInfo.InvariantCulture)];
+                tracked[old.Key].MovedTo[old.J] = a.Path is { } p ? (a.Line is { } l ? $"{p}:{l}" : p) : null;
+                tracked[now.Key].InheritsFrom[now.J] = (tracked[old.Key], old.J);
+            }
+        }
     }
 
     /// <summary>

@@ -12,72 +12,78 @@
 
 @if (_view is { Supported: true } v)
 {
+    var resolved = v.Rows.Where(r => r.Kind is not (HistoryKind.Reidentified or HistoryKind.NotRescanned)).ToList();
+    var unknown = v.Rows.Where(r => r.Kind == HistoryKind.NotRescanned).ToList();
+    var moved = v.Rows.Where(r => r.Kind == HistoryKind.Reidentified).ToList();
     <Card Padded="false">
         <div class="card-body">
             <details>
                 <summary style="cursor: pointer">
-                    <h2 style="display: inline; font-size: 14px; margin: 0">@(Category == "tests" ? "Fixed tests" : "Resolved") <span class="muted mono" style="font-size: 12px">· @v.Rows.Count</span></h2>
+                    <h2 style="display: inline; font-size: 14px; margin: 0">@(Category == "tests" ? "Fixed tests" : "Resolved") <span class="muted mono" style="font-size: 12px">· @resolved.Count</span></h2>
                     <span class="muted"> · @Caption(v)</span>
                 </summary>
-                @if (v.Rows.Count == 0)
+                @if (resolved.Count == 0)
                 {
-                    <p class="field__help">Nothing in this category was resolved, dismissed or lost track of in this window.</p>
+                    <p class="field__help">Nothing in this category was fixed, dismissed or reopened in this window.</p>
                 }
                 else
                 {
-                    <table class="table table--rows" style="margin-top: var(--space-2)">
-                        <thead>
-                            <tr><th>@(Category == "tests" ? "Test" : "Finding")</th><th>First seen</th><th>Resolved</th><th>Open for</th><th>How</th></tr>
-                        </thead>
-                        <tbody>
-                            @foreach (var r in v.Rows.Take(_all ? int.MaxValue : PageSize))
-                            {
-                                <tr @key="r.Key">
-                                    <td>
-                                        <div>
-                                            @if (r.Severity is { } sev) { <SeverityBadge Severity="sev" /> }
-                                            @if (r.ReferenceUrl is { } u)
-                                            {
-                                                <a class="mono" href="@u" target="_blank" rel="noopener">@r.Title</a>
-                                            }
-                                            else
-                                            {
-                                                <span class="@(Category is "cve" or "tests" ? "mono" : null)">@r.Title</span>
-                                            }
-                                        </div>
-                                        @if (r.Detail is { } d) { <div class="mono muted cat__rule">@d</div> }
-                                        @if (r.Location is { } loc) { <div class="mono muted cat__rule" title="@loc">@loc</div> }
-                                        @if (r.Note is { } n) { <div class="muted cat__rule">@n</div> }
-                                    </td>
-                                    <td class="mono">
-                                        @Commit(r.Introduced)
-                                        @if (r.IntroducedBeforeWindow) { <div class="muted" style="font-size: 11px">before this window</div> }
-                                    </td>
-                                    <td class="mono">
-                                        @if (r.Kind == HistoryKind.Fixed && r.ResolvedBy is { } by)
-                                        {
-                                            @Commit(by, r.ResolvedAt)
-                                            @if (r.ResolvedByRescan) { <div class="muted" style="font-size: 11px">rescan</div> }
-                                        }
-                                        else if (r.Kind == HistoryKind.Dismissed && r.Dismissal?.At is { } da)
-                                        {
-                                            <span>@Day(da)</span>
-                                        }
-                                        else
-                                        {
-                                            <span class="muted">—</span>
-                                        }
-                                    </td>
-                                    <td class="mono">@OpenFor(r)</td>
-                                    <td>@How(r)</td>
-                                </tr>
-                            }
-                        </tbody>
-                    </table>
-                    @if (!_all && v.Rows.Count > PageSize)
-                    {
-                        <p><Button OnClick="() => _all = true">@($"Show all {v.Rows.Count}")</Button></p>
-                    }
+                    @Table(resolved, "resolved")
+                }
+                @if (unknown.Count > 0)
+                {
+                    @* Present on the newest successful scan of their scanner, and nothing has scanned
+                       since: not fixed, not current — unknown. Every one of them is on the scanner's
+                       LAST scan, so after a commit that skipped a scanner this is that scan's whole
+                       result; it gets its own group rather than burying the real fixes. *@
+                    <details style="margin-top: var(--space-2)">
+                        <summary style="cursor: pointer">
+                            <span>Not rescanned <span class="muted mono" style="font-size: 12px">· @unknown.Count</span></span>
+                            <span class="muted"> — @Unknown(unknown)</span>
+                        </summary>
+                        @Table(unknown, "unknown")
+                    </details>
+                }
+                @if (moved.Count > 0)
+                {
+                    @* Same rule, same file, new identity on the same commit: a move, not a fix — kept
+                       out of the Resolved count so the list above is real fixes only. *@
+                    <details style="margin-top: var(--space-2)">
+                        <summary style="cursor: pointer">
+                            <span>Re-identified <span class="muted mono" style="font-size: 12px">· @moved.Count</span></span>
+                            <span class="muted"> — same rule and file reappeared under a new identity; usually a line move or the TFND-276 identity change</span>
+                        </summary>
+                        <table class="table table--rows" style="margin-top: var(--space-2)">
+                            <thead>
+                                <tr><th>Finding</th><th>First seen</th><th>Re-identified on</th><th>Now at</th></tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var r in moved.Take(_expanded.Contains("moved") ? int.MaxValue : PageSize))
+                                {
+                                    <tr @key="r.Key">
+                                        <td>
+                                            <div>
+                                                @if (r.Severity is { } sev) { <SeverityBadge Severity="sev" /> }
+                                                <span>@r.Title</span>
+                                            </div>
+                                            @if (r.Detail is { } d) { <div class="mono muted cat__rule">@d</div> }
+                                            @if (r.Location is { } loc) { <div class="mono muted cat__rule" title="@loc">@loc</div> }
+                                        </td>
+                                        <td class="mono">
+                                            @Commit(r.Introduced)
+                                            @if (r.IntroducedBeforeWindow) { <div class="muted" style="font-size: 11px">before this window</div> }
+                                        </td>
+                                        <td class="mono">@if (r.ResolvedBy is { } by) { @Commit(by, r.ResolvedAt) }</td>
+                                        <td class="mono muted cat__rule">@(r.MovedTo ?? "—")</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                        @if (!_expanded.Contains("moved") && moved.Count > PageSize)
+                        {
+                            <p><Button OnClick="@(() => _expanded.Add("moved"))">@($"Show all {moved.Count}")</Button></p>
+                        }
+                    </details>
                 }
                 <p class="field__help">
                     @(Category == "tests"
@@ -101,17 +107,75 @@
     private const int PageSize = 100;
     private FindingHistoryView? _view;
     private (Guid, string)? _loadedFor;
-    private bool _all;
+    private readonly HashSet<string> _expanded = [];
 
     protected override async Task OnParametersSetAsync()
     {
         if (!FindingHistoryQuery.Supports(Category)) { _view = null; return; }
         if (_loadedFor == (Project.ProjectId, Category)) return;
         _loadedFor = (Project.ProjectId, Category);
-        _all = false;
+        _expanded.Clear();
         using var scope = Scopes.CreateScope();
         _view = await scope.ServiceProvider.GetRequiredService<FindingHistoryQuery>().LoadAsync(Project.ProjectId, Category);
     }
+
+    private RenderFragment Table(List<FindingHistoryRow> rows, string group) => __builder =>
+    {
+        <table class="table table--rows" style="margin-top: var(--space-2)">
+            <thead>
+                <tr><th>@(Category == "tests" ? "Test" : "Finding")</th><th>First seen</th><th>Resolved</th><th>Open for</th><th>How</th></tr>
+            </thead>
+            <tbody>
+                @foreach (var r in rows.Take(_expanded.Contains(group) ? int.MaxValue : PageSize))
+                {
+                    <tr @key="r.Key">
+                        <td>
+                            <div>
+                                @if (r.Severity is { } sev) { <SeverityBadge Severity="sev" /> }
+                                @if (r.ReferenceUrl is { } u)
+                                {
+                                    <a class="mono" href="@u" target="_blank" rel="noopener">@r.Title</a>
+                                }
+                                else
+                                {
+                                    <span class="@(Category is "cve" or "tests" ? "mono" : null)">@r.Title</span>
+                                }
+                            </div>
+                            @if (r.Detail is { } d) { <div class="mono muted cat__rule">@d</div> }
+                            @if (r.Location is { } loc) { <div class="mono muted cat__rule" title="@loc">@loc</div> }
+                            @if (r.Note is { } n) { <div class="muted cat__rule">@n</div> }
+                        </td>
+                        <td class="mono">
+                            @Commit(r.Introduced)
+                            @if (r.IntroducedBeforeWindow) { <div class="muted" style="font-size: 11px">before this window</div> }
+                            @if (r.Lineage > 0) { <div class="muted" style="font-size: 11px">under an earlier identity</div> }
+                        </td>
+                        <td class="mono">
+                            @if (r.Kind == HistoryKind.Fixed && r.ResolvedBy is { } by)
+                            {
+                                @Commit(by, r.ResolvedAt)
+                                @if (r.ResolvedByRescan) { <div class="muted" style="font-size: 11px">rescan</div> }
+                            }
+                            else if (r.Kind == HistoryKind.Dismissed && r.Dismissal?.At is { } da)
+                            {
+                                <span>@Day(da)</span>
+                            }
+                            else
+                            {
+                                <span class="muted">—</span>
+                            }
+                        </td>
+                        <td class="mono">@OpenFor(r)</td>
+                        <td>@How(r)</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+        @if (!_expanded.Contains(group) && rows.Count > PageSize)
+        {
+            <p><Button OnClick="() => _expanded.Add(group)">@($"Show all {rows.Count}")</Button></p>
+        }
+    };
 
     private RenderFragment Commit(HistoryCommit c, DateTimeOffset? at = null) => __builder =>
     {
@@ -145,7 +209,7 @@
         @foreach (var e in r.Earlier)
         {
             <div class="muted" style="font-size: 11px">
-                earlier: @Short(e.From.Sha)–@Short(e.LastSeen.Sha), @(e.FixedBy is { } f ? (e.ByRescan ? $"fixed on a rescan of {Short(f.Sha)}" : $"fixed by {Short(f.Sha)}") : "")
+                earlier: @Short(e.From.Sha)–@Short(e.LastSeen.Sha), @(e.FixedBy is { } f ? (e.Reidentified ? $"re-identified on {Short(f.Sha)}" : e.ByRescan ? $"fixed on a rescan of {Short(f.Sha)}" : $"fixed by {Short(f.Sha)}") : "")
             </div>
         }
         @if (r.Kind == HistoryKind.Reopened || (r.Earlier.Count > 0 && r.Kind == HistoryKind.Fixed))
@@ -157,6 +221,15 @@
             <div class="muted" style="font-size: 11px">@verdict</div>
         }
     };
+
+    // "Roslyn last succeeded on e4b3ede" — per scanner, since each one's last scan is its own.
+    private string Unknown(List<FindingHistoryRow> rows)
+    {
+        var tests = Category == "tests";
+        var by = rows.GroupBy(r => tests ? "the test run" : r.Detail?.Split(" · ")[0] ?? "the scanner")
+            .Select(g => $"{g.Key} last reported them on {Short(g.MaxBy(r => r.LastSeen.At)!.LastSeen.Sha)}");
+        return string.Join("; ", by) + (tests ? " and nothing has run them since" : ", and no commit since has a successful scan of it") + " — still open as far as anyone knows";
+    }
 
     private string? Compare(string from, string to)
     {

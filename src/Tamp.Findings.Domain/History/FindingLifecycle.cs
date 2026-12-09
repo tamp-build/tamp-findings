@@ -54,6 +54,11 @@ public enum HistoryKind
     NotRescanned,
     /// <summary>Was fixed, then came back and is present now: a regression, not a new finding.</summary>
     Reopened,
+    /// <summary>
+    /// Stopped under this identity because the same rule in the same file reappeared under a new
+    /// one on the same commit (<see cref="Reidentification"/>) — a move, not a fix.
+    /// </summary>
+    Reidentified,
 }
 
 /// <summary>

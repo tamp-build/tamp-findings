@@ -66,8 +66,8 @@ public class FindingHistoryIntegrationTests
         Assert.Equal(HttpStatusCode.OK, r.StatusCode);
     }
 
-    private static object F(string rule, string severity = "High", string path = "src/A.cs", string snippet = "var x = Danger();") =>
-        new { ruleId = rule, severity, title = $"{rule} in {path}", filePath = path, line = 10, snippet };
+    private static object F(string rule, string severity = "High", string path = "src/A.cs", string snippet = "var x = Danger();", int line = 10) =>
+        new { ruleId = rule, severity, title = $"{rule} in {path}", filePath = path, line, snippet };
 
     /// <summary>A successful scan, then its findings (possibly none).</summary>
     private static async Task ScanAsync(World w, string sha, string scanner, string? flavor = null, params object[] findings)
@@ -422,5 +422,81 @@ public class FindingHistoryIntegrationTests
         Assert.False((await HistoryAsync(w, "license")).Supported);
         Assert.False((await HistoryAsync(w, "coverage")).Supported);
         Assert.True((await HistoryAsync(w, "dastSevere")).Supported);
+    }
+
+    [SkippableFact]
+    public async Task A_finding_under_a_new_identity_in_the_same_file_is_re_identified_not_fixed()
+    {
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
+        var w = await SeedAsync();
+        string a = NewSha(), b = NewSha(), c = NewSha();
+
+        // B: the same rule in the same file — the line moved, the code was touched, and the
+        // emitter switched to a runner-absolute URI. A new hash; the same finding.
+        await ScanAsync(w, a, "OpenGrep", null, F("og.rule", snippet: "var x = Danger();", line: 10));
+        await ScanAsync(w, b, "OpenGrep", null,
+            F("og.rule", path: "file:///home/runner/work/shop/shop/src/A.cs", snippet: "var x = Danger(1);", line: 14));
+        await ScanAsync(w, c, "OpenGrep", null, F("other.rule", path: "src/Z.cs"));
+
+        var rows = (await HistoryAsync(w, "sastSevere")).Rows;
+
+        var moved = Assert.Single(rows, r => r.Kind == HistoryKind.Reidentified);
+        Assert.Equal(a, moved.Introduced.Sha);
+        Assert.Equal(b, moved.ResolvedBy!.Sha);
+        Assert.EndsWith("src/A.cs:14", moved.MovedTo, StringComparison.Ordinal);
+        // The new identity is the one C fixed — and it was introduced on A, not B.
+        var fixedRow = Assert.Single(rows, r => r.Kind == HistoryKind.Fixed);
+        Assert.Equal(a, fixedRow.Introduced.Sha);
+        Assert.Equal(1, fixedRow.Lineage);
+        Assert.Equal(c, fixedRow.ResolvedBy!.Sha);
+        Assert.Equal(b, fixedRow.LastSeen.Sha);
+    }
+
+    [SkippableFact]
+    public async Task Only_the_unpaired_surplus_of_a_rule_in_a_file_is_fixed()
+    {
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
+        var w = await SeedAsync();
+        string a = NewSha(), b = NewSha();
+
+        // A: two of one rule in A.cs, and one in B.cs.
+        await ScanAsync(w, a, "OpenGrep", null,
+            F("og.rule", snippet: "Danger(top);", line: 10),
+            F("og.rule", snippet: "Danger(bottom);", line: 40),
+            F("og.rule", path: "src/B.cs", snippet: "Danger(b);"));
+        // B: the top one is genuinely fixed, the bottom one moved and changed; B.cs's is fixed and
+        // an unrelated new one of the same rule appears in C.cs — another file is never a move.
+        await ScanAsync(w, b, "OpenGrep", null,
+            F("og.rule", snippet: "Danger(bottom, 2);", line: 42),
+            F("og.rule", path: "src/C.cs", snippet: "Danger(c);"));
+
+        var rows = (await HistoryAsync(w, "sastSevere")).Rows;
+
+        var moved = Assert.Single(rows, r => r.Kind == HistoryKind.Reidentified);
+        Assert.Equal("src/A.cs:40", moved.Location);
+        Assert.Equal("src/A.cs:42", moved.MovedTo);
+        var fixedRows = rows.Where(r => r.Kind == HistoryKind.Fixed).Select(r => r.Location).Order(StringComparer.Ordinal).ToList();
+        Assert.Equal(["src/A.cs:10", "src/B.cs:10"], fixedRows);
+        Assert.All(rows.Where(r => r.Kind == HistoryKind.Fixed), r => Assert.Equal(b, r.ResolvedBy!.Sha));
+    }
+
+    [SkippableFact]
+    public async Task Findings_posted_without_a_receipt_are_a_scan_but_a_failed_run_is_not()
+    {
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
+        var w = await SeedAsync();
+        string a = NewSha(), b = NewSha(), c = NewSha();
+
+        await ScanAsync(w, a, "OpenGrep", null, F("og.one", path: "src/One.cs"), F("og.two", path: "src/Two.cs"));
+        // B: a failed run that still posted part of its output — proves nothing about og.two.
+        await ReceiptAsync(w, b, "OpenGrep", status: "Failed");
+        await FindingsAsync(w, b, "OpenGrep", null, [F("og.one", path: "src/One.cs")]);
+        // C: findings and no receipt at all — the batch is the proof it ran (TFND-155).
+        await FindingsAsync(w, c, "OpenGrep", null, [F("og.one", path: "src/One.cs")]);
+
+        var row = Assert.Single((await HistoryAsync(w, "sastSevere")).Rows);
+        Assert.Equal("OpenGrep · og.two", row.Detail);
+        Assert.Equal(HistoryKind.Fixed, row.Kind);
+        Assert.Equal(c, row.ResolvedBy!.Sha);   // not B
     }
 }
