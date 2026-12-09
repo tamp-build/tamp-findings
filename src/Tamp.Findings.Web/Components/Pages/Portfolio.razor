@@ -84,14 +84,14 @@
                 <table class="table table--rows portfolio__table">
                     <thead>
                         <tr>
-                            @SortHead(SortCol.Project, "Project")
-                            @SortHead(SortCol.Client, "Client")
-                            @SortHead(SortCol.Score, "Score", end: true)
+                            @SortHead(PortfolioColumn.Project, "Project")
+                            @SortHead(PortfolioColumn.Client, "Client")
+                            @SortHead(PortfolioColumn.Score, "Score", end: true)
                             <th>Trend · @((int)CommitHistory.DefaultWindow.TotalDays) days</th>
-                            @SortHead(SortCol.Band, "Band")
-                            @SortHead(SortCol.Ship, "Ship")
+                            @SortHead(PortfolioColumn.Band, "Band")
+                            @SortHead(PortfolioColumn.Ship, "Ship")
                             <th>Blocking</th>
-                            @SortHead(SortCol.LastBuild, "Last build")
+                            @SortHead(PortfolioColumn.LastBuild, "Last build")
                             <th></th>
                         </tr>
                     </thead>
@@ -268,8 +268,6 @@
 </Dialog>
 
 @code {
-    private enum SortCol { Project, Client, Score, Band, Ship, LastBuild }
-
     private IReadOnlyList<PortfolioRow> _rows = [];
     private IReadOnlyList<ClientRow> _clients = [];
     private Dictionary<string, int> _clientCounts = new(StringComparer.OrdinalIgnoreCase);
@@ -287,41 +285,20 @@
     private bool _loading = true;
     private string? _error;
 
-    // v3 default sort: Client ascending, ties by name.
+    // Default sort: score, worst (highest) first, ties by name, unscored last (TFND-302).
+    // The page answers "which project is worst right now"; the order lives in PortfolioSort.
     private string _clientFilter = "";
-    private SortCol _sortCol = SortCol.Client;
-    private bool _sortAsc = true;
+    private PortfolioColumn _sortCol = PortfolioSort.DefaultColumn;
+    private bool _sortAsc = PortfolioSort.DefaultAscending;
 
     private IReadOnlyList<PortfolioRow> Filtered =>
         string.IsNullOrEmpty(_clientFilter)
             ? _rows
             : _rows.Where(r => string.Equals(r.ClientName, _clientFilter, StringComparison.OrdinalIgnoreCase)).ToArray();
 
-    private IReadOnlyList<PortfolioRow> Sorted
-    {
-        get
-        {
-            var rows = Filtered;
-            IOrderedEnumerable<PortfolioRow> ordered = _sortCol switch
-            {
-                SortCol.Project    => By(rows, r => r.ProjectName, StringComparer.OrdinalIgnoreCase),
-                SortCol.Client     => By(rows, r => r.ClientName, StringComparer.OrdinalIgnoreCase),
-                SortCol.Score      => By(rows, r => r.Score ?? double.NegativeInfinity),
-                SortCol.Band       => By(rows, r => BandRank(r.Band)),
-                SortCol.Ship       => By(rows, r => ShipRank(r.Ship)),
-                SortCol.LastBuild  => By(rows, r => r.LastBuild ?? DateTimeOffset.MinValue),
-                _                  => By(rows, r => r.ClientName, StringComparer.OrdinalIgnoreCase),
-            };
-            // Deterministic tie-break (v3: ties by name), always ascending.
-            return ordered.ThenBy(r => r.ProjectName, StringComparer.OrdinalIgnoreCase).ToArray();
-        }
-    }
+    private IReadOnlyList<PortfolioRow> Sorted => PortfolioSort.Order(Filtered, _sortCol, _sortAsc);
 
-    private IOrderedEnumerable<PortfolioRow> By<TKey>(
-        IEnumerable<PortfolioRow> rows, Func<PortfolioRow, TKey> key, IComparer<TKey>? cmp = null) =>
-        _sortAsc ? rows.OrderBy(key, cmp) : rows.OrderByDescending(key, cmp);
-
-    private RenderFragment SortHead(SortCol col, string label, bool end = false) => builder =>
+    private RenderFragment SortHead(PortfolioColumn col, string label, bool end = false) => builder =>
     {
         var active = _sortCol == col;
         builder.OpenElement(0, "th");
@@ -339,22 +316,8 @@
         builder.CloseElement();
     };
 
-    private void Sort(SortCol col)
-    {
-        if (_sortCol == col) { _sortAsc = !_sortAsc; }
-        else { _sortCol = col; _sortAsc = true; }
-    }
-
-    private static int BandRank(string? band) => band switch
-    {
-        "green" => 0, "yellow" => 1, "orange" => 2, "red" => 3, _ => 4,
-    };
-
-    // Worst-first ranking: a project nobody has scanned outranks a merely bad one.
-    private static int ShipRank(ShipState s) => s switch
-    {
-        ShipState.Clear => 0, ShipState.Blocked => 1, ShipState.NoScan => 2, _ => 3,
-    };
+    private void Sort(PortfolioColumn col) =>
+        (_sortCol, _sortAsc) = PortfolioSort.Click(_sortCol, _sortAsc, col);
 
     private static string BandColor(string? band) => band switch
     {
