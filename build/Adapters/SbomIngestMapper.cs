@@ -14,6 +14,7 @@ public static class SbomIngestMapper
     public static SbomIngestRequestDto Map(CycloneDxBom bom, IngestBuildContext ctx)
     {
         var refToVulns = BuildRefToVulnsIndex(bom);
+        var devOnly = DevOnlyPurls(bom);
 
         var components = new List<SbomComponentDto>();
         if (bom.Components is not null)
@@ -49,7 +50,8 @@ public static class SbomIngestMapper
                           ?? c.Licenses?.FirstOrDefault()?.License?.Name
                           ?? c.Licenses?.FirstOrDefault()?.Expression,
                     Vulnerabilities: vulns,
-                    Hashes: hashes));
+                    Hashes: hashes,
+                    DevDependency: devOnly.Contains(c.Purl)));
             }
         }
 
@@ -99,6 +101,43 @@ public static class SbomIngestMapper
             Components: components,
             Dependencies: dependencies,
             Actor: ctx.Actor);
+    }
+
+    // TFND-275: Syft cannot tell a test project from a shipping one, but it does say
+    // WHERE it found each package — one `syft:location:N:path` per lock file, and a
+    // package seen in several lock files is emitted once per location. A purl is
+    // dev-only when EVERY place it was found is a test project or the build
+    // orchestrator itself; one sighting in a shipping project's lock file keeps it a
+    // shipped dependency. A component with no location at all is left shipped too —
+    // the default must be the strict reading.
+    // Repo-layout knowledge (tests/, *.Tests, build/) is why this lives here, in the
+    // producer, rather than in findings.
+    private static HashSet<string> DevOnlyPurls(CycloneDxBom bom)
+    {
+        var locations = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        foreach (var c in bom.Components ?? [])
+        {
+            if (string.IsNullOrWhiteSpace(c.Purl)) continue;
+            if (!locations.TryGetValue(c.Purl, out var list)) locations[c.Purl] = list = [];
+            foreach (var p in c.Properties ?? [])
+                if (p.Name is { } n && n.StartsWith("syft:location:", StringComparison.Ordinal)
+                    && n.EndsWith(":path", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(p.Value))
+                    list.Add(p.Value);
+        }
+        return locations
+            .Where(kv => kv.Value.Count > 0 && kv.Value.All(IsDevLocation))
+            .Select(kv => kv.Key)
+            .ToHashSet(StringComparer.Ordinal);
+    }
+
+    private static bool IsDevLocation(string path)
+    {
+        var segments = path.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (segments.Length < 2) return false;   // a root-level lock file belongs to the whole repo
+        if (segments[0].ToLowerInvariant() is "tests" or "test" or "build") return true;
+        // Every directory segment except the file itself.
+        return segments[..^1].Any(s => s.EndsWith(".Tests", StringComparison.OrdinalIgnoreCase)
+                                    || s.EndsWith(".Test", StringComparison.OrdinalIgnoreCase));
     }
 
     private static Dictionary<string, List<VulnerabilityDto>> BuildRefToVulnsIndex(CycloneDxBom bom)

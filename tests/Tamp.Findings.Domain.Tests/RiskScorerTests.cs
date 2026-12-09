@@ -184,6 +184,24 @@ public class RiskScorerTests
         Assert.Equal(25, row.Contribution, precision: 10);
     }
 
+    // TFND-275: the unknown-licence percentage is taken over licence OBLIGATIONS, not
+    // every SBOM row — first-party projects and CI actions are in SbomComponents for
+    // staleness, but are not obligations. Null (older callers) keeps the old denominator.
+    [Fact]
+    public void Unknown_licence_percentage_uses_the_obligation_denominator_when_given()
+    {
+        var policy = RiskPolicyDefaults.BuildTampStandardV1();
+        double Sub(RiskInputs i) => RiskScorer.Compute(policy, i).Breakdown.Single(r => r.Key == RiskCategoryNames.License).SubScore;
+
+        var legacy = CleanProject() with { SbomComponents = 160, LicenseUnknown = 3 };
+        var scoped = legacy with { LicenseComponents = 146 };
+
+        var mul = policy.Categories[RiskCategoryNames.License].Weights["unknownPctMul"];
+        Assert.Equal(3.0 / 160 * mul, Sub(legacy), precision: 10);
+        Assert.Equal(3.0 / 146 * mul, Sub(scoped), precision: 10);
+        Assert.Equal(0, Sub(CleanProject() with { LicenseComponents = 0 }), precision: 10);   // no obligations: no div-by-zero
+    }
+
     // ------------------------------------------------------------------
     // missingScanners
     // ------------------------------------------------------------------

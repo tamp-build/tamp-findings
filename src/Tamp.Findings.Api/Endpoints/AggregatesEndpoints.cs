@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
 using Tamp.Findings.Api.Contracts;
 using Tamp.Findings.Api.Services;
+using Tamp.Findings.Application.Licensing;
 using Tamp.Findings.Application.Risk;
 using Tamp.Findings.Data;
 using Tamp.Findings.Domain.Entities;
@@ -217,15 +218,21 @@ public static class AggregatesEndpoints
         // scope, classify into a permissiveness tier, build the per-string
         // count map for the "% of licenses" table.
         var licenseRows = await sq
-            .Select(c => c.License)
+            .Select(c => new { c.Purl, c.Name, c.License, c.DevDependency, ProjectName = c.SbomSnapshot!.ComponentVersion!.Project!.Name })
             .ToListAsync(ct);
         var byLicense = new Dictionary<string, int>(StringComparer.Ordinal);
-        var perm = 0; var weak = 0; var strong = 0; var denied = 0; var unknown = 0;
-        foreach (var raw in licenseRows)
+        var perm = 0; var weak = 0; var strong = 0; var denied = 0; var unknown = 0; var licenseObligations = 0;
+        foreach (var row in licenseRows)
         {
+            var raw = row.License;
+            var tier = LicensePolicy.Classify(raw);
+            // TFND-275: the same obligation scope the scorer and the licence page use.
+            var licScope = LicenseScope.Classify(row.Purl, row.Name, row.DevDependency, row.ProjectName);
+            if (LicenseScope.IsObligation(licScope)) licenseObligations++;
+            if (!LicenseScope.Counts(licScope, tier)) continue;
             var key = string.IsNullOrWhiteSpace(raw) ? "(unknown)" : raw.Trim();
             byLicense[key] = byLicense.GetValueOrDefault(key) + 1;
-            switch (LicensePolicy.Classify(raw))
+            switch (tier)
             {
                 case LicensePolicy.Tier.Permissive:     perm++; break;
                 case LicensePolicy.Tier.WeakCopyleft:   weak++; break;
@@ -491,7 +498,8 @@ public static class AggregatesEndpoints
             RanSbom: ranSbom, RanCoverage: ranCoverage,
             OpenPastDuePoams: 0,
             DastCritical: dastCrit, DastHigh: dastHigh, DastMedium: dastMed, DastLow: dastLow,
-            RanDast: ranDast);
+            RanDast: ranDast,
+            LicenseComponents: licenseObligations);
 
         // Render risk = null when the scope has zero ingest evidence — a
         // brand-new client with no scanners ran shouldn't show a number.

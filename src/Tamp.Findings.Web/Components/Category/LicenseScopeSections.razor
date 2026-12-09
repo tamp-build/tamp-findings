@@ -1,0 +1,113 @@
+@namespace Tamp.Findings.Web.Components.Category
+@using Tamp.Findings.Application.Risk
+@*
+    TFND-275: the SBOM components that are NOT licence obligations, listed beside the
+    obligation list rather than dropped from it. Pure display — the overview is loaded
+    by the page, so this component touches no DbContext.
+
+    Declared build/test-only rows keep their licence and tier on screen: the producer's
+    label can lower uncertainty, never hide a licence. A denied / strong-copyleft row
+    here still counts in the score, and says so.
+*@
+
+@if (Overview.DeclaredDev.Count > 0)
+{
+    var counted = Overview.DeclaredDev.Count(r => r.Counted);
+    <Card Padded="false">
+        <div class="card-body">
+            <h2 style="font-size: 14px; margin: 0 0 var(--space-1)">Declared build/test-only <span class="muted mono" style="font-size: 12px">· @Overview.DeclaredDev.Count</span></h2>
+            <p class="field__help" style="margin-top: 0">
+                The build marked these as outside every shipping project (test projects, the build orchestrator). They are not counted as unknown-licence obligations,
+                but their licences are shown — and a <strong>denied</strong> or <strong>strong-copyleft</strong> licence here still counts in the score and the denied-licence gate, because a label from the producer cannot excuse it.
+                @if (counted > 0)
+                {
+                    <span style="color: var(--color-critical)"> @counted of them count against this build.</span>
+                }
+            </p>
+            <details open="@(counted > 0)">
+                <summary class="muted" style="cursor: pointer; padding: var(--space-1) 0">Show @Overview.DeclaredDev.Count package@(Overview.DeclaredDev.Count == 1 ? "" : "s")</summary>
+                <table class="table table--rows">
+                    <thead>
+                        <tr><th>Package</th><th>Version</th><th>Licence</th><th>Tier</th><th></th></tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var r in Overview.DeclaredDev)
+                        {
+                            <tr>
+                                <td class="mono">@r.Name</td>
+                                <td class="mono muted">@r.Version</td>
+                                <td class="mono">@(r.License ?? "unknown")</td>
+                                <td><Chip Label="@TierLabel(r.Tier)" Tone="@TierTone(r.Tier)" /></td>
+                                <td>@if (r.Counted) { <span class="mono" style="color: var(--color-critical); font-size: 11px">counts in score</span> }</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </details>
+        </div>
+    </Card>
+}
+
+@if (Overview.BuildTime.Count > 0)
+{
+    <Card Padded="false">
+        <div class="card-body">
+            <h2 style="font-size: 14px; margin: 0 0 var(--space-1)">Build-time CI actions <span class="muted mono" style="font-size: 12px">· @Overview.BuildTime.Count</span></h2>
+            <p class="field__help" style="margin-top: 0">
+                GitHub Actions the workflows run (<span class="mono">pkg:github</span>). They stay in the SBOM and are vulnerability-scanned — an action runs with the repository's token —
+                but they run on the CI runner and are never redistributed, so they are not licence obligations.
+            </p>
+            <details>
+                <summary class="muted" style="cursor: pointer; padding: var(--space-1) 0">Show @Overview.BuildTime.Count action@(Overview.BuildTime.Count == 1 ? "" : "s")</summary>
+                <table class="table table--rows">
+                    <thead>
+                        <tr><th>Action</th><th>Ref</th><th>Licence</th></tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var r in Overview.BuildTime)
+                        {
+                            <tr>
+                                <td class="mono">@r.Name</td>
+                                <td class="mono muted">@r.Version</td>
+                                <td class="mono muted">@(r.License ?? "—")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </details>
+        </div>
+    </Card>
+}
+
+@if (Overview.FirstParty.Count > 0)
+{
+    <Card>
+        <h2 style="font-size: 14px; margin: 0 0 var(--space-1)">This product's own components <span class="muted mono" style="font-size: 12px">· @Overview.FirstParty.Count</span></h2>
+        <p class="field__help" style="margin-top: 0">
+            Project references the SBOM tool catalogued from this repository — versionless and named under this project. They are the product, not a dependency of it.
+        </p>
+        <p class="mono muted" style="font-size: 12px; margin: 0">@string.Join(" · ", Overview.FirstParty.Select(r => r.Name))</p>
+    </Card>
+}
+
+@code {
+    [Parameter, EditorRequired] public LicenseOverview Overview { get; set; } = default!;
+
+    private static string TierLabel(LicensePolicy.Tier t) => t switch
+    {
+        LicensePolicy.Tier.Permissive => "Permissive",
+        LicensePolicy.Tier.WeakCopyleft => "Weak copyleft",
+        LicensePolicy.Tier.StrongCopyleft => "Strong copyleft",
+        LicensePolicy.Tier.Denied => "Denied",
+        _ => "Unknown",
+    };
+
+    private static string TierTone(LicensePolicy.Tier t) => t switch
+    {
+        LicensePolicy.Tier.Permissive => "var(--color-pass)",
+        LicensePolicy.Tier.WeakCopyleft => "var(--color-band-yellow)",
+        LicensePolicy.Tier.StrongCopyleft => "var(--color-band-orange)",
+        LicensePolicy.Tier.Denied => "var(--color-critical)",
+        _ => "var(--color-medium)",
+    };
+}

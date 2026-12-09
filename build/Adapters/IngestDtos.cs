@@ -66,7 +66,10 @@ public sealed record SbomComponentDto(
     string? License,
     IReadOnlyList<VulnerabilityDto> Vulnerabilities,
     // TFND-21: algorithm → hash value map (SHA-256, SHA-1, etc.).
-    IReadOnlyDictionary<string, string>? Hashes = null);
+    IReadOnlyDictionary<string, string>? Hashes = null,
+    // TFND-275: outside every shipping project's closure (test/build-only). Findings shows such
+    // packages in a separate, visible section; it does not let the flag excuse a denied licence.
+    bool DevDependency = false);
 
 public sealed record VulnerabilityDto(
     string AdvisoryId,
