@@ -1,0 +1,81 @@
+@* Failed tests, one compact row per failing METHOD (TFND-274): test project · Class › Method · the
+   first line of the message. Theory cases of one method collapse under a ×N with their arguments
+   listed dim. No stack trace — it stays stored as evidence; this page is a results summary, the
+   editor is the debugger. *@
+
+<Card>
+    <div class="testsec__head">
+        <h2 id="tests-failed-h">Failed <span style="color: var(--color-critical)">@($"· {Caption}")</span></h2>
+        <span class="testsec__note">Stack traces are kept as evidence. Debug in your editor.</span>
+    </div>
+    <ScrollBox Label="Failed tests">
+        <table class="table table--top testfail" aria-labelledby="tests-failed-h">
+            <colgroup><col style="width: 18%" /><col style="width: 44%" /><col style="width: 38%" /></colgroup>
+            <thead><tr><th scope="col">Test project</th><th scope="col">Test</th><th scope="col">Result</th></tr></thead>
+            <tbody>
+                @foreach (var m in Methods)
+                {
+                    <tr>
+                        @{ var rest = TestRunText.Unprefixed(m.Assembly, Prefix); }
+                        <td class="mono testfail__project" title="@m.Assembly"><span class="testprefix">@m.Assembly[..^rest.Length]</span>@rest</td>
+                        <td>
+                            <div class="testfail__test" title="@m.ClassName">
+                                <span class="testfail__class">@TestNames.ShortClass(m.ClassName) ›</span>
+                                <span class="testfail__method">@m.Method</span>
+                                @if (m.Cases > 1) { <span class="testfail__count">@($"×{m.Cases}")</span> }
+                            </div>
+                            @if (m.Arguments.Count > 0)
+                            {
+                                <div class="testfail__args">
+                                    @foreach (var a in m.Arguments.Take(MaxArgs)) { <span>@a</span> }
+                                    @if (m.Arguments.Count > MaxArgs) { <span>@($"+{m.Arguments.Count - MaxArgs} more")</span> }
+                                </div>
+                            }
+                        </td>
+                        <td>
+                            <div class="testfail__msg">@(m.Result ?? "No message recorded.")</div>
+                            @if (m.OtherResults > 0)
+                            {
+                                <div class="testsec__note">@($"+{TestRunText.Plural(m.OtherResults, "other message", "other messages")} across the cases")</div>
+                            }
+                            @if (m.SkipReportedAsFailure)
+                            {
+                                <div class="testfail__hint">@SkipHint(m)</div>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </ScrollBox>
+    @if (Truncated)
+    {
+        <p class="field__help">Showing the first @TestRunText.N(Tamp.Findings.Application.Risk.CategoryFindingsQuery.MaxFailedCases) failed cases of @TestRunText.N(FailedCases).</p>
+    }
+</Card>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<FailedTestMethod> Methods { get; set; } = [];
+    [Parameter] public int FailedCases { get; set; }
+    [Parameter] public bool Truncated { get; set; }
+    [Parameter] public string Prefix { get; set; } = "";
+
+    // A theory with hundreds of failing cases is one broken method, not hundreds of lines to read.
+    private const int MaxArgs = 12;
+
+    // xunit reports Skip.If in a plain [Fact]/[Theory] as a failure (be159b0's four "failures").
+    private static string SkipHint(FailedTestMethod m) =>
+        $"Looks like a skip reported as a failure: the method needs {(m.IsTheory ? "[SkippableTheory]" : "[SkippableFact]")}.";
+
+    private string Caption
+    {
+        get
+        {
+            var methods = Methods.Count;
+            var cases = Methods.Sum(m => m.Cases);
+            return cases == methods
+                ? TestRunText.Plural(Math.Max(cases, FailedCases), "test", "tests")
+                : $"{TestRunText.Plural(Math.Max(cases, FailedCases), "case", "cases")} in {TestRunText.Plural(methods, "method", "methods")}";
+        }
+    }
+}

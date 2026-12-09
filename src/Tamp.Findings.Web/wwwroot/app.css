@@ -1372,3 +1372,81 @@ th.sortable--active { color: var(--color-accent-700); }
 
 /* EO registry: rescinded/superseded directives read greyed (TFND-200). */
 .rulerow--muted { opacity: 0.6; }
+
+/* ── Tests category page (TFND-274) ─────────────────────────────────── */
+.testpanel { display: flex; flex-direction: column; gap: var(--space-6); }
+.testrun { display: flex; flex-direction: column; gap: var(--space-4); }
+.testrun__status { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; font-size: var(--text-emphasis); }
+.testrun__counts { display: flex; gap: var(--space-8) 36px; align-items: baseline; flex-wrap: wrap; }
+.testrun__n { font-family: var(--font-mono); font-size: 28px; font-variant-numeric: tabular-nums; }
+.testrun__unit { color: var(--color-neutral-700); }
+.testrun__prov { font-family: var(--font-mono); font-size: var(--text-secondary); color: var(--color-neutral-700); }
+
+/* Pass / fail / skip bar. Skipped is hatched — never a flat colour that could pass for done —
+   and a failed segment keeps a minimum width so one failure in thousands is still seen. */
+.testbar { display: flex; height: 14px; background: var(--color-neutral-200); }
+.testbar--sm { height: 8px; margin-top: 6px; }
+.testbar__pass { background: var(--color-pass); }
+.testbar__fail { background: var(--color-critical); min-width: 3px; }
+.testbar--sm .testbar__fail { min-width: 2px; }
+.testbar__skip {
+  background: repeating-linear-gradient(135deg, var(--color-medium) 0 4px,
+    color-mix(in srgb, var(--color-medium) 40%, var(--color-bg)) 4px 8px);
+}
+.testbar--sm .testbar__skip {
+  background: repeating-linear-gradient(135deg, var(--color-medium) 0 3px,
+    color-mix(in srgb, var(--color-medium) 40%, var(--color-bg)) 3px 6px);
+}
+
+.testsec__head { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-3);
+                 flex-wrap: wrap; margin-bottom: var(--space-3); }
+.testsec__title { margin-bottom: var(--space-3); }
+.testsec__note { font-size: var(--text-secondary); color: var(--color-neutral-500); }
+.testprefix { color: var(--color-neutral-500); }
+.table--top td, .table--top th[scope="row"] { vertical-align: top; }
+.testproj th[scope="row"] { padding: var(--space-2) var(--space-3); white-space: normal; overflow-wrap: anywhere; font-family: var(--font-mono); font-size: 12px; font-weight: 400; text-transform: none;
+                         letter-spacing: normal; color: var(--color-text); border-bottom: 1px solid var(--color-divider); }
+.testproj tbody tr:last-child th[scope="row"] { border-bottom: 0; }
+
+.testfail { table-layout: fixed; }
+.testfail__project { font-size: 12px; overflow-wrap: anywhere; }
+.testfail__test { font-family: var(--font-mono); font-size: 12px; overflow-wrap: anywhere; }
+.testfail__class { color: var(--color-neutral-500); }
+.testfail__method { color: var(--color-neutral-900); }
+.testfail__count { background: var(--color-neutral-300); padding: 1px 6px; color: var(--color-neutral-800); }
+.testfail__args { display: flex; flex-direction: column; gap: 1px; margin-top: var(--space-2);
+                  font-family: var(--font-mono); font-size: var(--text-secondary); color: var(--color-neutral-500);
+                  overflow-wrap: anywhere; }
+.testfail__msg { font-family: var(--font-mono); font-size: 12px; overflow-wrap: anywhere;
+                 color: color-mix(in srgb, var(--color-critical) 55%, var(--color-text)); }
+.testfail__hint { margin-top: var(--space-2); font-size: var(--text-secondary); color: var(--color-high); }
+
+.testskips { display: flex; flex-direction: column; }
+.testskip { border-bottom: 1px solid var(--color-divider); }
+.testskip:last-child { border-bottom: 0; }
+.testskip > summary { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-1);
+                      cursor: pointer; list-style: none; }
+.testskip > summary::-webkit-details-marker { display: none; }
+.testskip__chev { flex: none; color: var(--color-neutral-500); transition: transform 0.12s; }
+.testskip[open] .testskip__chev { transform: rotate(90deg); }
+.testskip__n { width: 44px; flex: none; text-align: right; font-family: var(--font-mono); font-size: 14px; color: var(--color-medium); }
+.testskip__label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.testskip__none { color: var(--color-high); }
+.testskip__raw { font-family: var(--font-mono); font-size: var(--text-secondary); color: var(--color-neutral-500); }
+.testskip__body { padding: 0 var(--space-1) var(--space-4) 70px; font-size: 12px; }
+.testskip__class { margin-top: var(--space-2); font-family: var(--font-mono); color: var(--color-neutral-700); }
+.testskip__tests { list-style: none; margin: 0; padding: 0 0 0 var(--space-4); font-family: var(--font-mono);
+                   color: var(--color-neutral-500); overflow-wrap: anywhere; }
+
+.testclean { display: flex; gap: var(--space-3) 40px; flex-wrap: wrap; align-items: baseline; }
+.testclean__title { font-family: var(--font-heading); font-weight: var(--font-heading-weight); font-size: var(--text-card-title); }
+
+.testraw { list-style: none; padding: 0; margin: 0; }
+.testraw li { padding: var(--space-1) 0; }
+
+/* The commit being viewed, in a history table: tint plus a left tick, so it survives monochrome. */
+.table tbody tr.is-current { background: var(--color-accent-200); }
+.table tbody tr.is-current td:first-child { box-shadow: inset 2px 0 0 var(--color-accent); }
+.testhist__sha { color: var(--color-neutral-900); }
+.testhist__when { font-size: var(--text-secondary); }
+tr.is-current .testhist__when { color: var(--color-neutral-700); }

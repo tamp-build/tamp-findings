@@ -67,14 +67,26 @@ public class SystemAdminIntegrationTests
         var admin = scope.ServiceProvider.GetRequiredService<SystemAdminService>();
         var db = _fx.Db(scope);
 
-        // Make this the only admin on the instance.
-        await db.Users.Where(u => u.Id != world.AdminUserId && u.IsAdmin)
-            .ExecuteUpdateAsync(s => s.SetProperty(u => u.IsAdmin, false));
+        // Make this the only admin on the instance — and put the others back afterwards. The
+        // demotion is instance-wide, so it used to strip the shared PageBWorld admin whenever that
+        // world happened to be seeded first, and ~40 page tests then read "Project not found"
+        // depending only on class order (surfaced by TFND-274 adding a class that seeds it early).
+        var demoted = await db.Users.Where(u => u.Id != world.AdminUserId && u.IsAdmin).Select(u => u.Id).ToListAsync();
+        try
+        {
+            await db.Users.Where(u => demoted.Contains(u.Id))
+                .ExecuteUpdateAsync(s => s.SetProperty(u => u.IsAdmin, false));
 
-        var result = await admin.SetAdminAsync(world.Admin, world.AdminUserId, false);
+            var result = await admin.SetAdminAsync(world.Admin, world.AdminUserId, false);
 
-        Assert.False(result.Success);
-        Assert.Contains("only instance administrator", result.Error!, StringComparison.OrdinalIgnoreCase);
+            Assert.False(result.Success);
+            Assert.Contains("only instance administrator", result.Error!, StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            await db.Users.Where(u => demoted.Contains(u.Id))
+                .ExecuteUpdateAsync(s => s.SetProperty(u => u.IsAdmin, true));
+        }
     }
 
     [SkippableFact]

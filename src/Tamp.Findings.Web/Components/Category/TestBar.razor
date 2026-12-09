@@ -1,0 +1,19 @@
+@* One proportional pass / fail / skip bar (TFND-274). Skipped is hatched so a mostly-skipped run
+   cannot pass for a green one at a glance, and a failed segment keeps a minimum width so one
+   failure in two thousand is still visible. The label carries the numbers for screen readers. *@
+
+@{ var (pass, fail, skip) = TestRunText.Widths(Total, Passed, Failed, Skipped); }
+<div class="testbar @(Small ? "testbar--sm" : null)" role="img" aria-label="@TestRunText.BarLabel(Total, Passed, Failed, Skipped)">
+    @if (Passed > 0) { <div class="testbar__pass" style="width: @pass"></div> }
+    @if (Failed > 0) { <div class="testbar__fail" style="width: @fail"></div> }
+    @if (Skipped > 0) { <div class="testbar__skip" style="width: @skip"></div> }
+</div>
+
+@code {
+    [Parameter] public int Total { get; set; }
+    [Parameter] public int Passed { get; set; }
+    [Parameter] public int Failed { get; set; }
+    [Parameter] public int Skipped { get; set; }
+    /// <summary>The 8px table variant.</summary>
+    [Parameter] public bool Small { get; set; }
+}
