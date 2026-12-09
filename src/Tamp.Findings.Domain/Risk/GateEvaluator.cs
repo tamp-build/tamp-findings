@@ -444,8 +444,8 @@ public static class GateEvaluator
             GateKeys.SbomAge             => EvaluateSbomAge(key, cfg, current),
             GateKeys.CoverageFloor       => EvaluateCoverageFloor(key, cfg, current),
 
-            GateKeys.CriticalSast        => Threshold(key, cfg, current.SastCritical, 0, "critical SAST", current.RanSast, "SAST"),
-            GateKeys.HighSast            => Threshold(key, cfg, current.SastHigh, 0, "high SAST", current.RanSast, "SAST"),
+            GateKeys.CriticalSast        => WithDismissed(Threshold(key, cfg, current.SastCritical, 0, "critical SAST", current.RanSast, "SAST"), current.SastCriticalDismissed),
+            GateKeys.HighSast            => WithDismissed(Threshold(key, cfg, current.SastHigh, 0, "high SAST", current.RanSast, "SAST"), current.SastHighDismissed),
             GateKeys.CriticalDast        => Threshold(key, cfg, current.DastCritical, 0, "critical DAST", current.RanDast, "DAST"),
             GateKeys.HighDast            => Threshold(key, cfg, current.DastHigh, 0, "high DAST", current.RanDast, "DAST"),
             GateKeys.CriticalIac         => Threshold(key, cfg, current.IacCritical, 0, "critical IaC misconfigs", current.RanIac, "IaC"),
@@ -564,6 +564,15 @@ public static class GateEvaluator
     // `ran` is what keeps this honest. When the scanner that produces `observed`
     // never ran, `observed` is zero because nobody looked — and 0 <= threshold
     // would read as a pass. That was the defect ADR 0001 was written around.
+    // TFND-277: "0 critical SAST · 14 dismissed". A gate cleared by dismissals reads exactly
+    // like a gate cleared by fixes unless it says so, and the dismissals are where a reviewer
+    // should look. A count only — the public report renders Observed verbatim (TFND-215).
+    // Not on an unanswered gate: with no scan there is nothing to have dismissed.
+    private static GateResult WithDismissed(GateResult result, int dismissed) =>
+        dismissed > 0 && result.Verdict is GateVerdict.Pass or GateVerdict.Fail
+            ? result with { Observed = $"{result.Observed} · {dismissed} dismissed" }
+            : result;
+
     private static GateResult Threshold(
         string key, GateConfig cfg, int observed, int defaultThreshold, string label,
         bool ran, string? scanner)

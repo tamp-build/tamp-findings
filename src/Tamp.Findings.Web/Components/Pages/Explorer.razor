@@ -709,7 +709,7 @@ else
 
                 if (Selection is not null)
                 {
-                    var text = await Findings.SourceAsync(_project.ProjectId, Selection);
+                    var text = await Findings.SourceAsync(_project.ProjectId, BuildSha, Selection);
                     if (text is { Length: > 0 })
                     {
                         _source = SourceTokenizer.Tokenize(text, Selection);

@@ -114,33 +114,18 @@ public sealed class FindingsExplorerQuery
     }
 
     /// <summary>
-    /// The file's source, if this product happens to have it.
+    /// The file's source as the build being viewed had it, if this product holds it.
     ///
-    /// It does NOT store source for SAST. The only full file content in the
-    /// database is CoverageSourceFile.SourceText, captured when a coverage
-    /// report is ingested — so the source viewer is available for a
-    /// SAST-flagged file exactly when coverage also ran over it.
-    ///
-    /// That is a real limitation the hand-off does not account for, and the
-    /// honest response is to show the viewer when the source exists and the
-    /// findings table when it does not, rather than pretending to a capability
-    /// the ingest contract never had. Storing source for every flagged file
-    /// would be a new ingest responsibility and a significant one — it is
-    /// worth a ticket, not a silent assumption.
+    /// Full file text exists in two places: a coverage report's copy of every covered file, and
+    /// (TFND-276) the few lines of context a SAST finding now carries. The viewer needs the whole
+    /// file, so it reads coverage — of THE SAME COMMIT (null = the newest build). It used to take
+    /// whichever build first covered a file of exactly that path, which put the flagged-line marks
+    /// on another tree's lines, and never matched a runner-absolute SARIF path at all. The lookup
+    /// now lives in FindingCodeQuery, shared with the category triage row and the MCP context.
     /// </summary>
-    public async Task<string?> SourceAsync(
-        Guid projectId, string filePath, CancellationToken ct = default)
-    {
-        var normalised = filePath.Replace("\\", "/");
-
-        return await (
-            from f in _db.CoverageSourceFiles.AsNoTracking()
-            join r in _db.CoverageReports.AsNoTracking() on f.CoverageReportId equals r.Id
-            join cv in _db.ComponentVersions.AsNoTracking() on r.ComponentVersionId equals cv.Id
-            where cv.ProjectId == projectId && f.RelativePath == normalised
-            orderby r.Id
-            select f.SourceText).FirstOrDefaultAsync(ct);
-    }
+    public Task<string?> SourceAsync(
+        Guid projectId, string? commitSha, string filePath, CancellationToken ct = default) =>
+        new Code.FindingCodeQuery(_db).CoveredFileTextAsync(projectId, commitSha, filePath, ct);
 
     // Top path segment. Falls back to a named bucket rather than an empty
     // string, so a finding with no path is visible rather than silently

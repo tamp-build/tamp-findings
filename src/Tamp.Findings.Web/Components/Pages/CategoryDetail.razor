@@ -703,9 +703,9 @@ else
                     </Card>
                 }
             }
-            else if (Key == "secrets" && _row.Enabled)
+            else if (Key is "secrets" or "sastSevere" or "sastLow" && _row.Enabled)
             {
-                @* TFND-278: expandable rows + triage, durable across builds. *@
+                @* TFND-278 / TFND-277: expandable rows + triage, durable across builds. *@
                 <Tamp.Findings.Web.Components.Category.FindingTriagePanel Project="_project" CommitSha="@_commitSha" Category="@Key"
                     Receipts="CategoryReceipts(Key)" OnChanged="RefreshScoreAsync" />
             }
@@ -755,7 +755,6 @@ else
                                         <td>
                                             <div>@f.Title</div>
                                             <div class="mono muted cat__rule">@f.Scanner · @f.RuleId</div>
-                                            @if (Key is "sastSevere" or "sastLow") { <Tamp.Findings.Web.Components.Category.FindingCodePeek ProjectId="_project!.ProjectId" FindingId="f.Id" Severity="f.Severity" /> }
                                         </td>
                                         <td class="mono">
                                             @if (f.FilePath is { } path)

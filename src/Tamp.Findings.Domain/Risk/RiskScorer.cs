@@ -114,7 +114,13 @@ public sealed record RiskInputs(
     // the verifiedSecrets gate at Fail on every build until someone attests rotation, even
     // when the finding is unverified or has vanished from the scan. The scorer ignores it —
     // a block is a release decision, not new evidence.
-    IReadOnlyList<FindingBlock>? SecretBlocks = null);
+    IReadOnlyList<FindingBlock>? SecretBlocks = null,
+    // TFND-277: severe SAST findings a person (or a suppression) DISMISSED on this build.
+    // Not counted — that is what dismissing means — but the criticalSast / highSast gates
+    // report them next to their observed value, so a cleared gate cannot hide a pile of
+    // dismissals. The scorer ignores both.
+    int SastCriticalDismissed = 0,
+    int SastHighDismissed = 0);
 
 /// <summary>
 /// A person's block on one finding (TFND-278), carried into gate evaluation so the

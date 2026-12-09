@@ -192,6 +192,8 @@ public static class AuditActions
     // Lifting a block, or attesting a secret rotated: the detail carries the attestation.
     public const string FindingResolved = "finding.resolved";
     public const string FindingReopened = "finding.reopened";
+    // TFND-277: the hourly sweep withdrawing a Won't fix whose expiry passed. System-actored.
+    public const string FindingWontFixExpired = "finding.wont_fix_expired";
     public const string VexPublished = "vex.published";
     public const string PolicySaved = "policy.saved";
     public const string GateChanged = "gate.changed";

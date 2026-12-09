@@ -260,8 +260,8 @@ public sealed class AgentReadService
         // which is the one bit this surface is supposed to withhold.
         if (row is null) return null;
 
-        var context = row.FilePath is { Length: > 0 } path && row.Line is { } line
-            ? await ContextAsync(row.ProjectId, path, line, contextLines, ct)
+        var context = row.FilePath is { Length: > 0 } && row.Line is not null
+            ? await ContextAsync(row.ProjectId, row.Id, contextLines, ct)
             : null;
 
         // The snippet the scanner captured is kept even when full context
@@ -1109,39 +1109,26 @@ public sealed class AgentReadService
         _scope.VisibleIdsAsync(agent, ct);
 
     /// <summary>
-    /// Lines around the flagged one, when coverage happened to capture the file.
+    /// Lines around the flagged one, from FindingCodeQuery — the same lookup the triage row uses
+    /// (TFND-277, closing the follow-up TFND-276 flagged).
     ///
-    /// This product does not store source for SAST — the only full file content
-    /// it holds is what a coverage report brought in. So code context is
-    /// available for a flagged file exactly when coverage also ran over it, and
-    /// the honest answer the rest of the time is null.
+    /// This used to exact-match the path against the NEWEST build's coverage, whatever build the
+    /// finding came from: a runner-absolute SARIF path never matched, and when one did, the lines
+    /// came from a different tree than the scanner read. Now: the build's own captured context,
+    /// else the same commit's coverage copy (wider when asked), and never a secret finding's lines.
+    /// A bare snippet is not context — the detail carries the snippet already — so that answers null.
     /// </summary>
     private async Task<AgentCodeContext?> ContextAsync(
-        Guid projectId, string filePath, int line, int radius, CancellationToken ct)
+        Guid projectId, Guid findingId, int radius, CancellationToken ct)
     {
-        var normalised = filePath.Replace('\\', '/');
-
-        var source = await (
-            from f in _db.CoverageSourceFiles.AsNoTracking()
-            join r in _db.CoverageReports.AsNoTracking() on f.CoverageReportId equals r.Id
-            join cv in _db.ComponentVersions.AsNoTracking() on r.ComponentVersionId equals cv.Id
-            where cv.ProjectId == projectId && f.RelativePath == normalised
-            orderby cv.CreatedAt descending
-            select f.SourceText).FirstOrDefaultAsync(ct);
-
-        if (string.IsNullOrEmpty(source)) return null;
-
-        var lines = source.Replace("\r\n", "\n").Split('\n');
-        radius = Math.Clamp(radius, 0, 200);
-
-        var first = Math.Max(1, line - radius);
-        var last = Math.Min(lines.Length, line + radius);
-        if (first > lines.Length) return null;
+        var code = await new Code.FindingCodeQuery(_db).LoadAsync(projectId, findingId, Math.Clamp(radius, 0, 200), ct);
+        if (code is not { Origin: Code.CodeOrigin.Ingested or Code.CodeOrigin.CoverageSource, Lines.Count: > 0 })
+            return null;
 
         // The starting line number travels with the text. Without it an agent
         // has to guess the offset to quote a line number back, and it will
         // guess wrong on exactly the files where the window was clamped.
-        return new AgentCodeContext(first, string.Join('\n', lines[(first - 1)..last]));
+        return new AgentCodeContext(code.Lines[0].Number, string.Join('\n', code.Lines.Select(l => l.Text)));
     }
 }
 

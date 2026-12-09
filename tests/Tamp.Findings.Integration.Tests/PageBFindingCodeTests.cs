@@ -56,18 +56,33 @@ public sealed class PageBFindingCodeTests(DatabaseFixture fx)
     }
 
     [SkippableFact]
-    public async Task The_sast_category_list_offers_the_code_and_other_lists_do_not()
+    public async Task The_sast_category_row_expands_to_its_code_rule_and_history()
     {
         Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
         var w = await PageBWorld.GetAsync(_fx);
         var (name, _, sha, _) = await SeedAsync(w);
         Dictionary<string, object?> Cat(string key) => new() { ["Client"] = w.Client, ["Project"] = name, ["Sha"] = sha, ["Key"] = key };
 
+        // TFND-277: the row is the toggle; no separate "Show code" button, and nothing loaded until opened.
         await using var sast = await PageBRenderHost.RenderAsync<CategoryPage>(w, Cat("sastSevere"));
         Assert.Contains("Review SQL for injection", sast.Text);
-        Assert.Contains("Show code", sast.Text);
+        Assert.DoesNotContain("Show code", sast.Text);
+        Assert.DoesNotContain("CommandText", sast.Text);
+
+        Assert.True(await sast.ClickWhereAsync(e => e.Name == "tr" && e.Text.Contains("Review SQL for injection", StringComparison.Ordinal)));
+        Assert.True(await sast.WaitForAsync("CommandText"), sast.Text);
+        Assert.Empty(sast.Errors);
+        Assert.Contains("As captured by the build", sast.Text);
+        Assert.Contains("What this rule checks", sast.Text);   // CA2100 → Microsoft's rule page
+        Assert.Contains("Nobody has judged it yet", sast.Text);
+        Assert.Contains("Confirm", sast.Text);
+        Assert.Contains("Won't fix", sast.Text);
+        Assert.False(await sast.ClickAsync("Block"));
+        Assert.DoesNotContain("Redacted preview", sast.Text);
 
         await using var secrets = await PageBRenderHost.RenderAsync<CategoryPage>(w, Cat("secrets"));
-        Assert.DoesNotContain("Show code", secrets.Text);
+        Assert.True(await secrets.ClickWhereAsync(e => e.Name == "tr" && e.Text.Contains("Verified AWS key", StringComparison.Ordinal)));
+        Assert.DoesNotContain("Won't fix", secrets.Text);
+        Assert.DoesNotContain("What this rule checks", secrets.Text);
     }
 }

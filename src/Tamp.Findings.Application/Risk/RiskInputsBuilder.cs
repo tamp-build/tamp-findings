@@ -72,6 +72,21 @@ public sealed class RiskInputsBuilder(FindingsDbContext db, VexResolver vexResol
         var sastMed  = findings.Where(x => IsSast(x.Scanner, x.SubCategory) && x.Severity == Severity.Medium).Sum(x => x.Count);
         var sastLow  = findings.Where(x => IsSast(x.Scanner, x.SubCategory) && x.Severity == Severity.Low).Sum(x => x.Count);
 
+        // TFND-277: what was dismissed out of the two severe SAST counts — a triage verdict or a
+        // suppression (Suppressed), or an explicit acceptance (Accepted). The gates show it next
+        // to their observed value; nothing scores it. Same routing and the same ceiling as the
+        // live counts, or the "N dismissed" would count rows the gate never could have.
+        var dismissedSast = (await db.Findings.AsNoTracking()
+                .Where(f => cvIds.Contains(f.ComponentVersionId) && !dupeIds.Contains(f.Id)
+                    && (f.Status == FindingStatus.Suppressed || f.Status == FindingStatus.Accepted)
+                    && (f.Severity == Severity.Critical || f.Severity == Severity.High))
+                .GroupBy(f => new { f.Scanner, f.Severity, f.SubCategory })
+                .Select(g => new { g.Key.Scanner, g.Key.Severity, g.Key.SubCategory, Count = g.Count() })
+                .ToListAsync(ct))
+            .Where(x => IsSast(x.Scanner, x.SubCategory))
+            .Select(x => (Severity: CapSeverity(x.Scanner, x.Severity, policy.ScannerOverrides), x.Count))
+            .ToList();
+
         var dastCrit = findings.Where(x => DastSet.Contains(x.Scanner) && x.Severity == Severity.Critical).Sum(x => x.Count);
         var dastHigh = findings.Where(x => DastSet.Contains(x.Scanner) && x.Severity == Severity.High).Sum(x => x.Count);
         var dastMed  = findings.Where(x => DastSet.Contains(x.Scanner) && x.Severity == Severity.Medium).Sum(x => x.Count);
@@ -409,7 +424,9 @@ public sealed class RiskInputsBuilder(FindingsDbContext db, VexResolver vexResol
             RanExposureAnalysis: ranSecrets || ranDast,
             ExposuresByClass: exposures.ByClass,
             LicenseComponents: licenseObligations,
-            SecretBlocks: secretBlocks);
+            SecretBlocks: secretBlocks,
+            SastCriticalDismissed: dismissedSast.Where(x => x.Severity == Severity.Critical).Sum(x => x.Count),
+            SastHighDismissed: dismissedSast.Where(x => x.Severity == Severity.High).Sum(x => x.Count));
     }
 
     // Per-policy severity ceiling. Default (no override) returns the
