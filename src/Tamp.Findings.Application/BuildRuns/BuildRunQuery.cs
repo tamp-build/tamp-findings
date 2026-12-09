@@ -47,7 +47,7 @@ public sealed class BuildRunQuery(FindingsDbContext db)
             {
                 r.Id, r.ComponentVersionId, r.RunId, r.Status, r.StartedAt, r.FinishedAt, r.DurationMs, r.ExitCode,
                 r.FirstFailedTarget, r.Reason, r.RequestedTargets, r.TargetsTotal, r.Succeeded, r.Failed, r.Skipped,
-                r.NotRun, r.Cancelled, r.IngestedAt,
+                r.NotRun, r.Cancelled, r.IngestedAt, r.CiRunUrl,
             })
             .ToListAsync(ct);
 
@@ -71,7 +71,8 @@ public sealed class BuildRunQuery(FindingsDbContext db)
             return new BuildRunView(
                 r.Id, r.ComponentVersionId, r.RunId, flavors.GetValueOrDefault(r.ComponentVersionId), r.Status,
                 r.StartedAt ?? r.IngestedAt, r.FinishedAt, r.DurationMs, r.ExitCode, failedTarget, failedStatus, failureReason,
-                r.RequestedTargets, r.TargetsTotal, r.Succeeded, r.Failed, r.Skipped, r.NotRun, r.Cancelled);
+                r.RequestedTargets, r.TargetsTotal, r.Succeeded, r.Failed, r.Skipped, r.NotRun, r.Cancelled)
+            { CiRunUrl = r.CiRunUrl };
         }).ToList();
 
         var commits = window.Commits.Select(c =>
@@ -197,6 +198,9 @@ public sealed record BuildRunView(
 {
     /// <summary>The commit this run built.</summary>
     public string CommitSha { get; init; } = "";
+
+    /// <summary>The CI run that produced this run (TFND-297), as validated at ingest; null when none was sent.</summary>
+    public string? CiRunUrl { get; init; }
 
     /// <summary>Only an explicit "succeeded" is success. Incomplete, cancelled and anything unrecognised are not.</summary>
     public bool IsSuccess => Status == BuildRunStatus.Succeeded;

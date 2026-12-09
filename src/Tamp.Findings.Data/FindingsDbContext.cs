@@ -617,6 +617,7 @@ public sealed class FindingsDbContext(DbContextOptions<FindingsDbContext> option
             e.Property(x => x.FirstFailedTarget).HasMaxLength(256);
             e.Property(x => x.Reason).HasMaxLength(1024);
             e.Property(x => x.RequestedTargets).HasColumnType("jsonb");
+            e.Property(x => x.CiRunUrl).HasMaxLength(BuildRun.MaxCiRunUrlLength);   // TFND-297
             e.HasOne(x => x.ComponentVersion).WithMany().HasForeignKey(x => x.ComponentVersionId).OnDelete(DeleteBehavior.Cascade);
             e.HasIndex(x => new { x.ComponentVersionId, x.RunId }).IsUnique();
             e.HasIndex(x => new { x.ComponentVersionId, x.StartedAt });

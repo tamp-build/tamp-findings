@@ -12,10 +12,12 @@ public sealed record BuildRunIngestResponse(
 
 /// <param name="Status">succeeded | failed | cancelled | incomplete (no build.finished in the stream).</param>
 /// <param name="Replaced">True when this runId was already stored on the build and this upload replaced it.</param>
+/// <param name="CiRunUrl">The CI run this run was linked to (TFND-297), as stored; null when none was sent.</param>
 public sealed record BuildRunRecorded(
     string RunId,
     string BuildId,
     string Status,
     int Targets,
     double? DurationMs,
-    bool Replaced);
+    bool Replaced,
+    string? CiRunUrl = null);

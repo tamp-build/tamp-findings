@@ -221,7 +221,7 @@ else
                                                 <thead>
                                                     <tr>
                                                         <th>Ran (UTC)</th><th>Build</th><th>Requested</th><th>Result</th>
-                                                        <th class="align-end">Duration</th><th>Targets</th><th>Detail</th>
+                                                        <th class="align-end">Duration</th><th>Targets</th><th>Detail</th><th>CI</th>
                                                     </tr>
                                                 </thead>
                                                 <tbody>
@@ -235,6 +235,7 @@ else
                                                             <td class="num align-end">@BuildRunQuery.FormatDuration(r.DurationMs)</td>
                                                             <td class="mono muted">@TargetCounts(r)</td>
                                                             <td>@(r.Explanation ?? "")</td>
+                                                            <td><CiRunLink Url="@r.CiRunUrl" /></td>
                                                         </tr>
                                                     }
                                                 </tbody>

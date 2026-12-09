@@ -210,7 +210,7 @@ public static class BuildEvidenceEndpoints
             buildRuns = new BuildRunEvidence(runCount, latest.RunId, latest.Status, latest.StartedAt, latest.FinishedAt,
                 latest.DurationMs, latest.Targets.Count,
                 latest.Targets.Where(t => t.Status == "failure").OrderBy(t => t.Order).Select(t => t.Name).ToList(),
-                latest.IngestedAt);
+                latest.IngestedAt, latest.CiRunUrl);
         }
 
         return new BuildEvidence(ResolvedBuild.From(b), coverage, tests, sbom, findings, scanRuns, gate, image,

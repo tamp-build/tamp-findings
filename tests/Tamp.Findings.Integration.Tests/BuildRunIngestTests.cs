@@ -64,16 +64,17 @@ public class BuildRunIngestTests
         Line(runId, 4, $"{day}T15:00:31.1Z", "target.finished", """{"target":"Test","status":"not_run","reason":"build already failed"}"""),
         Line(runId, 5, $"{day}T15:00:32Z", "build.finished", """{"status":"failed","durationMs":32000,"exitCode":1,"firstFailedTarget":"Compile","targetsTotal":2,"failed":1,"notRun":1}"""));
 
-    private static async Task<HttpResponseMessage> PostAsync(Ctx c, string body, string? flavor = null)
+    private static async Task<HttpResponseMessage> PostAsync(Ctx c, string body, string? flavor = null, string? ciRunUrl = null)
     {
         var url = $"/ingest/build-run?client={Uri.EscapeDataString(c.Client)}&project={Uri.EscapeDataString(c.Project)}&version=1.0.0&commitSha={c.Sha}&branch=main"
-            + (flavor is null ? "" : $"&flavor={flavor}");
+            + (flavor is null ? "" : $"&flavor={flavor}")
+            + (ciRunUrl is null ? "" : $"&ciRunUrl={Uri.EscapeDataString(ciRunUrl)}");
         return await c.Http.PostAsync(url, new StringContent(body, Encoding.UTF8, "application/x-ndjson"));
     }
 
-    private static async Task<JsonElement> PostOkAsync(Ctx c, string body, string? flavor = null)
+    private static async Task<JsonElement> PostOkAsync(Ctx c, string body, string? flavor = null, string? ciRunUrl = null)
     {
-        var resp = await PostAsync(c, body, flavor);
+        var resp = await PostAsync(c, body, flavor, ciRunUrl);
         Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
         return (await resp.Content.ReadFromJsonAsync<JsonElement>()).Clone();
     }
@@ -320,5 +321,113 @@ public class BuildRunIngestTests
         await db.Projects.Where(p => p.Id == c.ProjectId).ExecuteDeleteAsync();
         Assert.False(await db.BuildRuns.AnyAsync(r => r.Id == runId));
         Assert.False(await db.BuildRunTargets.AnyAsync(t => t.BuildRunId == runId));
+    }
+
+    // ---------------------------------------------------------------- TFND-297: the CI run link
+
+    private const string GhRun = "https://github.com/tamp-build/tamp-syft/actions/runs/48395281130";
+
+    private async Task<BuildRun> StoredRunAsync(Ctx c, string runId)
+    {
+        using var scope = _fx.Scope();
+        return await _fx.Db(scope).BuildRuns.AsNoTracking()
+            .SingleAsync(r => r.ComponentVersion!.ProjectId == c.ProjectId && r.RunId == runId);
+    }
+
+    [SkippableFact]
+    public async Task A_ci_run_url_is_stored_and_returned_in_the_response_and_the_read_back()
+    {
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
+        var c = await SeedAsync();
+
+        var body = await PostOkAsync(c, Succeeded("r1"), ciRunUrl: GhRun);
+
+        Assert.Equal(GhRun, body.GetProperty("runs")[0].GetProperty("ciRunUrl").GetString());
+        Assert.Equal(GhRun, (await StoredRunAsync(c, "r1")).CiRunUrl);
+        var evidence = await c.Http.GetFromJsonAsync<JsonElement>($"/ingest/builds/{c.Sha}");
+        var section = Assert.Single(evidence.GetProperty("builds").EnumerateArray().ToList()).GetProperty("buildRuns");
+        Assert.Equal(GhRun, section.GetProperty("latestCiRunUrl").GetString());
+    }
+
+    [SkippableFact]
+    public async Task Without_a_ci_run_url_nothing_is_linked_and_the_contract_says_so()
+    {
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
+        var c = await SeedAsync();
+
+        var body = await PostOkAsync(c, Succeeded("r1"));
+
+        Assert.Equal(JsonValueKind.Null, body.GetProperty("runs")[0].GetProperty("ciRunUrl").ValueKind);
+        Assert.Null((await StoredRunAsync(c, "r1")).CiRunUrl);
+        var evidence = await c.Http.GetFromJsonAsync<JsonElement>($"/ingest/builds/{c.Sha}");
+        var section = Assert.Single(evidence.GetProperty("builds").EnumerateArray().ToList()).GetProperty("buildRuns");
+        Assert.Equal(JsonValueKind.Null, section.GetProperty("latestCiRunUrl").ValueKind);
+    }
+
+    [SkippableTheory]
+    [InlineData("http://github.com/tamp-build/tamp-syft/actions/runs/1", "https")]
+    [InlineData("/tamp-build/tamp-syft/actions/runs/1", "")]
+    [InlineData("github.com/tamp-build/tamp-syft/actions/runs/1", "absolute")]
+    [InlineData("javascript:alert(1)", "https")]
+    [InlineData("https://github.com/a b", "whitespace")]
+    [InlineData("", "empty")]
+    public async Task A_bad_ci_run_url_is_refused_with_a_reason_and_stores_nothing(string url, string reason)
+    {
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
+        var c = await SeedAsync();
+
+        var resp = await PostAsync(c, Succeeded("r1"), ciRunUrl: url);
+
+        Assert.Equal(HttpStatusCode.BadRequest, resp.StatusCode);
+        var text = await resp.Content.ReadAsStringAsync();
+        Assert.Contains("ciRunUrl", text);
+        Assert.Contains(reason, text);
+        using var scope = _fx.Scope();
+        Assert.Equal(0, await _fx.Db(scope).BuildRuns.CountAsync(r => r.ComponentVersion!.ProjectId == c.ProjectId));
+    }
+
+    [SkippableFact]
+    public async Task A_ci_run_url_over_512_characters_is_refused_and_512_is_kept_whole()
+    {
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
+        var c = await SeedAsync();
+        var max = GhRun + "?x=" + new string('a', 512 - GhRun.Length - 3);
+        Assert.Equal(512, max.Length);
+
+        var tooLong = await PostAsync(c, Succeeded("r1"), ciRunUrl: max + "a");
+        Assert.Equal(HttpStatusCode.BadRequest, tooLong.StatusCode);
+        Assert.Contains("513 characters", await tooLong.Content.ReadAsStringAsync());
+
+        await PostOkAsync(c, Succeeded("r1"), ciRunUrl: max);
+        Assert.Equal(max, (await StoredRunAsync(c, "r1")).CiRunUrl);
+    }
+
+    [SkippableFact]
+    public async Task A_re_post_replaces_the_ci_run_url_with_whatever_it_carries_including_none()
+    {
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
+        var c = await SeedAsync();
+        const string attempt2 = GhRun + "/attempts/2";
+
+        // No URL, then a re-post with one: set.
+        await PostOkAsync(c, Succeeded("r1"));
+        var set = await PostOkAsync(c, Succeeded("r1"), ciRunUrl: GhRun);
+        Assert.True(set.GetProperty("runs")[0].GetProperty("replaced").GetBoolean());
+        Assert.Equal(GhRun, (await StoredRunAsync(c, "r1")).CiRunUrl);
+
+        // A different URL: replaced, not kept.
+        await PostOkAsync(c, Succeeded("r1"), ciRunUrl: attempt2);
+        Assert.Equal(attempt2, (await StoredRunAsync(c, "r1")).CiRunUrl);
+
+        // A re-post without one: cleared, like every other field the new upload no longer carries.
+        var cleared = await PostOkAsync(c, Succeeded("r1"));
+        Assert.True(cleared.GetProperty("runs")[0].GetProperty("replaced").GetBoolean());
+        Assert.Null((await StoredRunAsync(c, "r1")).CiRunUrl);
+
+        // A refused URL on a re-post leaves the stored run exactly as it was.
+        await PostOkAsync(c, Succeeded("r1"), ciRunUrl: GhRun);
+        Assert.Equal(HttpStatusCode.BadRequest, (await PostAsync(c, Failed("r1"), ciRunUrl: "http://x.test/run")).StatusCode);
+        var kept = await StoredRunAsync(c, "r1");
+        Assert.Equal((GhRun, "succeeded"), (kept.CiRunUrl, kept.Status));
     }
 }

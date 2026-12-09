@@ -327,6 +327,10 @@ namespace Tamp.Findings.Data.Migrations
                     b.Property<int>("Cancelled")
                         .HasColumnType("integer");
 
+                    b.Property<string>("CiRunUrl")
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)");
+
                     b.Property<Guid>("ComponentVersionId")
                         .HasColumnType("uuid");
 
