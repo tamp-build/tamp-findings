@@ -734,16 +734,11 @@ public sealed partial class CategoryFindingsQuery(FindingsDbContext db, Licensin
         // whose "vulnerability" rows are CVEs) is SAST.
         "quality" => q.Where(f => QualityScanners.Contains(f.Scanner)
             || f.SubCategory == "bug" || f.SubCategory == "code_smell"),
-        "sastSevere" => q.Where(f =>
-            f.SubCategory != "bug" && f.SubCategory != "code_smell"
-            && (Sast.Contains(f.Scanner) || f.Scanner == ScannerKind.SonarQube
-                || ((f.SubCategory == "vulnerability" && f.Scanner != ScannerKind.Trivy) || f.SubCategory == "security_hotspot"))
-            && (f.Severity == Severity.Critical || f.Severity == Severity.High)),
-        "sastLow" => q.Where(f =>
-            f.SubCategory != "bug" && f.SubCategory != "code_smell"
-            && (Sast.Contains(f.Scanner) || f.Scanner == ScannerKind.SonarQube
-                || ((f.SubCategory == "vulnerability" && f.Scanner != ScannerKind.Trivy) || f.SubCategory == "security_hotspot"))
-            && (f.Severity == Severity.Medium || f.Severity == Severity.Low)),
+        "sastSevere" => Family(key, q)!.Where(f => f.Severity == Severity.Critical || f.Severity == Severity.High),
+        "sastLow" => Family(key, q)!.Where(f => f.Severity == Severity.Medium || f.Severity == Severity.Low),
+        // DAST mirrors RiskInputsBuilder's dast counts: dynamic scanners, by severity band.
+        "dastSevere" => Family(key, q)!.Where(f => f.Severity == Severity.Critical || f.Severity == Severity.High),
+        "dastLow" => Family(key, q)!.Where(f => f.Severity == Severity.Medium || f.Severity == Severity.Low),
         // Secrets: TruffleHog, plus Trivy rows tagged secret.
         "secrets" => q.Where(f => f.Scanner == ScannerKind.TruffleHog
             || (f.Scanner == ScannerKind.Trivy && f.SubCategory == "secret")),
@@ -752,6 +747,24 @@ public sealed partial class CategoryFindingsQuery(FindingsDbContext db, Licensin
             && (f.SubCategory == null || f.SubCategory == "misconfiguration")
             && (f.Severity == Severity.Critical || f.Severity == Severity.High)),
         _ => null,
+    };
+
+    private static readonly ScannerKind[] Dast = ScannerKinds.Dast.ToArray();
+
+    /// <summary>
+    /// A category's findings WITHOUT its severity band — the whole family sastSevere/sastLow (or
+    /// dastSevere/dastLow) split. Finding history (TFND-284) follows an identity through this: a
+    /// finding whose severity was re-rated from High to Medium left sastSevere without being
+    /// fixed, so presence has to be judged across the family and the band read off its latest row.
+    /// </summary>
+    internal static IQueryable<Finding>? Family(string key, IQueryable<Finding> q) => key switch
+    {
+        "sastSevere" or "sastLow" => q.Where(f =>
+            f.SubCategory != "bug" && f.SubCategory != "code_smell"
+            && (Sast.Contains(f.Scanner) || f.Scanner == ScannerKind.SonarQube
+                || ((f.SubCategory == "vulnerability" && f.Scanner != ScannerKind.Trivy) || f.SubCategory == "security_hotspot"))),
+        "dastSevere" or "dastLow" => q.Where(f => Dast.Contains(f.Scanner)),
+        _ => Filter(key, q),
     };
 }
 

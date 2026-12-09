@@ -51,7 +51,7 @@ public static class CommitHistory
     public static bool IsCanonical(string? branch, string? pullRequestRef) =>
         pullRequestRef == null && (branch == null || branch == "main" || branch == "master");
 
-    private static IQueryable<Domain.Entities.ComponentVersion> Canonical(FindingsDbContext db, Guid projectId) =>
+    internal static IQueryable<Domain.Entities.ComponentVersion> Canonical(FindingsDbContext db, Guid projectId) =>
         db.ComponentVersions.AsNoTracking()
             .Where(cv => cv.ProjectId == projectId && cv.CommitSha != null
                 && cv.PullRequestRef == null
