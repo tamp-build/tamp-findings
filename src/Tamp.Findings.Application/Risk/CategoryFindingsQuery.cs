@@ -77,45 +77,46 @@ public sealed class CategoryFindingsQuery(FindingsDbContext db, Licensing.Licens
             .ToListAsync(ct);
     }
 
-    /// <summary>Per-build CVE scan evidence for the history strip — the actual scan behind each build's
+    /// <summary>Per-COMMIT CVE scan evidence for the history strip — the actual scan behind each commit's
     /// "0 CVEs", not just that a build happened: commit, when, the SCA scanner + its advisory-DB
-    /// provenance (from the receipt notes), and how many CVEs it found. A build with no SCA receipt is
-    /// marked unscanned so a bare zero can't read as clean.</summary>
-    public async Task<IReadOnlyList<CveScanHistoryRow>> CveScanHistoryAsync(
-        Guid projectId, int take = 12, CancellationToken ct = default)
+    /// provenance (from the receipt notes), and how many CVEs it found. A commit with no SCA receipt on
+    /// any of its builds is marked unscanned so a bare zero can't read as clean.
+    ///
+    /// One row per commit across all its flavors, over a time window (TFND-271): listing build rows
+    /// showed each commit up to four times, three of them as false "no scan" alarms, and a 12-row cap
+    /// reached back only three commits.</summary>
+    public async Task<CommitHistoryPage<CveScanHistoryRow>> CveScanHistoryAsync(
+        Guid projectId, DateTimeOffset? since = null, CancellationToken ct = default)
     {
-        var cvs = await db.ComponentVersions.AsNoTracking()
-            .Where(cv => cv.ProjectId == projectId && cv.CommitSha != null)
-            .OrderByDescending(cv => cv.CreatedAt)
-            .Take(take)
-            .Select(cv => new { cv.Id, cv.CommitSha, cv.CreatedAt })
-            .ToListAsync(ct);
-        if (cvs.Count == 0) return [];
-        var ids = cvs.Select(c => c.Id).ToArray();
+        var window = await Projects.CommitHistory.CanonicalCommitsAsync(db, projectId, since, ct);
+        if (window.Commits.Count == 0) return CommitHistoryPage<CveScanHistoryRow>.Empty(window);
+        var ids = window.AllComponentVersionIds.ToArray();
 
         var scaKinds = new[] { ScannerKind.OsvScanner, ScannerKind.Grype };
-        var receipts = (await db.ScanRunReceipts.AsNoTracking()
-                .Where(r => ids.Contains(r.ComponentVersionId) && scaKinds.Contains(r.Scanner)
-                    && r.Status == Domain.Entities.ScanRunStatus.Succeeded)
-                .Select(r => new { r.ComponentVersionId, r.ToolName, r.ToolVersion, r.Notes, r.CompletedAt })
-                .ToListAsync(ct))
-            .GroupBy(r => r.ComponentVersionId)
-            .ToDictionary(g => g.Key, g => g.OrderByDescending(r => r.CompletedAt).First());
+        var receipts = await db.ScanRunReceipts.AsNoTracking()
+            .Where(r => ids.Contains(r.ComponentVersionId) && scaKinds.Contains(r.Scanner)
+                && r.Status == Domain.Entities.ScanRunStatus.Succeeded)
+            .Select(r => new { r.ComponentVersionId, r.ToolName, r.ToolVersion, r.Notes, r.CompletedAt })
+            .ToListAsync(ct);
 
-        var cveCounts = (await db.Vulnerabilities.AsNoTracking()
-                .Where(v => ids.Contains(v.SbomComponent!.SbomSnapshot!.ComponentVersionId))
-                .GroupBy(v => v.SbomComponent!.SbomSnapshot!.ComponentVersionId)
-                .Select(g => new { CvId = g.Key, Count = g.Count() })
-                .ToListAsync(ct))
-            .ToDictionary(x => x.CvId, x => x.Count);
+        // Distinct (advisory, package) per build: the same CVE in the same package reported on two
+        // flavors of one commit is one CVE, not two.
+        var vulns = await db.Vulnerabilities.AsNoTracking()
+            .Where(v => ids.Contains(v.SbomComponent!.SbomSnapshot!.ComponentVersionId))
+            .Select(v => new { CvId = v.SbomComponent!.SbomSnapshot!.ComponentVersionId, v.AdvisoryId, v.SbomComponent!.Name })
+            .Distinct()
+            .ToListAsync(ct);
 
-        return cvs.Select(c =>
+        var rows = window.Commits.Select(c =>
         {
-            receipts.TryGetValue(c.Id, out var r);
+            var cvs = c.ComponentVersionIds.ToHashSet();
+            var r = receipts.Where(x => cvs.Contains(x.ComponentVersionId)).MaxBy(x => x.CompletedAt);
+            var cves = vulns.Where(v => cvs.Contains(v.CvId)).Select(v => (v.AdvisoryId, v.Name)).Distinct().Count();
             return new CveScanHistoryRow(
-                c.CommitSha, c.CreatedAt, r is not null,
-                r?.ToolName, r?.ToolVersion, r?.Notes, cveCounts.GetValueOrDefault(c.Id, 0));
+                c.CommitSha, c.BuiltAt, r is not null,
+                r?.ToolName, r?.ToolVersion, r?.Notes, cves);
         }).ToList();
+        return new CommitHistoryPage<CveScanHistoryRow>(rows, window.Since, window.Truncated);
     }
 
     /// <summary>Aggregated coverage for the `coverage` category, or null when never measured.</summary>
@@ -242,36 +243,37 @@ public sealed class CategoryFindingsQuery(FindingsDbContext db, Licensing.Licens
             .ToListAsync(ct);
     }
 
-    /// <summary>Per-build test evidence for the history strip — commit, when, tool, counts, coverage.</summary>
-    public async Task<IReadOnlyList<TestScanHistoryRow>> TestScanHistoryAsync(Guid projectId, int take = 12, CancellationToken ct = default)
+    /// <summary>Per-COMMIT test evidence for the history strip — commit, when, tool, counts, coverage.
+    /// One row per commit across its flavors, over a time window (TFND-271).</summary>
+    public async Task<CommitHistoryPage<TestScanHistoryRow>> TestScanHistoryAsync(
+        Guid projectId, DateTimeOffset? since = null, CancellationToken ct = default)
     {
-        var cvs = await db.ComponentVersions.AsNoTracking()
-            .Where(cv => cv.ProjectId == projectId && cv.CommitSha != null)
-            .OrderByDescending(cv => cv.CreatedAt).Take(take)
-            .Select(cv => new { cv.Id, cv.CommitSha, cv.CreatedAt })
+        var window = await Projects.CommitHistory.CanonicalCommitsAsync(db, projectId, since, ct);
+        if (window.Commits.Count == 0) return CommitHistoryPage<TestScanHistoryRow>.Empty(window);
+        var ids = window.AllComponentVersionIds.ToArray();
+
+        var reports = await db.TestRunReports.AsNoTracking()
+            .Where(r => ids.Contains(r.ComponentVersionId))
+            .Select(r => new { r.ComponentVersionId, r.ToolName, r.TotalCount, r.PassedCount, r.FailedCount, r.SkippedCount })
             .ToListAsync(ct);
-        if (cvs.Count == 0) return [];
-        var ids = cvs.Select(c => c.Id).ToArray();
+        var coverage = await db.CoverageReports.AsNoTracking()
+            .Where(r => ids.Contains(r.ComponentVersionId))
+            .Select(r => new { r.ComponentVersionId, r.SequenceCoverage })
+            .ToListAsync(ct);
 
-        var reports = (await db.TestRunReports.AsNoTracking()
-                .Where(r => ids.Contains(r.ComponentVersionId))
-                .Select(r => new { r.ComponentVersionId, r.ToolName, r.TotalCount, r.PassedCount, r.FailedCount, r.SkippedCount })
-                .ToListAsync(ct))
-            .ToDictionary(r => r.ComponentVersionId);
-        var coverage = (await db.CoverageReports.AsNoTracking()
-                .Where(r => ids.Contains(r.ComponentVersionId))
-                .Select(r => new { r.ComponentVersionId, r.SequenceCoverage })
-                .ToListAsync(ct))
-            .GroupBy(r => r.ComponentVersionId).ToDictionary(g => g.Key, g => g.First().SequenceCoverage);
-
-        return cvs.Select(c =>
+        var rows = window.Commits.Select(c =>
         {
-            reports.TryGetValue(c.Id, out var r);
+            var cvs = c.ComponentVersionIds.ToHashSet();
+            // Different flavors run different suites, so a commit's counts are the sum of its builds'.
+            var rs = reports.Where(r => cvs.Contains(r.ComponentVersionId)).ToList();
+            var cov = coverage.FirstOrDefault(x => cvs.Contains(x.ComponentVersionId));
             return new TestScanHistoryRow(
-                c.CommitSha, c.CreatedAt, r is not null, r?.ToolName,
-                r?.TotalCount ?? 0, r?.PassedCount ?? 0, r?.FailedCount ?? 0, r?.SkippedCount ?? 0,
-                coverage.TryGetValue(c.Id, out var cov) ? cov : null);
+                c.CommitSha, c.BuiltAt, rs.Count > 0,
+                rs.Count == 0 ? null : string.Join(", ", rs.Select(r => r.ToolName).Where(t => t is not null).Distinct()),
+                rs.Sum(r => r.TotalCount), rs.Sum(r => r.PassedCount), rs.Sum(r => r.FailedCount), rs.Sum(r => r.SkippedCount),
+                cov?.SequenceCoverage);
         }).ToList();
+        return new CommitHistoryPage<TestScanHistoryRow>(rows, window.Since, window.Truncated);
     }
 
     /// <summary>The stored raw artifacts of a kind for a build, for download (evidence of record).</summary>
@@ -533,6 +535,32 @@ public sealed class CategoryFindingsQuery(FindingsDbContext db, Licensing.Licens
         return new SbomSummary(head.ToolName, head.ToolVersion, head.SpecVersion, head.IngestedAt, total, checkedCount, outdated, vulnerable, await ExemptCountAsync(projectId, comps, ct));
     }
 
+    /// <summary>What a build's SCA result covers: SBOM components by package ecosystem (the purl type —
+    /// nuget, npm, github …). A "0 CVEs" is only as wide as this list, so the page says what it spans
+    /// (TFND-271).</summary>
+    public async Task<IReadOnlyList<EcosystemCount>> ScaScopeAsync(Guid projectId, string? commitSha, CancellationToken ct = default)
+    {
+        var snapIds = await SnapshotIdsAsync(projectId, commitSha, ct);
+        if (snapIds.Length == 0) return [];
+        var purls = await db.SbomComponents.AsNoTracking()
+            .Where(c => snapIds.Contains(c.SbomSnapshotId))
+            .Select(c => c.Purl)
+            .ToListAsync(ct);
+        return purls
+            .GroupBy(EcosystemOf, StringComparer.OrdinalIgnoreCase)
+            .Select(g => new EcosystemCount(g.Key, g.Count()))
+            .OrderByDescending(e => e.Count).ThenBy(e => e.Ecosystem, StringComparer.Ordinal)
+            .ToList();
+    }
+
+    /// <summary>"pkg:nuget/Foo@1" → "nuget"; anything that is not a purl → "other".</summary>
+    public static string EcosystemOf(string? purl)
+    {
+        if (purl is null || !purl.StartsWith("pkg:", StringComparison.OrdinalIgnoreCase)) return "other";
+        var slash = purl.IndexOf('/', 4);
+        return slash > 4 ? purl[4..slash].ToLowerInvariant() : "other";
+    }
+
     /// <summary>Scan-run receipts for the `missingScanners` category — which scanners ran.</summary>
     public async Task<IReadOnlyList<ReceiptRow>> ReceiptsAsync(Guid projectId, string? commitSha, CancellationToken ct = default)
     {
@@ -594,15 +622,12 @@ public sealed class CategoryFindingsQuery(FindingsDbContext db, Licensing.Licens
         return new QualityOverview(ran, findings, receipts, gate, coverage, await QualityHistoryAsync(projectId, ct));
     }
 
+    // One row per commit across its flavors, over the default time window (TFND-271).
     private async Task<IReadOnlyList<QualityHistoryRow>> QualityHistoryAsync(Guid projectId, CancellationToken ct)
     {
-        var cvs = await db.ComponentVersions.AsNoTracking()
-            .Where(cv => cv.ProjectId == projectId && cv.CommitSha != null)
-            .OrderByDescending(cv => cv.CreatedAt).Take(12)
-            .Select(cv => new { cv.Id, cv.CommitSha, cv.CreatedAt })
-            .ToListAsync(ct);
-        if (cvs.Count == 0) return [];
-        var ids = cvs.Select(c => c.Id).ToArray();
+        var window = await Projects.CommitHistory.CanonicalCommitsAsync(db, projectId, null, ct);
+        if (window.Commits.Count == 0) return [];
+        var ids = window.AllComponentVersionIds.ToArray();
 
         var histDupes = (await FindingDedupe.DuplicateIdsAsync(db, ids, ct)).ToArray();
         var counts = (await Filter("quality", db.Findings.AsNoTracking().Where(f => ids.Contains(f.ComponentVersionId) && !histDupes.Contains(f.Id)))!
@@ -610,17 +635,17 @@ public sealed class CategoryFindingsQuery(FindingsDbContext db, Licensing.Licens
                 .Select(g => new { CvId = g.Key, Count = g.Count() })
                 .ToListAsync(ct))
             .ToDictionary(x => x.CvId, x => x.Count);
-        var gates = (await db.QualityGateResults.AsNoTracking()
-                .Where(g => ids.Contains(g.ComponentVersionId))
-                .Select(g => new { g.ComponentVersionId, g.Status, g.ConditionsJson })
-                .ToListAsync(ct))
-            .GroupBy(g => g.ComponentVersionId).ToDictionary(g => g.Key, g => g.First());
+        var gates = await db.QualityGateResults.AsNoTracking()
+            .Where(g => ids.Contains(g.ComponentVersionId))
+            .Select(g => new { g.ComponentVersionId, g.Status, g.ConditionsJson })
+            .ToListAsync(ct);
 
-        return cvs.Select(c =>
+        return window.Commits.Select(c =>
         {
-            gates.TryGetValue(c.Id, out var g);
+            var cvs = c.ComponentVersionIds.ToHashSet();
+            var g = gates.FirstOrDefault(x => cvs.Contains(x.ComponentVersionId));
             var conds = g is null ? [] : ParseConditions(g.ConditionsJson);
-            return new QualityHistoryRow(c.CommitSha, c.CreatedAt, counts.GetValueOrDefault(c.Id, 0),
+            return new QualityHistoryRow(c.CommitSha, c.BuiltAt, c.ComponentVersionIds.Sum(id => counts.GetValueOrDefault(id, 0)),
                 g?.Status, conds.Count(x => x.Failed), conds.Count);
         }).ToList();
     }
@@ -767,6 +792,7 @@ public sealed record LicenseOverview(
     IReadOnlyList<string> PolicyDeny, IReadOnlyList<string> PolicyAllow, bool DenyUnknown,
     int ResolvedApplied);
 
+public sealed record EcosystemCount(string Ecosystem, int Count);
 public sealed record SbomSummary(string? ToolName, string? ToolVersion, string? SpecVersion, DateTimeOffset IngestedAt, int Components, int Checked, int Outdated, int Vulnerable, int Exempt = 0);
 public sealed record StaleComponent(
     string Name, string Version, string? LatestVersion, int? DaysBehind, bool Stale,
@@ -782,6 +808,12 @@ public sealed record ReceiptRow(
 
 // Per-build CVE scan evidence for the history strip (TFND-217): commit, when it was built, whether an
 // SCA scan actually ran, the scanner + version, its advisory-DB provenance (receipt notes), CVE count.
+/// <summary>A history table's rows (one per commit, newest first) and the window they cover (TFND-271).</summary>
+public sealed record CommitHistoryPage<T>(IReadOnlyList<T> Rows, DateTimeOffset Since, bool Truncated)
+{
+    public static CommitHistoryPage<T> Empty(Projects.CommitHistory.CommitWindow w) => new([], w.Since, false);
+}
+
 public sealed record CveScanHistoryRow(
     string? CommitSha, DateTimeOffset BuiltAt, bool Scanned,
     string? ScannerTool, string? ScannerVersion, string? Notes, int CveCount);

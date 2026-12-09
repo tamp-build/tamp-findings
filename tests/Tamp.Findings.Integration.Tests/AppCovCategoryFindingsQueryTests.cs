@@ -45,11 +45,11 @@ public class AppCovCategoryFindingsQueryTests
 
         Assert.Empty(await q.LoadAsync(p.ProjectId, null, "secrets"));
         Assert.Empty(await q.CvesAsync(p.ProjectId, null));
-        Assert.Empty(await q.CveScanHistoryAsync(p.ProjectId));
+        Assert.Empty((await q.CveScanHistoryAsync(p.ProjectId)).Rows);
         Assert.Null(await q.CoverageAsync(p.ProjectId, null));
         Assert.Null(await q.TestsAsync(p.ProjectId, null));
         Assert.Empty(await q.TestFailuresAsync(p.ProjectId, null));
-        Assert.Empty(await q.TestScanHistoryAsync(p.ProjectId));
+        Assert.Empty((await q.TestScanHistoryAsync(p.ProjectId)).Rows);
         Assert.Null(await q.RawArtifactsAsync(p.ProjectId, null, RawArtifactKind.Coverage));
         Assert.Empty(await q.LicensesAsync(p.ProjectId, null));
         Assert.Null(await q.LicenseOverviewAsync(p.ProjectId, null));
@@ -78,9 +78,9 @@ public class AppCovCategoryFindingsQueryTests
         Assert.Null(await q.LicenseOverviewAsync(p.ProjectId, p.Sha));
         Assert.Null(await q.SbomSummaryAsync(p.ProjectId, p.Sha));
         var hist = await q.TestScanHistoryAsync(p.ProjectId);
-        Assert.False(hist.Single().Measured);
+        Assert.False(hist.Rows.Single().Measured);
         var cveHist = await q.CveScanHistoryAsync(p.ProjectId);
-        Assert.False(cveHist.Single().Scanned);
+        Assert.False(cveHist.Rows.Single().Scanned);
         var qo = await q.QualityOverviewAsync(p.ProjectId, p.Sha);
         Assert.False(qo.Ran);
         Assert.Null(qo.Gate);
@@ -338,12 +338,16 @@ public class AppCovCategoryFindingsQueryTests
         Assert.Equal(2, fails.Count);
         Assert.Equal("T0", fails[0].Name);
 
-        var th = await q.TestScanHistoryAsync(p.ProjectId, 5);
-        Assert.Equal(2, th.Count);
-        Assert.Equal(50, th.Single(x => x.Measured).CoveragePercent);
+        // cv2 shares the commit: one history row per COMMIT (TFND-271), measured
+        // because one of its builds carries the run — not a measured row plus a
+        // false "no run" row for the other flavor.
+        var th = await q.TestScanHistoryAsync(p.ProjectId);
+        var trow = Assert.Single(th.Rows);
+        Assert.True(trow.Measured);
+        Assert.Equal(50, trow.CoveragePercent);
 
         var ch = await q.CveScanHistoryAsync(p.ProjectId);
-        Assert.Equal("Grype", ch.Single(x => x.Scanned).ScannerTool);
+        Assert.Equal("Grype", Assert.Single(ch.Rows).ScannerTool);
 
         var raws = (await q.RawArtifactsAsync(p.ProjectId, p.Sha, RawArtifactKind.TestResults))!;
         Assert.Equal(2, raws.Artifacts.Count);
