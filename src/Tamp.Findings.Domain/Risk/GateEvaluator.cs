@@ -280,6 +280,7 @@ public static class GateEvaluator
         GateKeys.BaseImageAge,
         GateKeys.SbomAge,
         GateKeys.TestFailures,
+        GateKeys.BuildRunSucceeded,
         GateKeys.CoverageRegression,
         GateKeys.CoverageFloor,
         GateKeys.PoamPastDue,
@@ -320,6 +321,7 @@ public static class GateEvaluator
         GateKeys.BaseImageAge => "Base image age",
         GateKeys.SbomAge => "SBOM age",
         GateKeys.TestFailures => "Test failures",
+        GateKeys.BuildRunSucceeded => "Build run succeeded",
         GateKeys.CoverageRegression => "Coverage regression",
         GateKeys.CoverageFloor => "Coverage floor",
         GateKeys.PoamPastDue => "POA&M past due",
@@ -377,6 +379,12 @@ public static class GateEvaluator
             "Blocks when the base image was older than the threshold on the day this was built. "
             + "Needs a container-image inspect, AND the base image to be identifiable.",
         GateKeys.TestFailures => "Blocks on failing tests. Needs an ingested test run.",
+        GateKeys.BuildRunSucceeded =>
+            "Blocks unless the latest tamp build run of this build (by start time) succeeded. A failed, "
+            + "cancelled or incomplete run blocks — a build that did not finish cannot back a release "
+            + "attestation. Every build of the commit is checked, so one failed flavor is not hidden by "
+            + "another that succeeded. Unanswerable until a build run is posted (POST /ingest/build-run). "
+            + "Off in every shipped template.",
         GateKeys.CoverageRegression =>
             "Blocks when coverage drops more than the threshold against the previous build. A project "
             + "with no prior measurement has nothing to regress from and passes.",
@@ -453,6 +461,7 @@ public static class GateEvaluator
             GateKeys.DiscoverableInformation => EvaluateDiscoverableInformation(key, cfg, current),
 
             GateKeys.TestFailures        => EvaluateTestFailures(key, cfg, current),
+            GateKeys.BuildRunSucceeded   => EvaluateBuildRun(key, cfg, current),
             GateKeys.CoverageRegression  => EvaluateCoverageRegression(key, cfg, current, prior),
 
             // POA&M items are user-entered records, not scanner output, so
@@ -710,6 +719,61 @@ public static class GateEvaluator
             : $"{current.TestsFailed} failures exceeds {threshold} allowed";
         return new GateResult(key, true, passed ? GateVerdict.Pass : GateVerdict.Fail, observed, threshold, reason);
     }
+
+    // TFND-293. The latest tamp build run of each build in scope (one per flavor of the commit).
+    //
+    // Every build is checked rather than only the newest run across them: the builds of a commit
+    // are separate tamp invocations, and a release made of a net10 build that failed and a web
+    // build that succeeded is not a successful build. WORST across the set, the same call as
+    // base-image age. A build in scope with no run at all is not counted against the others — it
+    // may be a scan-only build that tamp never ran — but if NO build has a run the gate cannot be
+    // answered, and a build nobody reported is not a successful one.
+    private static GateResult EvaluateBuildRun(string key, GateConfig cfg, RiskInputs current)
+    {
+        if (current.BuildRuns is not { Count: > 0 } runs)
+            return new GateResult(key, true, GateVerdict.Unknown, "no build-run posted", null,
+                "cannot evaluate the build outcome: no tamp build run was posted for this build "
+                + "(POST /ingest/build-run) — a build nobody reported is not a successful one");
+
+        var failing = runs.Where(r => !Succeeded(r.Status))
+            .OrderBy(r => r.Flavor ?? "", StringComparer.Ordinal)
+            .ToList();
+
+        if (failing.Count == 0)
+            return new GateResult(key, true, GateVerdict.Pass,
+                runs.Count == 1 ? "succeeded" : $"succeeded ({runs.Count} builds)", null,
+                runs.Count == 1
+                    ? "the latest tamp build run succeeded"
+                    : $"the latest tamp build run of each of the {runs.Count} builds succeeded");
+
+        var observed = Outcome(failing[0]) + (failing.Count > 1 ? $" (+{failing.Count - 1} more)" : "");
+        var named = string.Join("; ", failing.Select(r => (r.Flavor is { Length: > 0 } f ? f + ": " : "") + Outcome(r)));
+        return new GateResult(key, true, GateVerdict.Fail, observed, null,
+            $"the latest tamp build run did not succeed ({named}) — a build that did not finish "
+            + "successfully cannot back a release");
+    }
+
+    private static bool Succeeded(string? status) =>
+        string.Equals(status?.Trim(), "succeeded", StringComparison.OrdinalIgnoreCase);
+
+    // "failed at Compile". Composed here rather than echoed: the public report renders Observed
+    // verbatim (TFND-215), and both the status and the target name arrive from the producer.
+    // The status is mapped onto tamp's own vocabulary, and a target name is shown only when it
+    // looks like a target — an identifier — so a URL or a host name cannot ride in on it.
+    private static string Outcome(BuildRunOutcome run)
+    {
+        var status = run.Status?.Trim().ToLowerInvariant() switch
+        {
+            "failed" => "failed",
+            "cancelled" or "canceled" => "cancelled",
+            "incomplete" => "incomplete",
+            _ => "unrecognised status",
+        };
+        return IsTargetName(run.FirstFailedTarget) ? $"{status} at {run.FirstFailedTarget}" : status;
+    }
+
+    private static bool IsTargetName(string? name) =>
+        name is { Length: > 0 and <= 64 } && name.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-');
 
     private static GateResult EvaluateCoverageRegression(string key, GateConfig cfg, RiskInputs current, RiskInputs? prior)
     {

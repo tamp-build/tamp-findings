@@ -120,7 +120,20 @@ public sealed record RiskInputs(
     // report them next to their observed value, so a cleared gate cannot hide a pile of
     // dismissals. The scorer ignores both.
     int SastCriticalDismissed = 0,
-    int SastHighDismissed = 0);
+    int SastHighDismissed = 0,
+    // TFND-293: the LATEST tamp build run of each build in scope that has one (one entry per
+    // build, by start time, falling back to upload time). Null or empty = no run was posted,
+    // which the buildRunSucceeded gate reads as Unknown. The scorer ignores it — whether the
+    // build finished is a release decision, not a risk magnitude.
+    IReadOnlyList<BuildRunOutcome>? BuildRuns = null);
+
+/// <summary>
+/// The outcome of one build's latest tamp build run (TFND-293), as the buildRunSucceeded gate
+/// needs it. <paramref name="Status"/> is tamp's own word (succeeded | failed | cancelled |
+/// incomplete) and is not trusted to be one of them: anything other than succeeded is not a
+/// success. <paramref name="Flavor"/> names which build of the commit this was, when it has one.
+/// </summary>
+public sealed record BuildRunOutcome(string Status, string? FirstFailedTarget, string? Flavor = null);
 
 /// <summary>
 /// A person's block on one finding (TFND-278), carried into gate evaluation so the

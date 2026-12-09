@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Tamp.Findings.Application.Ingest;
 using Tamp.Findings.Domain.Entities;
+using Tamp.Findings.Domain.Risk;
 using static Tamp.Findings.Integration.Tests.ApiAHarness;
 
 namespace Tamp.Findings.Integration.Tests;
@@ -150,6 +151,102 @@ public class BuildRunIngestTests
         Assert.Equal("failed", section.GetProperty("latestStatus").GetString());
         Assert.Equal(["Compile"], section.GetProperty("latestFailedTargets").EnumerateArray().Select(e => e.GetString()));
         Assert.Equal(2, section.GetProperty("latestTargets").GetInt32());
+    }
+
+    // ---------------------------------------------------------------- TFND-293: the buildRunSucceeded gate
+
+    private async Task SetGatesAsync(Guid projectId, ProjectGatesConfig gates)
+    {
+        using var scope = _fx.Scope();
+        var db = _fx.Db(scope);
+        (await db.Projects.SingleAsync(p => p.Id == projectId)).GatesConfig = gates;
+        await db.SaveChangesAsync();
+    }
+
+    private async Task<JsonElement> EvaluateAsync(Guid projectId)
+    {
+        var admin = Http(_fx, await UserAsync(_fx, admin: true));
+        return await GetJsonAsync(admin, $"/projects/{projectId}/build-evaluation");
+    }
+
+    private static JsonElement Gate(JsonElement evaluation) =>
+        evaluation.GetProperty("gates").EnumerateArray().Single(g => g.GetProperty("key").GetString() == GateKeys.BuildRunSucceeded);
+
+    [SkippableFact]
+    public async Task With_the_gate_on_the_build_evaluation_reads_the_latest_run_by_start_time()
+    {
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
+        var c = await SeedAsync();
+        await SetGatesAsync(c.ProjectId, new ProjectGatesConfig
+        {
+            Gates = { [GateKeys.BuildRunSucceeded] = new GateConfig { Enabled = true } },
+        });
+
+        // A canonical build nobody posted a run for: unanswered, and it blocks.
+        await VersionAsync(_fx, c.ProjectId, "0.9.0", createdAt: DateTimeOffset.UtcNow.AddHours(-1));
+        var unknown = Gate(await EvaluateAsync(c.ProjectId));
+        Assert.Equal("Unknown", unknown.GetProperty("verdict").GetString());
+        Assert.Equal("no build-run posted", unknown.GetProperty("observed").GetString());
+        Assert.True(unknown.GetProperty("blocks").GetBoolean());
+
+        // The posted build is now the latest; its run failed at Compile.
+        await PostOkAsync(c, Failed("r-late"));                                  // starts 15:00
+        var eval = await EvaluateAsync(c.ProjectId);
+        Assert.Equal(c.Sha, eval.GetProperty("current").GetProperty("commitSha").GetString());
+        var failed = Gate(eval);
+        Assert.Equal("Fail", failed.GetProperty("verdict").GetString());
+        Assert.Equal("failed at Compile", failed.GetProperty("observed").GetString());
+        Assert.True(failed.GetProperty("blocks").GetBoolean());
+
+        // An older run uploaded afterwards is not the latest: still failed.
+        await PostOkAsync(c, Succeeded("r-early"));                              // started 13:56, uploaded second
+        Assert.Equal("Fail", Gate(await EvaluateAsync(c.ProjectId)).GetProperty("verdict").GetString());
+
+        // A re-run that started later and succeeded clears it.
+        await PostOkAsync(c, Succeeded("r-rerun", day: "2026-12-10"));
+        var passed = Gate(await EvaluateAsync(c.ProjectId));
+        Assert.Equal("Pass", passed.GetProperty("verdict").GetString());
+        Assert.Equal("succeeded", passed.GetProperty("observed").GetString());
+        Assert.False(passed.GetProperty("blocks").GetBoolean());
+
+        // Another build (flavor) of the same commit failing is not hidden by this one's success.
+        await PostOkAsync(c, Failed("r-web", day: "2026-12-10"), flavor: "web");
+        var flavor = Gate(await EvaluateAsync(c.ProjectId));
+        Assert.Equal("Fail", flavor.GetProperty("verdict").GetString());
+        Assert.Equal("failed at Compile", flavor.GetProperty("observed").GetString());
+        Assert.Contains("web: failed at Compile", flavor.GetProperty("reason").GetString());
+    }
+
+    [SkippableFact]
+    public async Task With_the_gate_off_a_failed_run_changes_nothing()
+    {
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
+        var c = await SeedAsync();   // no gates configured: the shipped default
+
+        await PostOkAsync(c, Succeeded("r1"));
+        var before = await EvaluateAsync(c.ProjectId);
+        await PostOkAsync(c, Failed("r2", day: "2026-12-10"));
+        var after = await EvaluateAsync(c.ProjectId);
+
+        var gate = Gate(after);
+        Assert.False(gate.GetProperty("enabled").GetBoolean());
+        Assert.False(gate.GetProperty("blocks").GetBoolean());
+        Assert.Equal(before.GetProperty("gatesBlocking").GetInt32(), after.GetProperty("gatesBlocking").GetInt32());
+        Assert.Equal(before.GetProperty("gatesEnabled").GetInt32(), after.GetProperty("gatesEnabled").GetInt32());
+    }
+
+    [SkippableFact]
+    public async Task A_build_run_ingest_refreshes_the_commits_score_snapshot()
+    {
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
+        var c = await SeedAsync();
+
+        await PostOkAsync(c, Failed("r1"));
+
+        using var scope = _fx.Scope();
+        var snap = await _fx.Db(scope).ScoreSnapshots.AsNoTracking()
+            .SingleAsync(x => x.ProjectId == c.ProjectId && x.CommitSha == c.Sha);
+        Assert.True(snap.ComputedAt > DateTimeOffset.UtcNow.AddMinutes(-5));
     }
 
     [SkippableFact]

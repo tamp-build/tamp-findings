@@ -27,7 +27,8 @@ public static class BuildRunIngestEndpoints
     }
 
     private static async Task<IResult> IngestAsync(
-        HttpContext ctx, FindingsDbContext db, AuditLog audit, CancellationToken ct,
+        HttpContext ctx, FindingsDbContext db, AuditLog audit,
+        Tamp.Findings.Application.Projects.ScoreSnapshotService snapshots, CancellationToken ct,
         string? client, string? project, string? version,
         string? commitSha = null, string? branch = null, string? buildId = null,
         string? pullRequestRef = null, string? flavor = null)
@@ -104,6 +105,10 @@ public static class BuildRunIngestEndpoints
         await IngestAudit.RecordAsync(audit, db, token, build.Id,
             $"build-run: {recorded.Count} run(s) [{summary}], {parsed.LinesRead} lines, {parsed.LinesIgnored} ignored — {project}@{version}", ct);
         await db.SaveChangesAsync(ct);
+
+        // TFND-293: a run moves the buildRunSucceeded gate, so the frozen score/verdict for the
+        // commit is refreshed and the hub is told a build changed — same hook as every ingest.
+        await snapshots.RecordForBuildAsync(build.Id, ct);
 
         return Results.Ok(new BuildRunIngestResponse(build.Id, parsed.LinesRead, parsed.LinesIgnored, recorded, ResolvedBuild.From(build)));
     }
