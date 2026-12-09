@@ -88,6 +88,13 @@ public sealed class PageBRenderHost : IAsyncDisposable
 
     public string Navigated => _nav.Last ?? "";
 
+    /// <summary>The first argument of every call to a JS function, by name, in call order.</summary>
+    public IReadOnlyList<object?> JsCalls(string identifier)
+    {
+        lock (_provider.Js.Calls)
+            return _provider.Js.Calls.Where(c => c.Identifier == identifier).Select(c => c.Args is { Length: > 0 } a ? a[0] : null).ToList();
+    }
+
     private Snap Snapshot()
     {
         var snap = new Snap();
@@ -359,9 +366,11 @@ public sealed class PageBRenderHost : IAsyncDisposable
         // <Virtualize> only renders items once the browser reports a viewport. Capture the interop
         // object it hands to Blazor._internal.Virtualize.init so the host can play the browser's part.
         public List<object> Virtualizers { get; } = [];
+        public List<(string Identifier, object?[]? Args)> Calls { get; } = [];
 
         public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args)
         {
+            lock (Calls) Calls.Add((identifier, args));
             if (identifier.EndsWith("Virtualize.init", StringComparison.Ordinal) && args is { Length: > 0 } && args[0] is { } reference)
                 lock (Virtualizers) Virtualizers.Add(reference);
             return ValueTask.FromResult(default(TValue)!);

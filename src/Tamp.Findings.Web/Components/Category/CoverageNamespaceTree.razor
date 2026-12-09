@@ -1,0 +1,158 @@
+@* Coverage by namespace, as a collapsible tree (TFND-279).
+
+   The flat table this replaces rendered every assembly, namespace and file at
+   once — ~387 rows on this repo, so the first screen was one assembly and one
+   file and there was no overview. Now the first view is the namespaces only;
+   a row opens on click (or Enter/Space, →/←), and the toolbar walks the whole
+   tree one level down or back up. The shape and every rollup come from the
+   pure, unit-tested Application.Risk.CoverageTree; this component only renders
+   it and keeps the open set in the URL (?open=…) so "this namespace, opened"
+   is a link that survives a reload. Closed children are not rendered at all,
+   not merely hidden. *@
+@inject NavigationManager Nav
+@inject IJSRuntime Js
+
+<Card Padded="false">
+    <div class="card-body">
+        <div class="row" style="justify-content: space-between; flex-wrap: wrap; gap: var(--space-2); margin-bottom: var(--space-2)">
+            <h2 style="font-size: 14px; margin: 0">By namespace · file <span class="muted">(lowest coverage first)</span></h2>
+            <div class="row" style="gap: var(--space-2)">
+                <Button OnClick="ExpandLevel" Disabled="@(!CoverageTree.CanExpand(_roots, _open))"
+                        DisabledReason="Everything is already open">Expand one level</Button>
+                <Button OnClick="CollapseLevel" Disabled="@(_open.Count == 0)"
+                        DisabledReason="Nothing is open">Collapse one level</Button>
+                <Button OnClick="CollapseAll" Disabled="@(_open.Count == 0)"
+                        DisabledReason="Nothing is open">Collapse all</Button>
+            </div>
+        </div>
+        <table class="table table--rows">
+            <thead><tr><th>Name</th><th class="align-end">Line %</th><th class="align-end">Lines</th><th class="align-end">Branch %</th></tr></thead>
+            <tbody>
+                @foreach (var row in _rows)
+                {
+                    var n = row.Node;
+                    <tr @key="n.Id">
+                        <td class="mono" style="padding-left: calc(var(--space-2) + @(row.Depth * 20)px)">
+                            @if (n.Expandable)
+                            {
+                                var isOpen = _open.Contains(n.Id);
+                                <button type="button" aria-expanded="@(isOpen ? "true" : "false")"
+                                        title="@n.Id"
+                                        style="display: inline-flex; align-items: center; gap: 4px; border: 0; padding: 0; background: none; font: inherit; color: inherit; cursor: pointer; text-align: start"
+                                        @onclick="() => Toggle(n.Id)" @onkeydown="e => Key(e, n.Id, isOpen)">
+                                    <Icon Name="@(isOpen ? "chevron-down" : "chevron-right")" Size="14" />
+                                    <span style="font-weight: @(row.Depth == 0 ? "600" : "400")">@n.Label</span>
+                                </button>
+                            }
+                            else if (n.Kind == CoverageTreeNodeKind.File)
+                            {
+                                @* A file opens in the coverage spine's source viewer, which already
+                                   paints covered/uncovered lines — one viewer, not a second. *@
+                                <a href="@Routes.Explorer(Client, Project, Sha, Spines.Coverage, n.Path)" title="@n.Path"
+                                   style="display: inline-flex; align-items: center; gap: 4px; padding-left: 18px">
+                                    <Icon Name="file-text" Size="14" />@n.Label
+                                </a>
+                            }
+                            else
+                            {
+                                <span style="padding-left: 18px; font-weight: 600">@n.Label</span>
+                            }
+                            @if (n.ShowAssemblies && n.Kind != CoverageTreeNodeKind.File)
+                            {
+                                <span class="muted" style="margin-left: var(--space-2)" title="@string.Join(", ", n.Assemblies)">@AssemblyTag(n)</span>
+                            }
+                        </td>
+                        <td class="mono align-end" style="color: @Colour(n.SeqPercent)">@Pct(n.SeqPercent)</td>
+                        <td class="mono align-end muted">@n.CoveredSeq.ToString("N0") / @n.TotalSeq.ToString("N0")</td>
+                        <td class="mono align-end">@Pct(n.BranchPercent)</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</Card>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<CoverageModuleRow> Modules { get; set; } = [];
+    [Parameter, EditorRequired] public string Client { get; set; } = "";
+    [Parameter, EditorRequired] public string Project { get; set; } = "";
+    [Parameter, EditorRequired] public string Sha { get; set; } = "";
+
+    private const string OpenParam = "open";
+    private IReadOnlyList<CoverageModuleRow>? _builtFrom;
+    private IReadOnlyList<CoverageTreeNode> _roots = [];
+    private IReadOnlySet<string> _open = new HashSet<string>();
+    private IReadOnlyList<CoverageTreeRow> _rows = [];
+
+    protected override void OnInitialized() => _open = CoverageTree.ParseOpen(ReadOpenParam(Nav.Uri));
+
+    protected override void OnParametersSet()
+    {
+        if (ReferenceEquals(_builtFrom, Modules)) return;
+        _builtFrom = Modules;
+        _roots = CoverageTree.Build(Modules);
+        _rows = CoverageTree.Visible(_roots, _open);
+    }
+
+    private Task Toggle(string id) => SetOpen(CoverageTree.Toggle(_roots, _open, id));
+    private Task ExpandLevel() => SetOpen(CoverageTree.ExpandOneLevel(_roots, _open));
+    private Task CollapseLevel() => SetOpen(CoverageTree.CollapseOneLevel(_roots, _open));
+    private Task CollapseAll() => SetOpen(new HashSet<string>());
+
+    // A <button> already answers Enter/Space; the arrows are the tree convention on top.
+    private Task Key(KeyboardEventArgs e, string id, bool isOpen) => e.Key switch
+    {
+        "ArrowRight" when !isOpen => Toggle(id),
+        "ArrowLeft" when isOpen => Toggle(id),
+        _ => Task.CompletedTask,
+    };
+
+    private async Task SetOpen(IReadOnlySet<string> open)
+    {
+        _open = open;
+        _rows = CoverageTree.Visible(_roots, _open);
+        try
+        {
+            await Js.InvokeVoidAsync("tampFindings.replaceUrl", WithOpenParam(Nav.Uri, _open));
+        }
+        catch (JSDisconnectedException)
+        {
+            // The circuit is going away; the URL no longer matters.
+        }
+    }
+
+    // Nav.Uri does not see replaceState, so it may carry a stale ?open= — always strip and rebuild.
+    private static string WithOpenParam(string uri, IReadOnlySet<string> open)
+    {
+        var u = new Uri(uri);
+        var kept = u.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries)
+            .Where(p => !p.StartsWith(OpenParam + "=", StringComparison.Ordinal) && p != OpenParam)
+            .ToList();
+        if (open.Count > 0) kept.Add(OpenParam + "=" + CoverageTree.FormatOpen(open));
+        return u.GetLeftPart(UriPartial.Path) + (kept.Count > 0 ? "?" + string.Join('&', kept) : "") + u.Fragment;
+    }
+
+    private static string? ReadOpenParam(string uri) =>
+        new Uri(uri).Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries)
+            .Where(p => p.StartsWith(OpenParam + "=", StringComparison.Ordinal))
+            .Select(p => p[(OpenParam.Length + 1)..])
+            .FirstOrDefault();
+
+    // Where the top namespace IS the assembly (the usual .NET shape) the name would only repeat.
+    private static string AssemblyTag(CoverageTreeNode n) => n.Assemblies switch
+    {
+        [var only] when only == n.Id || only == n.Label => "assembly",
+        [var only] => only,
+        [var a, var b] => $"{a} · {b}",
+        _ => $"{n.Assemblies.Count} assemblies",
+    };
+
+    private static string Pct(double? p) => p is { } v ? v.ToString("F1") + "%" : "—";
+    private static string Colour(double? p) => p switch
+    {
+        null => "var(--color-neutral-600)",
+        >= 80 => "var(--color-pass)",
+        >= 50 => "var(--color-high)",
+        _ => "var(--color-critical)",
+    };
+}
