@@ -749,8 +749,11 @@ summary.account__trigger:focus-visible { outline: 2px solid var(--color-accent);
 .confdisp { border: 1px solid var(--color-divider); padding: 10px 12px; }
 .confdisp p { margin: 6px 0 0; }
 .confcard__act { display: flex; justify-content: flex-end; }
-.cattabs { display: flex; border-bottom: 1px solid var(--color-divider); }
-.cattab { background: none; border: none; border-bottom: 2px solid transparent; padding: 6px 12px; color: var(--color-neutral-600); cursor: pointer; font-family: var(--font-body); font-size: var(--text-body); }
+/* Pans inside itself (like .tabs) rather than widening the page: the build-history trend switcher has
+   one tab per tamp invocation, and findings' own CI runs tamp eleven ways, which pushed the body to
+   1544px at a 1280px viewport (ADR 0003: the body never scrolls horizontally). */
+.cattabs { display: flex; border-bottom: 1px solid var(--color-divider); overflow-x: auto; scrollbar-width: thin; }
+.cattab { flex: none; white-space: nowrap; background: none; border: none; border-bottom: 2px solid transparent; padding: 6px 12px; color: var(--color-neutral-600); cursor: pointer; font-family: var(--font-body); font-size: var(--text-body); }
 .cattab--active { color: var(--color-text); border-bottom-color: var(--color-accent); }
 .cat__rule { font-size: var(--text-meta); }
 .covgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--space-4); }
@@ -842,9 +845,11 @@ summary.account__trigger:focus-visible { outline: 2px solid var(--color-accent);
 }
 .dt__dot--ring { background: var(--color-surface); border: 2px solid; }
 .dt__hit { position: absolute; top: 0; bottom: 0; }
-.dt__hit > * { visibility: hidden; }
+/* display, not visibility: a hidden tooltip still takes layout, and the one on a chart's last point sat past the
+   right edge, widening the page body at phone width (ADR 0003). */
+.dt__hit > * { display: none; }
 .dt__hit:hover { z-index: 3; }
-.dt__hit:hover > * { visibility: visible; }
+.dt__hit:hover > * { display: block; }
 .dt__xhair { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--color-neutral-600); transform: translateX(-50%); pointer-events: none; }
 .dt__tip {
   position: absolute; top: 0; margin: 0 10px; z-index: 4;

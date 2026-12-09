@@ -183,6 +183,7 @@ else
             <Card Padded="false">
                 <div class="card-body">
                     <h2 style="font-size: 14px; margin: 0 0 var(--space-2)">Runs by commit <span class="muted">· @Caption(h)</span></h2>
+                    <div class="scroll-x">
                     <table class="table table--rows">
                         <thead>
                             <tr><th>Commit</th><th>Latest run</th><th class="align-end">Duration</th><th>Runs</th><th>Stopped at</th></tr>
@@ -244,6 +245,7 @@ else
                             }
                         </tbody>
                     </table>
+                    </div>
                     <p class="field__help">One row per commit, all of its builds together. Click a commit for every run of it.</p>
                 </div>
             </Card>

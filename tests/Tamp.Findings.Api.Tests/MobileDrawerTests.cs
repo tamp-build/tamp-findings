@@ -58,6 +58,18 @@ public class MobileDrawerTests : IClassFixture<TestApiFactory>
     }
 
     [Fact]
+    public async Task Category_tab_strips_pan_inside_themselves_instead_of_widening_the_page()
+    {
+        // The build-history trend switcher has one tab per tamp invocation; findings' own dogfood runs tamp
+        // eleven ways, and the strip pushed the body to 1544px at a 1280px viewport (ADR 0003).
+        var css = await _factory.CreateClient().GetStringAsync("/_content/Tamp.Findings.Web/app.css");
+        var rule = Regex.Match(css, @"\.cattabs \{[^}]*\}");
+        Assert.True(rule.Success);
+        Assert.Contains("overflow-x: auto", rule.Value, StringComparison.Ordinal);
+        Assert.Matches(new Regex(@"\.cattab \{[^}]*flex: none;[^}]*white-space: nowrap;"), css);
+    }
+
+    [Fact]
     public async Task Following_a_link_in_the_drawer_closes_it()
     {
         // Enhanced navigation swaps the page under an open popover; without this the drawer would stay over it.
