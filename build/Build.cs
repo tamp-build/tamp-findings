@@ -1505,7 +1505,7 @@ class Build : SecurityPipelineBuild
             .SetProperty("sonar.cs.vstest.reportsPaths", $"{TestResults.Value}/**/*.trx")));
 
     Target SonarEnd => _ => _
-        .After(nameof(Test))
+        .After(nameof(Compile), nameof(Test))
         .DependsOn(nameof(SonarBegin))
         .Description("Finalize SonarCloud and submit results.")
         .Executes(() => SonarScanner.End(SonarTool, s => s.SetToken(SonarToken)));
@@ -1513,6 +1513,18 @@ class Build : SecurityPipelineBuild
     Target Sonar => _ => _
         .DependsOn(nameof(SonarBegin), nameof(Test), nameof(SonarEnd))
         .Description("Full SonarCloud analysis: begin, build + test with coverage, end.");
+
+    // TFND-283: the nightly dogfood run has already tested (its Coverage step), and those TRX + OpenCover reports
+    // are what get ingested. `Sonar` re-ran the whole suite under the scanner, costing ~7 minutes and leaving a
+    // second set of reports in test-results before ingest, which hid TFND-273. This analyses the build and lets
+    // SonarEnd read the reports already there (SonarBegin's reportsPaths globs). It still compiles, because the
+    // scanner collects its analysis from the MSBuild run between Begin and End. ci.yml's sonar job has no earlier
+    // test run, so it keeps `Sonar`.
+    Target SonarReuseTestResults => _ => _
+        .DependsOn(nameof(SonarBegin), nameof(Compile), nameof(SonarEnd))
+        // No reports means the test step never ran. Better no analysis than one that publishes 0% coverage.
+        .Requires(() => TestResults.GlobFiles("**/*.trx").Count > 0)
+        .Description("SonarCloud analysis reusing the TRX + coverage a previous Test/Coverage run left in artifacts/test-results (no re-test).");
 
     // Pulls the SonarQube Cloud analysis for THIS commit back into findings (TFND-227): open issues and
     // security hotspots as SonarQube findings (typed bug / code_smell / vulnerability / security_hotspot, so
