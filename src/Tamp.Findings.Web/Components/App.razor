@@ -13,16 +13,31 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <base href="/" />
-    @* app.css @imports fonts.css and tokens.css. Fonts are vendored and served
-       from this origin — no external CDN, because a self-hosted compliance
-       tool must not report page views to a third party and must work
-       air-gapped. *@
-    <link rel="stylesheet" href="_content/Tamp.Findings.Web/app.css" />
+    @* Fonts are vendored and served from this origin, no external CDN: a
+       self-hosted compliance tool must not report page views to a third party
+       and must work air-gapped.
+
+       Every stylesheet and script carries ?v=<build>. Cloudflare's zone-level
+       Browser Cache TTL rewrites our no-cache to max-age=14400, so an
+       unversioned URL let a returning browser run a new deploy's markup
+       against up to four-hour-old CSS/JS (the TFND-268 heatmap rendered all
+       black). A new URL per build is the one thing that cannot be cached
+       across a deploy. fonts.css and tokens.css are linked here rather than
+       @import'ed from app.css because an @import cannot carry the version. *@
+    <link rel="stylesheet" href="_content/Tamp.Findings.Web/fonts.css?v=@AssetVersion" />
+    <link rel="stylesheet" href="_content/Tamp.Findings.Web/tokens.css?v=@AssetVersion" />
+    <link rel="stylesheet" href="_content/Tamp.Findings.Web/app.css?v=@AssetVersion" />
     <HeadOutlet />
 </head>
 <body>
     <Routes />
     <script src="_framework/blazor.web.js"></script>
-    <script src="_content/Tamp.Findings.Web/interop.js"></script>
+    <script src="_content/Tamp.Findings.Web/interop.js?v=@AssetVersion"></script>
 </body>
 </html>
+
+@code {
+    // The running build, so every deploy gets fresh asset URLs.
+    private static readonly string AssetVersion =
+        Uri.EscapeDataString(Tamp.Findings.Application.Versioning.BuildInfo.Current.Display);
+}

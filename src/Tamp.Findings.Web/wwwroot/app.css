@@ -9,8 +9,8 @@
    Classes here are consumed by the .razor primitives in Components/Primitives.
    Screens should use those components, not these class names directly. */
 
-@import url('fonts.css');
-@import url('tokens.css');
+/* fonts.css and tokens.css are linked from App.razor ahead of this file,
+   versioned per build; a CSS import rule here could not carry the version. */
 
 /* ── Reset ──────────────────────────────────────────────────────────── */
 
