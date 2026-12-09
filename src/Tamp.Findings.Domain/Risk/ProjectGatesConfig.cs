@@ -118,6 +118,13 @@ public static class GateKeys
     // unanalyzed blocks — so "0 findings" only credits SA-11 when coverage is real.
     public const string AnalysisCoverage = "analysisCoverage";
 
+    // TFND-293: the build itself finished. Reads the latest tamp build run of the build
+    // (POST /ingest/build-run, by start time): succeeded passes; failed / cancelled /
+    // incomplete fail; no run posted is Unknown. A failed or half-finished build must not be
+    // able to back a release attestation. Boolean — no threshold. OFF in every shipped
+    // template and archetype layer: switching it on is a project's (or client's) choice.
+    public const string BuildRunSucceeded = "buildRunSucceeded";
+
     // Control posture checks (TFND-212) — boolean gates fed by producer-reported
     // repo/org settings. A required posture gate with no observation reads Unknown
     // (blocks), same "unscanned is not clean" rule as the scanner gates. Each maps

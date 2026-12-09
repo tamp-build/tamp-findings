@@ -380,6 +380,20 @@ public sealed class RiskInputsBuilder(FindingsDbContext db, VexResolver vexResol
             .DefaultIfEmpty(null)
             .Max();
 
+        // TFND-293: the latest tamp build run of each build in scope — by when it STARTED, falling
+        // back to upload time, the same rule as the build-evidence read-back: an old run re-posted
+        // later is not the latest. Per build, not across the set: the buildRunSucceeded gate takes
+        // the worst of them, so one flavor's failure is not hidden by another's success. Only the
+        // columns the gate reads; a build's run history is small (one row per tamp invocation).
+        var buildRuns = (await db.BuildRuns.AsNoTracking()
+                .Where(r => cvIds.Contains(r.ComponentVersionId))
+                .Select(r => new { r.ComponentVersionId, r.Status, r.FirstFailedTarget, r.StartedAt, r.IngestedAt, r.ComponentVersion!.Flavor })
+                .ToListAsync(ct))
+            .GroupBy(r => r.ComponentVersionId)
+            .Select(g => g.OrderByDescending(r => r.StartedAt ?? r.IngestedAt).ThenByDescending(r => r.IngestedAt).First())
+            .Select(r => new BuildRunOutcome(r.Status, r.FirstFailedTarget, r.Flavor))
+            .ToList();
+
         // TFND-278: project-wide, not filtered to this CV set — a block holds every build
         // until rotation is attested, including builds where the finding no longer appears.
         var secretBlocks = projectId is { } blockPid
@@ -426,7 +440,8 @@ public sealed class RiskInputsBuilder(FindingsDbContext db, VexResolver vexResol
             LicenseComponents: licenseObligations,
             SecretBlocks: secretBlocks,
             SastCriticalDismissed: dismissedSast.Where(x => x.Severity == Severity.Critical).Sum(x => x.Count),
-            SastHighDismissed: dismissedSast.Where(x => x.Severity == Severity.High).Sum(x => x.Count));
+            SastHighDismissed: dismissedSast.Where(x => x.Severity == Severity.High).Sum(x => x.Count),
+            BuildRuns: buildRuns);
     }
 
     // Per-policy severity ceiling. Default (no override) returns the
