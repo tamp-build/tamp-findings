@@ -613,14 +613,7 @@ app.UseCors();
 // depend on interop.js. A version query would not reach tokens.css and
 // fonts.css, which app.css pulls in by @import; revalidation covers them too.
 // Fonts and images keep the default: they change rarely, and stale is harmless.
-app.UseStaticFiles(new StaticFileOptions
-{
-    OnPrepareResponse = ctx =>
-    {
-        if (StaticAssetCaching.MustRevalidate(ctx.File.Name))
-            ctx.Context.Response.Headers.CacheControl = StaticAssetCaching.Revalidate;
-    },
-});
+app.UseStaticFiles(new StaticFileOptions { OnPrepareResponse = StaticAssetCaching.Apply });
 // NOTE: deliberately UseStaticFiles rather than MapStaticAssets.
 //
 // UseStaticFiles is middleware — it runs before routing and authorization, so

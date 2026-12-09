@@ -58,8 +58,15 @@ public class StaticAssetTests : IClassFixture<TestApiFactory>
     [InlineData("interop.js", true)]
     [InlineData("Barlow-400-latin.woff2", false)]
     [InlineData("logo.svg", false)]
-    public void Only_stylesheets_and_scripts_must_revalidate(string file, bool expected) =>
+    public void Only_stylesheets_and_scripts_must_revalidate(string file, bool expected)
+    {
         Assert.Equal(expected, Services.StaticAssetCaching.MustRevalidate(file));
+
+        var http = new Microsoft.AspNetCore.Http.DefaultHttpContext();
+        var info = new Microsoft.Extensions.FileProviders.Physical.PhysicalFileInfo(new FileInfo(Path.Combine(Path.GetTempPath(), file)));
+        Services.StaticAssetCaching.Apply(new Microsoft.AspNetCore.StaticFiles.StaticFileResponseContext(http, info));
+        Assert.Equal(expected ? "no-cache" : null, (string?)http.Response.Headers.CacheControl);
+    }
 
     [Fact]
     public async Task Stylesheets_are_reachable_without_authenticating()
