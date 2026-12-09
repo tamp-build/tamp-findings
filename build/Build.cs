@@ -156,7 +156,7 @@ class Build : SecurityPipelineBuild
     readonly string? ZapProfile;
 
     // Hierarchy overrides. The dogfood path scans this repo and posts under
-    // BrewingCoder/tamp/tamp-findings, but a dynamic scan can target ANY
+    // tamp-build/tamp-findings, but a dynamic scan can target ANY
     // deployed app — that's the point of the dashboard being multi-tenant.
     // Set these to file a scan of an external target under its own hierarchy
     // instead of silently attributing it to this repo.
@@ -1746,7 +1746,7 @@ class Build : SecurityPipelineBuild
         var sha = Git.Commit;
         var version = $"0.1.0-alpha+{(sha is null ? "local" : sha[..7])}";
         return new IngestBuildContext(
-            Client: IngestClientOverride ?? "BrewingCoder",
+            Client: IngestClientOverride ?? "tamp-build",
             Project: IngestProjectOverride ?? "tamp-findings",
             Component: IngestComponentOverride ?? "tamp-findings",
             ComponentKind: "solution",
