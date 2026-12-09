@@ -42,6 +42,8 @@
     <PackageReference Include="Tamp.Syft" />
     <PackageReference Include="Tamp.Grype" />
     <PackageReference Include="Tamp.SonarScanner.V10" />
+    <PackageReference Include="Tamp.Ingest.V1" />
+    <PackageReference Include="Tamp.Conformance.Quality" />
   </ItemGroup>
 
   <ItemGroup>

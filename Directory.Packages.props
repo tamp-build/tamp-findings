@@ -107,6 +107,12 @@
     <PackageVersion Include="Tamp.Grype" Version="0.4.0" />
     <!-- TFND-227: SonarQube Cloud scan driven by the build (same wrapper tamp-observer uses). -->
     <PackageVersion Include="Tamp.SonarScanner.V10" Version="0.4.0" />
+    <!-- TFND-298: the typed client for the tamp-ingest-v1 contract. 0.8.0 (TAM-301) adds PostBuildRunAsync,
+         which IngestBuildRuns uses instead of a hand-written HttpClient. Build-only. -->
+    <PackageVersion Include="Tamp.Ingest.V1" Version="0.8.0" />
+    <!-- TFND-300: AnalysisCoverageAccountant, the same producer-side analysis-coverage computation tamp-core's
+         quality lane uses. IngestSonar feeds it SonarCloud's file index for this commit. Build-only. -->
+    <PackageVersion Include="Tamp.Conformance.Quality" Version="0.6.0" />
     <!-- Cluster deploy: container build + push, kubectl apply.
          Tamp.Kubectl 0.1.0 (TAM-221), Tamp.Docker.V27 0.3.1. Helm reserved
          for if we move to a chart later. -->

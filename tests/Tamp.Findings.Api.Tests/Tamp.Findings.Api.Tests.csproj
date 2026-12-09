@@ -36,6 +36,9 @@
     <!-- TFND-227: the pure SonarQube Cloud mapper and the ingest DTOs it targets, linked for the same reason. -->
     <Compile Include="$(MSBuildThisFileDirectory)../../build/Adapters/SonarCloudIngestMapper.cs"
              Link="Build/SonarCloudIngestMapper.cs" />
+    <!-- TFND-300: decides whether SonarCloud's branch-level results belong to the commit being ingested. -->
+    <Compile Include="$(MSBuildThisFileDirectory)../../build/Adapters/SonarAnalysisBinding.cs"
+             Link="Build/SonarAnalysisBinding.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)../../build/Adapters/IngestDtos.cs"
              Link="Build/IngestDtos.cs" />
     <!-- TFND-276: the build's source reader decides what leaves the checkout; linked for the same reason. -->

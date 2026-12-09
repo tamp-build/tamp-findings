@@ -89,6 +89,13 @@ public sealed class IngestClient
         return await ReadResponseAsync(resp, ct);
     }
 
+    /// <summary>TFND-300: how much of each language was put through an analyzer (feeds the analysisCoverage gate).</summary>
+    public async Task<JsonElement> PostAnalysisCoverageAsync<TPayload>(TPayload payload, CancellationToken ct = default)
+    {
+        var resp = await _http.PostAsJsonAsync("/ingest/analysis-coverage", payload, JsonOptions, ct);
+        return await ReadResponseAsync(resp, ct);
+    }
+
     public async Task<JsonElement> PostTestResultsAsync<TPayload>(TPayload payload, CancellationToken ct = default)
     {
         var resp = await _http.PostAsJsonAsync("/ingest/test-results", payload, JsonOptions, ct);

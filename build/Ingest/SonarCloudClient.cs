@@ -32,6 +32,45 @@ public sealed class SonarCloudClient
             DateTimeOffset.Parse(first.GetProperty("date").GetString()!));
     }
 
+    /// <summary>The branch's most recent analyses, newest first (TFND-300). Lets a caller tell "this commit has
+    /// not been analysed yet" (worth waiting for) from "a newer commit has been analysed since" (it never will
+    /// be the latest again, so stop).</summary>
+    public async Task<IReadOnlyList<SonarAnalysis>> RecentAnalysesAsync(string projectKey, string branch, int count = 20, CancellationToken ct = default)
+    {
+        var doc = await GetAsync($"/api/project_analyses/search?project={Uri.EscapeDataString(projectKey)}&branch={Uri.EscapeDataString(branch)}&ps={count}", ct);
+        if (doc is null || !doc.Value.TryGetProperty("analyses", out var a)) return [];
+        return a.EnumerateArray().Select(e => new SonarAnalysis(
+            e.GetProperty("key").GetString()!,
+            e.TryGetProperty("revision", out var r) ? r.GetString() : null,
+            DateTimeOffset.Parse(e.GetProperty("date").GetString()!))).ToList();
+    }
+
+    /// <summary>
+    /// Every file (source and test) SonarCloud indexed in the branch's latest analysis, as repo-relative paths
+    /// (TFND-300). Indexed means analysed, findings or not, which is what analysis coverage needs. Throws rather
+    /// than returning a partial list: a short list would report analysed files as unanalysed.
+    /// </summary>
+    public async Task<IReadOnlyList<string>> IndexedFilesAsync(string projectKey, string branch, CancellationToken ct = default)
+    {
+        var files = new List<string>();
+        for (var page = 1; ; page++)
+        {
+            if ((page - 1) * PageSize >= MaxResults)
+                throw new InvalidOperationException($"SonarCloud's file index for {projectKey}@{branch} is larger than the {MaxResults} results its API will page through.");
+            var doc = await GetAsync($"/api/components/tree?component={Uri.EscapeDataString(projectKey)}&branch={Uri.EscapeDataString(branch)}"
+                + $"&qualifiers=FIL,UTS&ps={PageSize}&p={page}", ct)
+                ?? throw new InvalidOperationException($"SonarCloud has no component tree for {projectKey}@{branch}.");
+            var comps = doc.GetProperty("components");
+            files.AddRange(comps.EnumerateArray()
+                .Select(c => c.TryGetProperty("path", out var p) ? p.GetString() : null)
+                .OfType<string>().Where(p => p.Length > 0));
+            var total = doc.GetProperty("paging").GetProperty("total").GetInt32();
+            if (page * PageSize >= total) return files;
+            if (comps.GetArrayLength() == 0)
+                throw new InvalidOperationException($"SonarCloud's file index for {projectKey}@{branch} stopped at {files.Count} of {total} files.");
+        }
+    }
+
     public async Task<IReadOnlyList<JsonElement>> OpenIssuesAsync(string projectKey, string branch, CancellationToken ct = default) =>
         await PagedAsync(p => $"/api/issues/search?componentKeys={Uri.EscapeDataString(projectKey)}&branch={Uri.EscapeDataString(branch)}&resolved=false&ps={PageSize}&p={p}", "issues", ct);
 
