@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Tamp.Findings.Application.Auditing;
 using Tamp.Findings.Application.Authorization;
 using Tamp.Findings.Application.Projects;
+using Tamp.Findings.Application.SystemAdmin;
 using Tamp.Findings.Data;
 using Tamp.Findings.Domain.Entities;
 using Tamp.Findings.Domain.SourceHosts;
@@ -9,20 +10,34 @@ using Tamp.Findings.Domain.Values;
 
 namespace Tamp.Findings.Application.SourceHosts;
 
-/// <summary>A host as the admin screen and the API show it.</summary>
+/// <summary>
+/// A host as the admin screen and the API show it. Note what is NOT here: the GitHub App's private key,
+/// in any form (TFND-308). <paramref name="HasGitHubAppKey"/> says whether one is stored, which is all a
+/// screen needs, and the way to never return the key is to never have the shape that could.
+/// </summary>
 public sealed record SourceHostRow(
     Guid Id, string Name, SourceHostKind Kind, string WebBaseUrl, bool Enabled, bool IsBuiltIn,
     IReadOnlyList<string> RunnerRoots, string? FileTemplate, string? CommitTemplate, string? CompareTemplate,
-    int ProjectCount, DateTimeOffset UpdatedAt);
+    int ProjectCount, DateTimeOffset UpdatedAt,
+    string? ApiBaseUrl = null, bool StatusEnabled = false, string StatusName = SourceHost.DefaultStatusName,
+    string? GitHubAppId = null, bool HasGitHubAppKey = false);
 
 /// <summary>
 /// What an admin submits to add or edit a host. <paramref name="RunnerRoots"/> null on a NEW host means
 /// "the kind's defaults"; on an edit it means "leave them as they are".
+///
+/// The write-back fields (TFND-308) follow the same rule: null on an edit leaves the stored value, null
+/// on a new host takes the default. <paramref name="ApiBaseUrl"/> blank means the kind's default address.
+/// <paramref name="GitHubAppId"/> blank clears it. <paramref name="GitHubAppPrivateKey"/> is the PEM in
+/// plain text, encrypted by the service before it is stored; blank keeps the stored key, because rotating
+/// a check name should not need a key the operator may no longer have.
 /// </summary>
 public sealed record SourceHostDraft(
     string Name, SourceHostKind Kind, string WebBaseUrl, bool Enabled = true,
     IReadOnlyList<string>? RunnerRoots = null,
-    string? FileTemplate = null, string? CommitTemplate = null, string? CompareTemplate = null);
+    string? FileTemplate = null, string? CommitTemplate = null, string? CompareTemplate = null,
+    string? ApiBaseUrl = null, bool? StatusEnabled = null, string? StatusName = null,
+    string? GitHubAppId = null, string? GitHubAppPrivateKey = null);
 
 /// <summary>
 /// The source-host registry (TFND-307, ADR 0020).
@@ -36,10 +51,17 @@ public sealed record SourceHostDraft(
 ///  3. The seeded github.com is permanent; a host in use by any project cannot be deleted (that would
 ///     silently unmap projects and stop their checks).
 ///
+/// Since TFND-308 a host also carries where and how findings WRITES to it: its API address and, on the
+/// GitHub kinds, the GitHub App that posts check runs. The App moved here from InstanceSettings because
+/// an App belongs to one GitHub server — github.com's App cannot act on an Enterprise Server — so the
+/// credential and the only address it may be sent to are one row. The private key is write-only:
+/// encrypted here under the provider-secret key ring, and never on a <see cref="SourceHostRow"/>.
+///
 /// Nothing on this class makes a request to any host. There is no "test connection": findings never
 /// reads from source control, so there is nothing for it to test.
 /// </summary>
-public sealed class SourceHostService(FindingsDbContext db, CapabilityEvaluator capabilities, AuditLog audit)
+public sealed class SourceHostService(
+    FindingsDbContext db, CapabilityEvaluator capabilities, AuditLog audit, ProviderSecretProtector protector)
 {
     public async Task<IReadOnlyList<SourceHostRow>> ListAsync(CancellationToken ct = default)
     {
@@ -55,7 +77,9 @@ public sealed class SourceHostService(FindingsDbContext db, CapabilityEvaluator 
             .ThenBy(h => h.Name, StringComparer.OrdinalIgnoreCase)
             .Select(h => new SourceHostRow(
                 h.Id, h.Name, h.Kind, h.WebBaseUrl, h.Enabled, h.IsBuiltIn, h.RunnerRoots,
-                h.FileTemplate, h.CommitTemplate, h.CompareTemplate, counts.GetValueOrDefault(h.Id), h.UpdatedAt))
+                h.FileTemplate, h.CommitTemplate, h.CompareTemplate, counts.GetValueOrDefault(h.Id), h.UpdatedAt,
+                h.ApiBaseUrl, h.StatusEnabled, h.StatusName, h.GitHubAppId,
+                HasGitHubAppKey: h.GitHubAppPrivateKeyProtected is { Length: > 0 }))
             .ToList();
     }
 
@@ -125,8 +149,72 @@ public sealed class SourceHostService(FindingsDbContext db, CapabilityEvaluator 
             return Result<Guid>.Invalid($"URL templates are for the Generic kind; {draft.Kind} builds its own links.");
         }
 
+        // ---- Write-back (TFND-308) ----
+        // The API address. github.com's is fixed with the rest of its address: the built-in row is the
+        // one host whose App credentials are github.com's, and they go to api.github.com and nowhere else.
+        string? apiBase;
+        if (draft.Kind == SourceHostKind.GitHub)
+        {
+            apiBase = SourceHostApi.GitHubComApiBase;
+            if (Blank(draft.ApiBaseUrl) is { } wanted
+                && (SourceHostApi.Normalize(wanted, out var n) is not null || n != apiBase))
+                return Result<Guid>.Invalid($"github.com's API address is fixed at {apiBase}.");
+        }
+        else if (draft.ApiBaseUrl is null && host is not null
+                 && host.ApiBaseUrl != SourceHostApi.DefaultFor(host.Kind, host.WebBaseUrl))
+        {
+            apiBase = host.ApiBaseUrl;   // edited by hand: keep it, even if the web address moved
+        }
+        else if (Blank(draft.ApiBaseUrl) is { } typed)
+        {
+            if (SourceHostApi.Normalize(typed, out var normalized) is { } apiError) return Result<Guid>.Invalid(apiError);
+            apiBase = normalized;
+        }
+        else
+        {
+            // New, blank, or still on the derived default: follow the (possibly new) web address.
+            apiBase = SourceHostApi.DefaultFor(draft.Kind, webBase);
+        }
+
+        var githubKind = SourceHostApi.PublishesGitHubChecks(draft.Kind);
+        var appId = draft.GitHubAppId is null ? host?.GitHubAppId : Blank(draft.GitHubAppId);
+        var newKey = Blank(draft.GitHubAppPrivateKey);
+        var statusEnabled = draft.StatusEnabled ?? host?.StatusEnabled ?? false;
+        var statusName = draft.StatusName is null
+            ? host?.StatusName ?? SourceHost.DefaultStatusName
+            : Blank(draft.StatusName) ?? SourceHost.DefaultStatusName;
+
+        if (!githubKind)
+        {
+            // Only the GitHub kinds have a publisher yet. A switch that publishes nothing would be an
+            // operator watching for statuses that can never appear, which reads exactly like passing.
+            if (draft.StatusEnabled == true)
+                return Result<Guid>.Invalid($"Status write-back to {draft.Kind} is not built yet (TFND-309); only GitHub and GitHub Enterprise Server hosts take checks.");
+            if (Blank(draft.GitHubAppId) is not null || newKey is not null)
+                return Result<Guid>.Invalid("A GitHub App belongs to a GitHub or GitHub Enterprise Server host.");
+            // A host that stops being a GitHub server stops holding a GitHub App's credentials.
+            appId = null;
+            statusEnabled = false;
+        }
+
+        if (appId is { Length: > 32 }) return Result<Guid>.Invalid("The GitHub App id is longer than 32 characters.");
+        if (appId is not null && appId.Any(c => char.IsWhiteSpace(c) || char.IsControl(c)))
+            return Result<Guid>.Invalid("The GitHub App id must not contain spaces.");
+        if (statusName.Length > 128) return Result<Guid>.Invalid("The check name is longer than 128 characters.");
+        if (newKey is not null && !LooksLikePem(newKey))
+            return Result<Guid>.Invalid("The GitHub App private key should be the .pem file GitHub generated, starting with -----BEGIN.");
+
+        var hasKey = newKey is not null || (githubKind && host?.GitHubAppPrivateKeyProtected is { Length: > 0 });
+        // TFND-23's rule, now per host: enabling checks without credentials would mean an operator
+        // watching for check runs that can never appear — indistinguishable from ones that passed.
+        if (statusEnabled && githubKind && (appId is null || !hasKey))
+            return Result<Guid>.Invalid("GitHub checks need an App id and a private key before they can be enabled.");
+        if (statusEnabled && apiBase is null)
+            return Result<Guid>.Invalid("Checks need the host's API address.");
+
         var created = host is null;
         var before = host is null ? null : Describe(host);
+        var hadKey = host?.GitHubAppPrivateKeyProtected is { Length: > 0 };
         var wasEnabled = host?.Enabled;
         if (host is null)
         {
@@ -142,9 +230,19 @@ public sealed class SourceHostService(FindingsDbContext db, CapabilityEvaluator 
         host.FileTemplate = file;
         host.CommitTemplate = commit;
         host.CompareTemplate = compare;
+        host.ApiBaseUrl = apiBase;
+        host.StatusEnabled = statusEnabled;
+        host.StatusName = statusName;
+        host.GitHubAppId = appId;
+        if (!githubKind) host.GitHubAppPrivateKeyProtected = null;
+        // Protected HERE, so the plaintext never travels further than this call, and under the same
+        // purpose the instance-wide key always used — the key ring that encrypted the migrated key is the
+        // key ring that decrypts it.
+        else if (newKey is not null)
+            host.GitHubAppPrivateKeyProtected = protector.Protect(ProviderSecretProtector.GitHubAppPurpose, newKey);
         host.UpdatedAt = DateTimeOffset.UtcNow;
 
-        var after = Describe(host);
+        var after = Describe(host) + (newKey is null ? "" : hadKey ? " — GitHub App key rotated" : " — GitHub App key set");
         var toggled = wasEnabled is { } was && was != host.Enabled
             ? $"{host.Name} {(host.Enabled ? "ENABLED" : "DISABLED")}"
             : null;
@@ -199,7 +297,7 @@ public sealed class SourceHostService(FindingsDbContext db, CapabilityEvaluator 
             db.SourceHosts.Add(new SourceHost
             {
                 Id = SourceHost.GitHubComId, Name = "github.com", Kind = seed.Kind, WebBaseUrl = seed.WebBaseUrl,
-                IsBuiltIn = true, RunnerRoots = [.. seed.RunnerRoots],
+                IsBuiltIn = true, RunnerRoots = [.. seed.RunnerRoots], ApiBaseUrl = SourceHostApi.GitHubComApiBase,
             });
         }
         else
@@ -207,6 +305,7 @@ public sealed class SourceHostService(FindingsDbContext db, CapabilityEvaluator 
             row.Name = "github.com";
             row.Kind = seed.Kind;
             row.WebBaseUrl = seed.WebBaseUrl;
+            row.ApiBaseUrl = SourceHostApi.GitHubComApiBase;
             row.IsBuiltIn = true;
         }
         await db.SaveChangesAsync(ct);
@@ -218,7 +317,19 @@ public sealed class SourceHostService(FindingsDbContext db, CapabilityEvaluator 
         + (h.FileTemplate is null ? "" : $"; file {h.FileTemplate}")
         + (h.CommitTemplate is null ? "" : $"; commit {h.CommitTemplate}")
         + (h.CompareTemplate is null ? "" : $"; compare {h.CompareTemplate}")
+        + (h.ApiBaseUrl is null ? "" : $"; api {h.ApiBaseUrl}")
+        + (h.GitHubAppId is null ? "" : $"; GitHub App {h.GitHubAppId}")
+        // Whether a key is stored, never anything derived from it.
+        + (h.GitHubAppPrivateKeyProtected is { Length: > 0 } ? ", key stored" : "")
+        + (h.StatusEnabled ? $"; checks ON as \"{h.StatusName}\""
+           : h.StatusName != SourceHost.DefaultStatusName ? $"; checks off, named \"{h.StatusName}\"" : "")
         + ")";
+
+    // A shape check, not a parse: a key that does not import fails loudly at publish time
+    // ("could not be decrypted" / a signing error), and parsing here would hold the plaintext in an RSA
+    // object for no gain. This catches the common mistake — pasting the App's client secret or its id.
+    private static bool LooksLikePem(string key) =>
+        key.StartsWith("-----BEGIN", StringComparison.Ordinal) && key.Contains("PRIVATE KEY-----", StringComparison.Ordinal);
 
     private static string? Blank(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
 }

@@ -298,9 +298,6 @@ public sealed class FindingsDbContext(DbContextOptions<FindingsDbContext> option
             e.Property(x => x.InstanceUrl).HasMaxLength(512);
             e.Property(x => x.SmtpHost).HasMaxLength(256);
             e.Property(x => x.SmtpFrom).HasMaxLength(256);
-            e.Property(x => x.GitHubAppId).HasMaxLength(32);
-            e.Property(x => x.GitHubAppPrivateKeyProtected).HasColumnType("text");
-            e.Property(x => x.GitHubCheckName).HasMaxLength(128);
             // Native text[]: the list is short, read whole, and never queried
             // by element, so a join table would be three tables of ceremony
             // for no gain.
@@ -404,6 +401,7 @@ public sealed class FindingsDbContext(DbContextOptions<FindingsDbContext> option
             e.Property(x => x.ClientId).HasMaxLength(512).IsRequired();
             e.Property(x => x.ProtectedClientSecret).HasColumnType("text");
             e.Property(x => x.Authority).HasMaxLength(512);
+            e.Property(x => x.GitHubBaseUrl).HasMaxLength(512);   // TFND-308
             e.Property(x => x.Scopes).HasMaxLength(512);
             // The scheme IS the identity. Two providers sharing one would make
             // /auth/login/{scheme} ambiguous and the second registration would
@@ -425,6 +423,11 @@ public sealed class FindingsDbContext(DbContextOptions<FindingsDbContext> option
             e.Property(x => x.FileTemplate).HasMaxLength(1024);
             e.Property(x => x.CommitTemplate).HasMaxLength(1024);
             e.Property(x => x.CompareTemplate).HasMaxLength(1024);
+            // TFND-308: write-back, and the GitHub App that moved here from InstanceSettings.
+            e.Property(x => x.ApiBaseUrl).HasMaxLength(512);
+            e.Property(x => x.StatusName).HasMaxLength(128).IsRequired();
+            e.Property(x => x.GitHubAppId).HasMaxLength(32);
+            e.Property(x => x.GitHubAppPrivateKeyProtected).HasColumnType("text");
         });
 
         b.Entity<PendingApproval>(e =>

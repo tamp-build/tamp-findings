@@ -14,22 +14,29 @@ public static class SourceHostUrl
     /// fragment, no trailing slash. A path is allowed — Azure DevOps Server lives under
     /// <c>/tfs</c>, a GitLab can live under <c>/gitlab</c>. Null error = <paramref name="normalized"/> is set.
     /// </summary>
-    public static string? NormalizeBase(string? input, out string normalized)
+    public static string? NormalizeBase(string? input, out string normalized) =>
+        NormalizeBase(input, out normalized, "web address");
+
+    /// <summary>
+    /// <see cref="NormalizeBase(string?, out string)"/> with the field named in every message, so the API
+    /// address (TFND-308) and the sign-in server are refused in their own words.
+    /// </summary>
+    public static string? NormalizeBase(string? input, out string normalized, string label)
     {
         normalized = "";
         var s = input?.Trim();
-        if (string.IsNullOrEmpty(s)) return "The web address is required, e.g. https://git.example.com.";
-        if (s.Length > MaxBaseLength) return $"The web address is longer than {MaxBaseLength} characters.";
+        if (string.IsNullOrEmpty(s)) return $"The {label} is required, e.g. https://git.example.com.";
+        if (s.Length > MaxBaseLength) return $"The {label} is longer than {MaxBaseLength} characters.";
         if (s.Any(c => char.IsWhiteSpace(c) || char.IsControl(c)))
-            return "The web address must not contain spaces or control characters.";
+            return $"The {label} must not contain spaces or control characters.";
         if (!Uri.TryCreate(s, UriKind.Absolute, out var uri)
             || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)
             || string.IsNullOrEmpty(uri.Host))
-            return "The web address must be an absolute http or https URL, e.g. https://git.example.com.";
+            return $"The {label} must be an absolute http or https URL, e.g. https://git.example.com.";
         if (uri.UserInfo.Length > 0)
-            return "The web address must not carry a user name or password.";
+            return $"The {label} must not carry a user name or password.";
         if (uri.Query.Length > 0 || uri.Fragment.Length > 0)
-            return "The web address must not have a query string or a fragment.";
+            return $"The {label} must not have a query string or a fragment.";
 
         normalized = Origin(uri) + uri.AbsolutePath.TrimEnd('/');
         return null;

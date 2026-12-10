@@ -163,25 +163,21 @@ public class AppCovSystemAdminTests
             Assert.True((await svc.SaveSettingsAsync(actors.Viewer, P(_ => { }))).WasDenied);
             Assert.False((await svc.SaveSettingsAsync(actors.Admin, P(s => s.InstanceUrl = "not a url"))).Success);
             Assert.False((await svc.SaveSettingsAsync(actors.Admin, P(s => s.SessionLifetimeHours = 0))).Success);
-            Assert.False((await svc.SaveSettingsAsync(actors.Admin, P(s => s.GitHubChecksEnabled = true))).Success);
             Assert.False((await svc.SaveSettingsAsync(actors.Admin, P(s => s.FindingRetentionDays = 0))).Success);
             Assert.False((await svc.SaveSettingsAsync(actors.Admin, P(s => s.BuildRetentionDays = 0))).Success);
 
             Assert.True((await svc.SaveSettingsAsync(actors.Admin, P(s =>
             {
                 s.InstanceUrl = " https://findings.example "; s.EnforceSeparationOfDuties = true; s.McpEnabled = true; s.StrictVisibility = true;
-                s.GitHubAppId = "99"; s.GitHubAppPrivateKeyProtected = "secret"; s.GitHubChecksEnabled = true; s.GitHubCheckName = " ";
                 s.FindingRetentionDays = 30; s.BuildRetentionDays = 60; s.SmtpHost = "smtp"; s.SmtpPort = 25; s.SmtpFrom = "a@b.c";
                 s.EnforcementMode = EnforcementMode.Enforcing; s.EnforcementLocked = true;
             }))).Success);
             var saved = await svc.SettingsAsync();
             Assert.Equal("https://findings.example", saved.InstanceUrl);
-            Assert.Equal("tamp.findings", saved.GitHubCheckName);
-            Assert.Equal("secret", saved.GitHubAppPrivateKeyProtected);
             Assert.True(saved.McpEnabled);
 
-            // blank key keeps the stored one; toggling off MCP/SoD/strict/enforcement names each change
-            Assert.True((await svc.SaveSettingsAsync(actors.Admin, P(s => { s.GitHubAppId = "99"; s.GitHubChecksEnabled = true; s.GitHubAppPrivateKeyProtected = "k"; s.GitHubCheckName = "x"; }))).Success);
+            // toggling off MCP/SoD/strict/enforcement names each change (the GitHub App moved to the
+            // source host in TFND-308; SourceHostWriteBackTests covers it there)
             Assert.True((await svc.SaveSettingsAsync(actors.Admin, P(s => { }))).Success);
             Assert.True((await svc.SaveSettingsAsync(actors.Admin, P(s => { }))).Success);
             _ = current;

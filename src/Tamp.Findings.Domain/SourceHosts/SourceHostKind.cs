@@ -10,12 +10,15 @@ namespace Tamp.Findings.Domain.SourceHosts;
 public enum SourceHostKind
 {
     /// <summary>
-    /// github.com itself. Reserved for the built-in host: it is the only kind the GitHub check
-    /// publisher writes to, and that publisher's credentials are github.com credentials.
+    /// github.com itself. Reserved for the built-in host, whose API address is fixed at
+    /// api.github.com — so a GitHub App configured on it can only ever post to github.com.
     /// </summary>
     GitHub,
 
-    /// <summary>GitHub Enterprise Server under its own hostname. Same web paths as github.com.</summary>
+    /// <summary>
+    /// GitHub Enterprise Server under its own hostname. Same web paths as github.com; its REST API is
+    /// under <c>/api/v3</c>, and it takes check runs from its own GitHub App (TFND-308).
+    /// </summary>
     GitHubEnterprise,
 
     /// <summary>Forgejo, and Gitea, which Forgejo forked from and still shares its web routes with.</summary>

@@ -46,6 +46,19 @@ public sealed class IdentityProvider
     // provider needs no endpoint fields and an OAuth one would.
     public string? Authority { get; set; }
 
+    // GitHubOAuth only (TFND-308): the web address of a GitHub Enterprise Server to sign in
+    // against. Null = github.com. The API is derived as {address}/api/v3 (GitHubServer).
+    //
+    // A field of its own rather than a reuse of Authority: the edit form has always carried
+    // whatever Authority was typed across a kind switch, so a GitHub row may hold a stale OIDC
+    // issuer, and reading that as an Enterprise address would silently re-key every github.com
+    // account that signs in through it.
+    //
+    // Fixed once saved, like the scheme: an Enterprise user's account is keyed on this address
+    // plus their numeric id, so pointing the provider at a different server would orphan every
+    // account behind it rather than move them.
+    public string? GitHubBaseUrl { get; set; }
+
     // Space-separated, provider-specific. Stored as authored rather than
     // parsed so an operator sees back exactly what they typed.
     public string? Scopes { get; set; }

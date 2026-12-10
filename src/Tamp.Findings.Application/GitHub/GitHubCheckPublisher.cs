@@ -29,6 +29,14 @@ namespace Tamp.Findings.Application.GitHub;
 /// here is an end-to-end against real GitHub, which is why every decision worth
 /// getting right — the verdict mapping, the summary, the JWT — lives in pure
 /// code with tests, and only the transport is untested.
+///
+/// TFND-308: per HOST, not per instance. A project's repository is on a registered source host, and a
+/// GitHub App belongs to one GitHub server, so the App's id and key, the check's name, the on/off switch
+/// and the API address all come from that host's row — github.com (api.github.com, fixed) or a GitHub
+/// Enterprise Server (<c>{web}/api/v3/</c> by default). The flow is identical on both: App JWT, the
+/// repository's installation, an installation token, the check run. Keeping the credential and the
+/// only address it may be sent to on the same row is what stops one server's App key from ever being
+/// presented to another.
 /// </summary>
 public sealed class GitHubCheckPublisher
 {
@@ -68,16 +76,6 @@ public sealed class GitHubCheckPublisher
     public async Task<PublishOutcome> PublishAsync(
         Guid projectId, string commitSha, CancellationToken ct = default)
     {
-        var settings = await _db.InstanceSettings.AsNoTracking()
-            .SingleOrDefaultAsync(s => s.Id == InstanceSettings.SingletonId, ct);
-
-        if (settings is null || !settings.GitHubChecksEnabled)
-            return PublishOutcome.Skipped("GitHub checks are not enabled on this instance.");
-
-        if (string.IsNullOrWhiteSpace(settings.GitHubAppId)
-            || string.IsNullOrWhiteSpace(settings.GitHubAppPrivateKeyProtected))
-            return PublishOutcome.Skipped("No GitHub App credentials are configured.");
-
         var project = await _db.Projects.AsNoTracking()
             .Include(p => p.Client)
             .Include(p => p.SourceHost)
@@ -85,32 +83,45 @@ public sealed class GitHubCheckPublisher
 
         if (project?.RepoPath is not { Length: > 0 } repository || project.SourceHost is not { } host)
         {
-            // The common case, and not an error. Most projects have no GitHub
-            // repository, and guessing one from a name would eventually post a
-            // check to somebody else's repository.
-            return PublishOutcome.Skipped("This project is not mapped to a GitHub repository.");
+            // The common case, and not an error. Most projects have no repository
+            // set, and guessing one from a name would eventually post a check to
+            // somebody else's repository.
+            return PublishOutcome.Skipped("This project is not mapped to a repository.");
         }
 
-        // TFND-307: a check run goes to github.com only. The App's credentials are github.com
-        // credentials and the client's base address is api.github.com, so a repository on any other
-        // host — a GitHub Enterprise Server included, until TFND-308 — is not ours to post to here.
-        // The GitHub kind is reserved for the seeded github.com host, so the kind is the test.
-        if (host.Kind != SourceHostKind.GitHub)
-            return PublishOutcome.Skipped($"This project's repository is on {host.Name} ({host.Kind}); checks are published to github.com only.");
+        // A check run is GitHub's API: github.com and GitHub Enterprise Server. Other kinds get their
+        // own status publishers in TFND-309; until then a repository there is not ours to post to.
+        if (!SourceHostApi.PublishesGitHubChecks(host.Kind))
+            return PublishOutcome.Skipped($"This project's repository is on {host.Name} ({host.Kind}); checks are published to GitHub and GitHub Enterprise Server hosts only.");
         if (!host.Enabled)
-            return PublishOutcome.Skipped("The github.com source host is disabled on this instance.");
+            return PublishOutcome.Skipped($"The {host.Name} source host is disabled on this instance.");
+        if (!host.StatusEnabled)
+            return PublishOutcome.Skipped($"GitHub checks are not enabled on {host.Name}.");
+        if (string.IsNullOrWhiteSpace(host.GitHubAppId)
+            || string.IsNullOrWhiteSpace(host.GitHubAppPrivateKeyProtected))
+            return PublishOutcome.Skipped($"No GitHub App credentials are configured on {host.Name}.");
+        if (string.IsNullOrWhiteSpace(host.ApiBaseUrl))
+            return PublishOutcome.Skipped($"{host.Name} has no API address.");
+
+        // Read only for the details link; nothing about publishing is instance-wide any more.
+        var instanceUrl = await _db.InstanceSettings.AsNoTracking()
+            .Where(s => s.Id == InstanceSettings.SingletonId)
+            .Select(s => s.InstanceUrl)
+            .SingleOrDefaultAsync(ct);
 
         string privateKey;
         try
         {
             privateKey = _protector.Unprotect(
-                ProviderSecretProtector.GitHubAppPurpose, settings.GitHubAppPrivateKeyProtected);
+                ProviderSecretProtector.GitHubAppPurpose, host.GitHubAppPrivateKeyProtected);
         }
         catch (System.Security.Cryptography.CryptographicException)
         {
             // The key ring that encrypted it is gone. Loud, because the next
             // symptom is checks silently not appearing on pull requests.
-            _log.LogError("The GitHub App private key cannot be decrypted. Re-enter it in System settings.");
+            // The message's first sentence is unchanged since TFND-23: docs/OPERATIONS.md tells operators to
+            // alert on it.
+            _log.LogError("The GitHub App private key cannot be decrypted. Re-enter it under System > Source hosts > {Host}.", host.Name);
             return PublishOutcome.Failed("The stored GitHub App private key could not be decrypted.");
         }
 
@@ -119,28 +130,29 @@ public sealed class GitHubCheckPublisher
             return PublishOutcome.Skipped($"No build matching {commitSha} on this project.");
 
         var check = CheckRunComposer.Compose(
-            settings.GitHubCheckName,
+            host.StatusName,
             evaluation.Gates, evaluation.Score, evaluation.Band, evaluation.PolicyName,
-            DetailsUrl(settings.InstanceUrl, project, commitSha));
+            DetailsUrl(instanceUrl, project, commitSha));
 
+        var api = host.ApiBaseUrl;
         try
         {
             var appJwt = GitHubAppTokens.CreateAppJwt(
-                settings.GitHubAppId, privateKey, _clock.GetUtcNow());
+                host.GitHubAppId, privateKey, _clock.GetUtcNow());
 
-            var token = await InstallationTokenAsync(appJwt, repository, ct);
+            var token = await InstallationTokenAsync(api, appJwt, repository, ct);
             if (token is null)
                 return PublishOutcome.Failed($"This App is not installed on {repository}.");
 
-            await PostCheckAsync(token, repository, commitSha, check, ct);
+            await PostCheckAsync(api, token, repository, commitSha, check, ct);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
             // GitHub being unreachable must not fail an ingest. The findings
             // are stored; the check is a notification, and a notification that
             // takes the ingest down with it is worse than a missing one.
-            _log.LogWarning(ex, "Could not publish a check run to {Repository} for {Commit}.",
-                repository, commitSha);
+            _log.LogWarning(ex, "Could not publish a check run to {Repository} on {Host} for {Commit}.",
+                repository, host.Name, commitSha);
             return PublishOutcome.Failed("GitHub was unreachable.");
         }
 
@@ -150,7 +162,9 @@ public sealed class GitHubCheckPublisher
         _audit.Record(WorkflowActor, "github.check_published", AuditClass.Other,
             ScopeTarget.Project(project.ClientId, project.Id),
             subjectId: project.Id, subjectKind: nameof(Project),
-            detail: $"{check.Conclusion} on {repository}@{Short(commitSha)}: {check.Title}");
+            // github.com's detail is spelled exactly as before TFND-308; any other host is named, since
+            // the same owner/name can exist on two servers.
+            detail: $"{check.Conclusion} on {(host.IsBuiltIn ? "" : host.Name + ":")}{repository}@{Short(commitSha)}: {check.Title}");
 
         await _db.SaveChangesAsync(ct);
 
@@ -226,12 +240,12 @@ public sealed class GitHubCheckPublisher
     }
 
     private async Task<string?> InstallationTokenAsync(
-        string appJwt, string repository, CancellationToken ct)
+        string api, string appJwt, string repository, CancellationToken ct)
     {
         // Resolved per REPOSITORY rather than stored: an App can be installed on
         // many orgs, installations come and go, and a cached id becomes wrong
         // the first time somebody reinstalls.
-        using var lookup = new HttpRequestMessage(HttpMethod.Get, $"repos/{repository}/installation");
+        using var lookup = new HttpRequestMessage(HttpMethod.Get, SourceHostApi.Resolve(api, $"repos/{repository}/installation"));
         Prepare(lookup, appJwt, bearer: true);
 
         using var lookupResponse = await _http.SendAsync(lookup, ct);
@@ -241,7 +255,7 @@ public sealed class GitHubCheckPublisher
         var installationId = installation.GetProperty("id").GetInt64();
 
         using var mint = new HttpRequestMessage(
-            HttpMethod.Post, $"app/installations/{installationId}/access_tokens");
+            HttpMethod.Post, SourceHostApi.Resolve(api, $"app/installations/{installationId}/access_tokens"));
         Prepare(mint, appJwt, bearer: true);
 
         using var mintResponse = await _http.SendAsync(mint, ct);
@@ -252,9 +266,9 @@ public sealed class GitHubCheckPublisher
     }
 
     private async Task PostCheckAsync(
-        string token, string repository, string commitSha, CheckRun check, CancellationToken ct)
+        string api, string token, string repository, string commitSha, CheckRun check, CancellationToken ct)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Post, $"repos/{repository}/check-runs")
+        using var request = new HttpRequestMessage(HttpMethod.Post, SourceHostApi.Resolve(api, $"repos/{repository}/check-runs"))
         {
             Content = JsonContent.Create(new Dictionary<string, object?>
             {

@@ -115,6 +115,21 @@ public class PageASystemAdminTests
         await page.ClickButtonAsync("Save provider");
         page.Expect("PageA IdP");
 
+        // TFND-308: a GitHub provider that signs in against an Enterprise Server.
+        await page.ClickButtonAsync("Add provider");
+        await page.ClickRowAsync("span", "GitHub OAuth");
+        page.Expect("GitHub Enterprise Server address");
+        await page.TypeAsync("Display name", "PageA GHE");
+        await page.TypeAsync("Scheme", "pg" + PageAHarness.Suffix());
+        await page.TypeAsync("GitHub Enterprise Server address", "http://ghe.pagea.test");
+        await page.TypeAsync("Client id", "cid-ghe");
+        await page.TypeAsync("Client secret", "s3cret");
+        await page.ClickButtonAsync("Save provider");
+        page.Expect("has to be https");
+        await page.TypeAsync("GitHub Enterprise Server address", "https://ghe.pagea.test");
+        await page.ClickButtonAsync("Save provider");
+        page.Expect("GitHub OAuth (ghe.pagea.test)");
+
         // Edit, flip kind (GitHub cannot assert MFA), then an invalid save shows an error.
         await page.ClickInAsync("tr", "PageA IdP", "edit");
         page.Expect("Edit identity provider");
@@ -195,12 +210,11 @@ public class PageASystemAdminTests
 
         await page.TypeAsync("Finding retention", "");
         await page.TypeAsync("Outbound SMTP host", "smtp.example.test");
-        await page.TypeAsync("App id", "12345");
-        await page.TypeAsync("Check name", "");
+        // TFND-308: the GitHub App moved to System > Source hosts; this panel points there.
+        page.Expect("Check runs are configured per GitHub server");
         await page.ClickButtonAsync("Save settings");
         page.Expect("Saved.");
         await page.TypeAsync("Outbound SMTP host", "");
-        await page.TypeAsync("App id", "");
         await page.ClickButtonAsync("Save settings");
 
         await using var h2 = await PageAHost.ForAsync(_fx, admin, "/system/audit");

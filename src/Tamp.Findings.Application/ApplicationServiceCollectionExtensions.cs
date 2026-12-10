@@ -177,12 +177,14 @@ public static class ApplicationServiceCollectionExtensions
         services.AddScoped<Ingest.IngestTokenService>();
         services.AddScoped<Ingest.CveReconciler>();
 
-        // TFND-23: the GitHub App client. A NAMED client with the API base
-        // address pinned here, so no call site can accidentally point the
-        // App's credentials at a different host.
+        // TFND-23: the GitHub App client. TFND-308 took the base address off
+        // it: the API root is now per source host (api.github.com for the
+        // built-in github.com, {web}/api/v3/ for an Enterprise Server), and the
+        // publisher builds every request as an absolute URI from the SAME host
+        // row that holds the App's key — which is what keeps one server's
+        // credentials from being sent to another.
         services.AddHttpClient<GitHub.GitHubCheckPublisher>(http =>
         {
-            http.BaseAddress = new Uri("https://api.github.com/");
             // GitHub is a dependency, not a partner: a slow response must not
             // hold an ingest open.
             http.Timeout = TimeSpan.FromSeconds(20);

@@ -73,6 +73,48 @@ public sealed class PageBSourceHostsPanelTests(DatabaseFixture fx)
         Assert.Empty(page.Errors);
     }
 
+    // TFND-308: an Enterprise Server registered with its own GitHub App. The key field is write-only:
+    // refused until it is there, never shown back, and the row says only that a key is stored.
+    [SkippableFact]
+    public async Task An_admin_registers_an_enterprise_server_with_its_own_github_app()
+    {
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
+        var w = await PageBWorld.GetAsync(_fx);
+        await using var page = await PageBRenderHost.RenderAsync<SourceHostsPanel>(w, new Dictionary<string, object?>());
+
+        var s = Guid.NewGuid().ToString("N")[..8];
+        var name = $"Corp GitHub {s}";
+        var web = $"https://ghe-{s}.corp.test";
+        Assert.True(await page.ClickAsync("Add a host"));
+        Assert.DoesNotContain("Check runs (GitHub App)", page.Text);      // not on Forgejo
+        Assert.True(await page.ClickAsync("GitHub Enterprise Server"));
+        Assert.Contains("Check runs (GitHub App)", page.Text);
+        Assert.True(await page.TypeLabelAsync("Name", name));
+        Assert.True(await page.TypeLabelAsync("Web address", web));
+        Assert.True(await page.TypeLabelAsync("App id", "31"));
+        Assert.True(await page.CheckNthAsync(1, true));                   // 0 = Enabled, 1 = Publish check runs
+        Assert.True(await page.ClickAsync("Save host"));
+        Assert.Contains("App id and a private key", page.Text);
+
+        string pem;
+        using (var rsa = System.Security.Cryptography.RSA.Create(2048)) pem = rsa.ExportPkcs8PrivateKeyPem();
+        Assert.True(await page.TypeLabelAsync("App private key (PEM)", pem));
+        Assert.True(await page.ClickAsync("Save host"));
+        Assert.DoesNotContain("Add source host", page.Text);
+        Assert.Contains("on, as tamp.findings", page.Text);
+        Assert.Contains($"App 31 → {web}/api/v3/", page.Text);
+
+        // Edit: the key is stored, and never put back in the field.
+        Assert.True(await page.ClickWhereAsync(e => e.Name == "button" && e.Text == "edit", RowIndex(page, name)));
+        Assert.Contains("A key is stored", page.Text);
+        Assert.DoesNotContain("PRIVATE KEY", page.Text);
+        Assert.Equal($"{web}/api/v3/", page.Elements.Single(e => e.Name == "input" && e.Label.Contains("API address", StringComparison.Ordinal)).Attr("value"));
+        Assert.True(await page.CheckNthAsync(1, false));
+        Assert.True(await page.ClickAsync("Save host"));
+        Assert.Contains("off (App 31 configured)", page.Text);
+        Assert.Empty(page.Errors);
+    }
+
     [SkippableFact]
     public async Task The_built_in_host_keeps_its_name_and_address_and_cancel_discards()
     {
@@ -82,6 +124,7 @@ public sealed class PageBSourceHostsPanelTests(DatabaseFixture fx)
 
         Assert.True(await page.ClickWhereAsync(e => e.Name == "button" && e.Text == "edit", RowIndex(page, "github.com")));
         Assert.Contains("GitHub (github.com)", page.Text);              // its kind chip is shown only here
+        Assert.Contains("API address: https://api.github.com/", page.Text);   // fixed, not an input
         Assert.True(await page.ClickAsync("GitLab"));                   // ignored: the built-in kind is fixed
         Assert.True(await page.ClickAsync("Cancel"));
         Assert.DoesNotContain("Edit source host", page.Text);
