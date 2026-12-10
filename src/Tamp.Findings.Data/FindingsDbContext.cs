@@ -15,6 +15,10 @@ public sealed class FindingsDbContext(DbContextOptions<FindingsDbContext> option
     public DbSet<ContainerImage> ContainerImages => Set<ContainerImage>();
     public DbSet<Suppression> Suppressions => Set<Suppression>();
     public DbSet<FindingTriage> FindingTriages => Set<FindingTriage>();   // TFND-278
+    // TFND-314 / ADR 0021: named, reusable suppression bundles.
+    public DbSet<SuppressionSet> SuppressionSets => Set<SuppressionSet>();
+    public DbSet<SuppressionSetEntry> SuppressionSetEntries => Set<SuppressionSetEntry>();
+    public DbSet<SuppressionSetAttachment> SuppressionSetAttachments => Set<SuppressionSetAttachment>();
     public DbSet<User> Users => Set<User>();
     public DbSet<ProjectRoleAssignment> ProjectRoleAssignments => Set<ProjectRoleAssignment>();
 
@@ -238,6 +242,38 @@ public sealed class FindingsDbContext(DbContextOptions<FindingsDbContext> option
             e.HasIndex(x => x.ExpiresAt);
             // TFND-132: the matcher filters on tenant before anything else, so
             // this is the index the hot path actually uses.
+            e.HasIndex(x => new { x.ClientId, x.ProjectId });
+        });
+
+        // TFND-314 (ADR 0021): suppression sets. The library is instance-level; an attachment is the
+        // tenancy. Attachments cascade with their client and project (deleting the tree takes the
+        // attachment with it); entries and attachments cascade with their set.
+        b.Entity<SuppressionSet>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Name).HasMaxLength(128).IsRequired();
+            e.HasIndex(x => x.Name).IsUnique();
+            e.Property(x => x.Justification).HasMaxLength(4096).IsRequired();
+            e.HasMany(x => x.Entries).WithOne().HasForeignKey(x => x.SetId).OnDelete(DeleteBehavior.Cascade);
+            e.HasMany(x => x.Attachments).WithOne().HasForeignKey(x => x.SetId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<SuppressionSetEntry>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.Property(x => x.RuleIds).HasColumnType("text[]");
+            e.Property(x => x.PathGlob).HasMaxLength(512).IsRequired();
+            e.Property(x => x.Scanner).HasConversion<string>().HasMaxLength(32);
+            e.HasIndex(x => x.SetId);
+        });
+        b.Entity<SuppressionSetAttachment>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Reason).HasMaxLength(2048).IsRequired();
+            e.Property(x => x.AttachedByLogin).HasMaxLength(256).IsRequired();
+            e.HasOne<Client>().WithMany().HasForeignKey(x => x.ClientId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Project>().WithMany().HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(x => new { x.SetId, x.DetachedAt });
+            // The matcher's load: live attachments for a tenant.
             e.HasIndex(x => new { x.ClientId, x.ProjectId });
         });
 

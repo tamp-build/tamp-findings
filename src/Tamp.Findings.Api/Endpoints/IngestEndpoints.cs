@@ -64,11 +64,11 @@ public static class IngestEndpoints
         // Load the active suppression pool once. The table is small (n
         // suppressions per project, not per finding) so a single load and
         // in-memory match is simpler than per-finding queries.
+        //
+        // TFND-314: the pool also carries the suppression sets attached under this client, so a
+        // set dismisses through the same matcher call as a plain suppression — not a second path.
         var now = DateTimeOffset.UtcNow;
-        var activeSuppressions = await db.Suppressions
-            .AsNoTracking()
-            .Where(s => s.ExpiresAt == null || s.ExpiresAt > now)
-            .ToListAsync(ct);
+        var pool = await Tamp.Findings.Application.Suppressions.SuppressionPools.LoadAsync(db, now, clientId: client!.Id, ct: ct);
 
         // The finding's full position in the tree, not just its component
         // (TFND-132). Rule-scoped suppressions are bounded by client and
@@ -81,9 +81,9 @@ public static class IngestEndpoints
         // mark never reached the next commit, because every build mints new Finding rows.
         var dismissed = await Tamp.Findings.Application.Triage.TriageCoverage.DismissedAsync(db, [suppressionTarget.ProjectId], now, ct);
 
-        bool CoveredBySuppression(Guid? findingId, string ruleId, string? filePath, string hash)
-            => dismissed.Contains((suppressionTarget.ProjectId, req.Scanner, ruleId, hash))
-               || SuppressionMatcher.AnyCovers(activeSuppressions, suppressionTarget, ruleId, filePath, findingId, now);
+        bool CoveredBySuppression(FindingFacts facts, string hash)
+            => dismissed.Contains((suppressionTarget.ProjectId, req.Scanner, facts.RuleId, hash))
+               || SuppressionMatcher.AnyCovers(pool, suppressionTarget, facts, now);
 
         // In-batch dedup: a single scanner run may emit the same effective
         // finding twice (e.g., overlapping OpenGrep rule patterns). Collapse
@@ -139,7 +139,7 @@ public static class IngestEndpoints
                 {
                     // Untouchable — explicit "we know, accepting risk" decision.
                 }
-                else if (CoveredBySuppression(current.Id, current.RuleId, current.FilePath, hash))
+                else if (CoveredBySuppression(FindingFacts.Of(current), hash))
                 {
                     current.Status = FindingStatus.Suppressed;
                     if (prev != FindingStatus.Suppressed) suppressed++;
@@ -193,7 +193,7 @@ public static class IngestEndpoints
                     FirstSeen = now,
                     LastSeen = now,
                 };
-                if (CoveredBySuppression(null, f.RuleId, f.FilePath, hash))
+                if (CoveredBySuppression(FindingFacts.Of(finding) with { FindingId = null }, hash))
                 {
                     finding.Status = FindingStatus.Suppressed;
                     suppressed++;

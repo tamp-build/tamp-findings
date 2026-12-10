@@ -65,6 +65,85 @@ public static class SuppressionMatcher
         return false;
     }
 
+    // ---- The pool: plain suppressions AND suppression sets (TFND-314) ---------------------------
+
+    /// <summary>
+    /// Does anything in the pool dismiss this finding? The one question ingest, the expiry sweep,
+    /// triage and the re-evaluation all ask, so a set can never be honoured by one and not another.
+    /// </summary>
+    public static bool AnyCovers(SuppressionPool pool, SuppressionTarget target, FindingFacts finding, DateTimeOffset now)
+        => Explain(pool, target, finding, now) is not null;
+
+    /// <summary>
+    /// What dismisses this finding, or null. Plain suppressions are consulted first — a person
+    /// named this finding or file — then sets, in name order so the answer is stable.
+    /// </summary>
+    public static SuppressionCoverage? Explain(SuppressionPool pool, SuppressionTarget target, FindingFacts finding, DateTimeOffset now)
+    {
+        foreach (var s in pool.Suppressions)
+            if (Covers(s, target, finding.RuleId, finding.FilePath, finding.FindingId, now))
+                return SuppressionCoverage.By(s);
+
+        if (pool.Sets.Count == 0) return null;
+        foreach (var set in pool.Sets.OrderBy(x => x.Name, StringComparer.Ordinal))
+            if (SetEntryCovering(set, target, finding, pool.KevListed, now) is { } entry)
+                return SuppressionCoverage.By(set, entry);
+        return null;
+    }
+
+    /// <summary>
+    /// The entry of <paramref name="set"/> that dismisses this finding, or null.
+    ///
+    /// In order: the hard exclusions (a set never dismisses a verified secret, a KEV-listed
+    /// vulnerability or anything Critical — those stay per-finding triage with a named person);
+    /// the review date (a lapsed set applies nowhere until re-confirmed); tenancy (an attached,
+    /// not-detached attachment that reaches the finding's client and project); then the entry's
+    /// scanner, rule ids and path glob.
+    ///
+    /// <paramref name="ignoreLifecycle"/> skips the review date and the detached check: what the
+    /// sweep uses to say WHICH set stopped covering a finding it reopened, and what the library
+    /// uses to count what a set would cover.
+    /// </summary>
+    public static SuppressionSetEntry? SetEntryCovering(
+        SuppressionSet set, SuppressionTarget target, FindingFacts finding,
+        IReadOnlySet<string> kevListed, DateTimeOffset now, bool ignoreLifecycle = false)
+    {
+        if (SetExclusion(finding, kevListed) is not null) return null;
+        if (!ignoreLifecycle && !set.IsLive(now)) return null;
+        if (!set.Attachments.Any(a => (ignoreLifecycle || a.IsAttached) && a.Reaches(target))) return null;
+        return set.Entries.FirstOrDefault(e => EntryMatches(e, finding));
+    }
+
+    /// <summary>Does the entry's scanner, rule and path match — tenancy and exclusions aside.</summary>
+    public static bool EntryMatches(SuppressionSetEntry entry, FindingFacts finding)
+    {
+        if (entry.Scanner is { } scanner && scanner != finding.Scanner) return false;
+        if (!entry.RuleIds.Contains(finding.RuleId, StringComparer.Ordinal)) return false;
+        return PathGlob.Get(entry.PathGlob)?.MatchesFindingPath(finding.FilePath) == true;
+    }
+
+    /// <summary>
+    /// Why a set may not dismiss this finding, or null when it may (ADR 0021).
+    ///
+    /// "Verified" is how the ingest encodes it: a secret scanner's finding (TruffleHog, or Trivy's
+    /// secret sub-category) arrives Critical when the scanner authenticated with the credential —
+    /// the same reading the verifiedSecrets gate and the exposure classes make. It is named
+    /// separately from Critical so the reason a reader sees is the true one. "KEV-listed" is the
+    /// rule id being a CVE on the CISA catalog, the join every KEV surface in this product makes.
+    /// </summary>
+    public static string? SetExclusion(FindingFacts finding, IReadOnlySet<string> kevListed)
+    {
+        if (IsVerifiedSecret(finding)) return "a verified (live) secret";
+        if (kevListed.Contains(finding.RuleId.Trim())) return "KEV-listed";
+        if (finding.Severity == Severity.Critical) return "Critical severity";
+        return null;
+    }
+
+    public static bool IsVerifiedSecret(FindingFacts finding) =>
+        finding.Severity == Severity.Critical
+        && (finding.Scanner == ScannerKind.TruffleHog
+            || (finding.Scanner == ScannerKind.Trivy && finding.SubCategory == "secret"));
+
     /// <summary>
     /// Does this suppression belong to the tenant the finding is in?
     ///

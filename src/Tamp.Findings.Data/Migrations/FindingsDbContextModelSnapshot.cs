@@ -3123,6 +3123,128 @@ namespace Tamp.Findings.Data.Migrations
                     b.ToTable("Suppressions");
                 });
 
+            modelBuilder.Entity("Tamp.Findings.Domain.Entities.SuppressionSet", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("ConfirmedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ConfirmedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Justification")
+                        .IsRequired()
+                        .HasMaxLength(4096)
+                        .HasColumnType("character varying(4096)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<Guid>("OwnerUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("ReviewBy")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Name")
+                        .IsUnique();
+
+                    b.ToTable("SuppressionSets");
+                });
+
+            modelBuilder.Entity("Tamp.Findings.Domain.Entities.SuppressionSetAttachment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("AttachedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("AttachedByLogin")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<Guid>("AttachedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ClientId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("DetachedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("DetachedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ProjectId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(2048)
+                        .HasColumnType("character varying(2048)");
+
+                    b.Property<Guid>("SetId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProjectId");
+
+                    b.HasIndex("ClientId", "ProjectId");
+
+                    b.HasIndex("SetId", "DetachedAt");
+
+                    b.ToTable("SuppressionSetAttachments");
+                });
+
+            modelBuilder.Entity("Tamp.Findings.Domain.Entities.SuppressionSetEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("PathGlob")
+                        .IsRequired()
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)");
+
+                    b.PrimitiveCollection<List<string>>("RuleIds")
+                        .IsRequired()
+                        .HasColumnType("text[]");
+
+                    b.Property<string>("Scanner")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<Guid>("SetId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SetId");
+
+                    b.ToTable("SuppressionSetEntries");
+                });
+
             modelBuilder.Entity("Tamp.Findings.Domain.Entities.TestCaseResult", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3901,6 +4023,35 @@ namespace Tamp.Findings.Data.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Tamp.Findings.Domain.Entities.SuppressionSetAttachment", b =>
+                {
+                    b.HasOne("Tamp.Findings.Domain.Entities.Client", null)
+                        .WithMany()
+                        .HasForeignKey("ClientId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Tamp.Findings.Domain.Entities.Project", null)
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.HasOne("Tamp.Findings.Domain.Entities.SuppressionSet", null)
+                        .WithMany("Attachments")
+                        .HasForeignKey("SetId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Tamp.Findings.Domain.Entities.SuppressionSetEntry", b =>
+                {
+                    b.HasOne("Tamp.Findings.Domain.Entities.SuppressionSet", null)
+                        .WithMany("Entries")
+                        .HasForeignKey("SetId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Tamp.Findings.Domain.Entities.TestCaseResult", b =>
                 {
                     b.HasOne("Tamp.Findings.Domain.Entities.TestSuiteResult", "Suite")
@@ -4044,6 +4195,13 @@ namespace Tamp.Findings.Data.Migrations
                     b.Navigation("Components");
 
                     b.Navigation("Dependencies");
+                });
+
+            modelBuilder.Entity("Tamp.Findings.Domain.Entities.SuppressionSet", b =>
+                {
+                    b.Navigation("Attachments");
+
+                    b.Navigation("Entries");
                 });
 
             modelBuilder.Entity("Tamp.Findings.Domain.Entities.TestRunReport", b =>

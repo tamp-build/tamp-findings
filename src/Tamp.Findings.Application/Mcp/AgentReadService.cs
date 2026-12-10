@@ -445,6 +445,54 @@ public sealed class AgentReadService
     }
 
     /// <summary>
+    /// The suppression sets that apply to a project (TFND-314, ADR 0021): each set attached to it or
+    /// to its client, with the justification, the owner, the review date and every rule + path entry
+    /// — what an agent needs to know before proposing to fix (or to re-raise) a finding a set
+    /// dismissed. Lapsed sets are included and marked: a set past its review date has stopped
+    /// applying, which is exactly the case where "why did this reopen" has an answer.
+    ///
+    /// Read-only, like every tool here. Authoring, editing and attaching sets are person decisions
+    /// (ADR 0019) and have no MCP surface.
+    /// </summary>
+    public async Task<IReadOnlyList<AgentSuppressionSet>?> SuppressionSetsAsync(
+        AgentIdentity agent, Guid projectId, DateTimeOffset asOf, CancellationToken ct = default)
+    {
+        if (Denied(agent) is not null) return null;
+
+        var projects = await VisibleIdsAsync(agent, ct);
+        if (!projects.Contains(projectId)) return null;
+
+        var clientId = await _db.Projects.AsNoTracking()
+            .Where(p => p.Id == projectId).Select(p => p.ClientId).SingleAsync(ct);
+
+        // Only the attachments that reach THIS project: which other tenants carry a set is not the
+        // caller's to read.
+        var attachments = await _db.SuppressionSetAttachments.AsNoTracking()
+            .Where(a => a.DetachedAt == null && a.ClientId == clientId && (a.ProjectId == null || a.ProjectId == projectId))
+            .ToArrayAsync(ct);
+        if (attachments.Length == 0) return [];
+
+        var setIds = attachments.Select(a => a.SetId).Distinct().ToArray();
+        var sets = await _db.SuppressionSets.AsNoTracking().Include(s => s.Entries)
+            .Where(s => setIds.Contains(s.Id)).ToArrayAsync(ct);
+        var ownerIds = sets.Select(s => s.OwnerUserId).Distinct().ToArray();
+        var owners = await _db.Users.AsNoTracking().Where(u => ownerIds.Contains(u.Id))
+            .ToDictionaryAsync(u => u.Id, u => u.DisplayName, ct);
+
+        return sets
+            .OrderBy(s => s.Name, StringComparer.Ordinal)
+            .Select(s => new AgentSuppressionSet(
+                s.Id, s.Name, s.Justification, owners.GetValueOrDefault(s.OwnerUserId, "(unknown)"),
+                s.ReviewBy, Lapsed: !s.IsLive(asOf),
+                s.Entries.OrderBy(e => e.PathGlob, StringComparer.Ordinal)
+                    .Select(e => new AgentSuppressionSetEntry(e.RuleIds, e.PathGlob, e.Scanner)).ToArray(),
+                attachments.Where(a => a.SetId == s.Id)
+                    .Select(a => new AgentSuppressionSetAttachment(
+                        a.ProjectId is null ? "client" : "project", a.Reason, a.AttachedAt)).ToArray()))
+            .ToArray();
+    }
+
+    /// <summary>
     /// The release decision for a project's latest canonical build (TFND-236).
     ///
     /// The question an agent sent to remediate something actually has. "What
@@ -1572,6 +1620,16 @@ public sealed record AgentSuppression(
     /// everywhere and nothing says who wrote it. Reason and author are withheld.
     /// </summary>
     bool InstanceWide);
+
+/// <summary>A suppression set that applies to the project (TFND-314). <paramref name="Lapsed"/>: past its review date, so applying nowhere.</summary>
+public sealed record AgentSuppressionSet(
+    Guid Id, string Name, string Justification, string Owner, DateTimeOffset? ReviewBy, bool Lapsed,
+    IReadOnlyList<AgentSuppressionSetEntry> Entries, IReadOnlyList<AgentSuppressionSetAttachment> AttachedVia);
+
+public sealed record AgentSuppressionSetEntry(IReadOnlyList<string> RuleIds, string PathGlob, ScannerKind? Scanner);
+
+/// <summary>How the set reaches the project: attached to the project itself, or to its client.</summary>
+public sealed record AgentSuppressionSetAttachment(string Tier, string Reason, DateTimeOffset AttachedAt);
 
 public sealed record AgentVexStatement(
     string AdvisoryId, string Purl, VexStatementStatus Status, VexJustification? Justification,

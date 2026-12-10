@@ -205,8 +205,11 @@ public static class SystemPanels
     /// <summary>The source-host registry (TFND-307 / ADR 0020).</summary>
     public const string SourceHosts = "source-hosts";
 
+    /// <summary>The suppression-set library (TFND-314 / ADR 0021).</summary>
+    public const string SuppressionSets = "suppression-sets";
+
     public static readonly IReadOnlyList<string> All =
-        [Users, Authentication, Scanners, PaidComponents, SourceHosts, Settings, Audit];
+        [Users, Authentication, Scanners, PaidComponents, SourceHosts, SuppressionSets, Settings, Audit];
 
     public static bool IsValid(string? panel) => panel is not null && All.Contains(panel);
 }

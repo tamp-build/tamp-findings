@@ -373,6 +373,34 @@ public sealed class FindingsTools
         };
     }
 
+    [McpServerTool(Name = "get_suppression_sets")]
+    [Description("""
+        The named suppression sets that apply to a project: reusable bundles of
+        rule + path-glob entries, each with one justification, an owner and a
+        review date, attached to the project or to its client. A finding an entry
+        covers is dismissed. Read this alongside get_suppressions before proposing
+        a fix for a dismissed finding — a set records a decision already taken.
+        A set marked 'lapsed' is past its review date and has stopped applying.
+        Sets never cover a verified secret, a KEV-listed CVE or a Critical finding.
+        Read-only: sets are authored and attached by people.
+        """)]
+    public static async Task<object> GetSuppressionSetsAsync(
+        AgentReadService reads,
+        AgentContext context,
+        [Description("The project id, as returned by list_scope.")] Guid projectId,
+        CancellationToken ct = default)
+    {
+        var sets = await reads.SuppressionSetsAsync(context.Require(), projectId, DateTimeOffset.UtcNow, ct);
+        if (sets is null)
+            return Invalid("That project is outside this token's scope.");
+
+        return new
+        {
+            sets,
+            note = sets.Count == 0 ? "No suppression set is attached to this project or its client." : null,
+        };
+    }
+
     [McpServerTool(Name = "get_policy")]
     [Description("""
         The policy in force for a project: every gate, its threshold, and WHICH

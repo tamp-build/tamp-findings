@@ -29,6 +29,7 @@ The default is closed on both counts, and the choice is yours to make: a small t
 | `get_finding` | One finding in full, with surrounding source where the instance holds it |
 | `get_dependencies` | A project's newest SBOM as packages plus flat parent→child edges, advisories attached |
 | `get_suppressions` | What has already been muted and why — suppressions and VEX together |
+| `get_suppression_sets` | The named suppression sets attached to a project or its client — justification, owner, review date, rule + path entries |
 | `get_controls` | Which compliance controls the project owns, inherits or has ruled out — and which are still unmapped |
 | `list_poams` | Open POA&M items, their owners and dates — the answer to "why is this still open" |
 | `get_conformance` | ADR-conformance verdicts: claims checked against the project's own decision records |

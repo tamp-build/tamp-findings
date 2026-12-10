@@ -620,6 +620,11 @@ else
                 <Tamp.Findings.Web.Components.Admin.SourceHostsPanel />
                 break;
 
+            case SystemPanels.SuppressionSets:
+                @* TFND-314: its own component, which loads its own data. *@
+                <Tamp.Findings.Web.Components.Admin.SuppressionSetsPanel />
+                break;
+
             case SystemPanels.Settings:
                 <Card>
                     <h2>Instance settings</h2>
@@ -1241,6 +1246,7 @@ else
         SystemPanels.Scanners => "Scanners & ingest",
         SystemPanels.PaidComponents => "Paid components",
         SystemPanels.SourceHosts => "Source hosts",
+        SystemPanels.SuppressionSets => "Suppression sets",
         SystemPanels.Settings => "Instance settings",
         _ => "Audit log",
     };

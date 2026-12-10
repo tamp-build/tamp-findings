@@ -119,6 +119,9 @@ public static class ApplicationServiceCollectionExtensions
         // about evidence, not a transport concern — and because the expiry has
         // to hold whether or not anyone is running the web host.
         services.AddScoped<Suppressions.SuppressionExpiryService>();
+        // TFND-314 / ADR 0021: suppression sets, and applying a suppression change to existing findings.
+        services.AddScoped<Suppressions.SuppressionReevaluationService>();
+        services.AddScoped<Suppressions.SuppressionSetService>();
 
         // TFND-13 (F12.4): enforcing the retention window. The settings existed
         // and nothing read them, which is worse than not having them — a screen

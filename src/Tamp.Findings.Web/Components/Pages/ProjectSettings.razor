@@ -220,6 +220,12 @@ else
         }
 
 
+        @if (Current == TabSuppressions)
+        {
+            @* TFND-314: its own component, which loads its own data and checks AuthorSuppression here. *@
+            <Tamp.Findings.Web.Components.Admin.SuppressionSetAttachments ClientId="_project.ClientId" ProjectId="_project.ProjectId" />
+        }
+
         @if (Current == TabArchetype)
         {
             <Card>
@@ -680,12 +686,14 @@ else
 
     private const string TabArchetype = "archetype";
     private const string TabReport = "report";
+    private const string TabSuppressions = "suppressions";   // TFND-314
 
     private static readonly KeyValuePair<string, string>[] Tabs =
     [
         new(TabKeys, "Ingest tokens"),
         new(TabArchetype, "Archetype"),
         new(TabReport, "Public report"),
+        new(TabSuppressions, "Suppression sets"),
         new(TabAgents, "Agent access"),
         new(TabDisclosure, "Disclosure policy"),
         new(TabAccount, "Account"),

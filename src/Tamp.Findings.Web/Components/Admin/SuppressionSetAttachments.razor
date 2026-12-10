@@ -1,0 +1,188 @@
+@* The suppression sets attached at a client or a project (TFND-314, ADR 0021), with attach and detach.
+
+   Placed on the client page and on project settings. Its own component, loading everything in its
+   own DI scope (TFND-243). The buttons' state is a courtesy: SuppressionSetService resolves the
+   acting user against the database at the attachment's scope and checks AuthorSuppression itself,
+   so a control that should have been disabled still cannot do anything.
+
+   On a project, a set attached to the whole client is listed too, marked as coming from the client:
+   it applies here, and detaching it is a client-level act that needs client-level authority. *@
+@using Microsoft.Extensions.DependencyInjection
+@using Tamp.Findings.Application.Suppressions
+@inject IServiceScopeFactory Scopes
+@inject CurrentUser Me
+
+<Card Padded="false">
+    <div class="card-body row row--between">
+        <div>
+            <h2>Suppression sets</h2>
+            <p class="field__help">
+                Named rule + path bundles from the instance library (System &gt; Suppression sets) that dismiss
+                known, explained noise @(ProjectId is null ? "in every project of this client" : "in this project").
+                Attaching one applies it to existing findings at once; detaching reopens what it covered.
+            </p>
+        </div>
+        <Button Variant="Button.ButtonVariant.Primary"
+                Disabled="@(!_canAttach.Allowed || _library.Count == 0)"
+                DisabledReason="@(_canAttach.Allowed ? "There are no suppression sets in the library yet." : _canAttach.Reason)"
+                OnClick="StartAttach">Attach a set</Button>
+    </div>
+
+    @if (_loadError is not null)
+    {
+        <div class="card-body"><p style="color: var(--color-critical)">Could not load the suppression sets. @_loadError</p></div>
+    }
+    else if (_attached.Count == 0)
+    {
+        <div class="card-body"><p class="muted">No suppression set is attached here.</p></div>
+    }
+    else
+    {
+        <ScrollBox Label="Attached suppression sets">
+            <table class="table table--rows">
+                <thead>
+                    <tr><th>Set</th><th>Applies to</th><th>Reason</th><th>Attached by</th>
+                        @if (ProjectId is not null) { <th>Covers here</th> }
+                        <th></th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var a in _attached)
+                    {
+                        <tr class="@(a.SetLapsed ? "is-retired" : null)">
+                            <td>
+                                @a.SetName
+                                @if (a.SetLapsed)
+                                {
+                                    <Chip Label="REVIEW LAPSED" Tone="var(--color-high)" Style="Chip.ChipStyle.Outlined" />
+                                }
+                            </td>
+                            <td>@(a.ProjectId is null ? (ProjectId is null ? "every project" : "via the client") : a.ProjectName)</td>
+                            <td>@a.Reason</td>
+                            <td class="mono">@a.AttachedBy · @a.AttachedAt.ToString("yyyy-MM-dd")</td>
+                            @if (ProjectId is not null)
+                            {
+                                <td class="num">
+                                    @foreach (var c in a.Coverage)
+                                    {
+                                        <span>@c.Covered@(c.Excluded > 0 ? $" (+{c.Excluded} excluded)" : "")</span>
+                                    }
+                                </td>
+                            }
+                            <td>
+                                @{ var can = _canDetach.GetValueOrDefault(a.Id, AuthorizationDecision.Deny("Checking…")); }
+                                <Button Variant="Button.ButtonVariant.Text"
+                                        Disabled="@(!can.Allowed)" DisabledReason="@can.Reason"
+                                        OnClick="() => Detach(a)">detach</Button>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </ScrollBox>
+    }
+
+    @if (_listError is not null)
+    {
+        <div class="card-body"><p style="color: var(--color-critical)">@_listError</p></div>
+    }
+</Card>
+
+<Dialog Open="_attaching" OpenChanged="v => _attaching = v" Title="Attach a suppression set" Width="640">
+    <ChildContent>
+        <label class="field">
+            <span class="field__label">Set</span>
+            <select class="field__input" @bind="_pick">
+                <option value="">Choose a set…</option>
+                @foreach (var s in _library)
+                {
+                    <option value="@s.Id">@s.Name@(s.Lapsed ? " (review lapsed)" : "")</option>
+                }
+            </select>
+        </label>
+        @if (_library.FirstOrDefault(s => s.Id.ToString() == _pick) is { } chosen)
+        {
+            <p class="field__help">@chosen.Justification</p>
+        }
+        <TextField Label="Reason" Multiline="true" Rows="3" @bind-Value="_reason"
+                   Help="Required. Why this set applies here — the set's own justification says why the noise is harmless." />
+        @if (_attachError is not null)
+        {
+            <p style="color: var(--color-critical)">@_attachError</p>
+        }
+    </ChildContent>
+    <Footer>
+        <Button Variant="Button.ButtonVariant.Primary" OnClick="Attach">Attach</Button>
+        <Button OnClick="() => _attaching = false">Cancel</Button>
+        <span class="field__help">Writes a risk-class audit entry.</span>
+    </Footer>
+</Dialog>
+
+@code {
+    [Parameter, EditorRequired] public Guid ClientId { get; set; }
+
+    /// <summary>Null on the client page: attachments there reach every project of the client.</summary>
+    [Parameter] public Guid? ProjectId { get; set; }
+
+    private IReadOnlyList<SuppressionSetAttachmentView> _attached = [];
+    private IReadOnlyList<SuppressionSetRow> _library = [];
+    private AuthorizationDecision _canAttach = AuthorizationDecision.Deny("Checking…");
+    private Dictionary<Guid, AuthorizationDecision> _canDetach = [];
+    private string? _loadError, _listError;
+
+    private bool _attaching;
+    private string? _pick, _reason, _attachError;
+
+    private ScopeTarget Here => ProjectId is { } p ? ScopeTarget.Project(ClientId, p) : ScopeTarget.Client(ClientId);
+
+    protected override async Task OnParametersSetAsync() => await Reload();
+
+    private async Task Reload()
+    {
+        try
+        {
+            using var scope = Scopes.CreateScope();
+            var user = await Me.InAsync(scope.ServiceProvider);
+            var sets = scope.ServiceProvider.GetRequiredService<SuppressionSetService>();
+            _attached = await sets.AttachmentsAtAsync(ClientId, ProjectId);
+            _library = await sets.ListAsync();
+            _canAttach = await user.CanAsync(Capability.AuthorSuppression, Here);
+            _canDetach = [];
+            foreach (var a in _attached)
+                _canDetach[a.Id] = await user.CanAsync(Capability.AuthorSuppression, new ScopeTarget(a.ClientId, a.ProjectId));
+            _loadError = null;
+        }
+        catch (Exception ex)
+        {
+            _loadError = ex.GetType().Name;
+        }
+    }
+
+    private void StartAttach()
+    {
+        _pick = _reason = _attachError = null;
+        _attaching = true;
+    }
+
+    private async Task Attach()
+    {
+        _attachError = null;
+        if (await Me.UserIdAsync() is not { } uid) { _attachError = "You are not signed in."; return; }
+        if (!Guid.TryParse(_pick, out var setId)) { _attachError = "Choose a set."; return; }
+        using var scope = Scopes.CreateScope();
+        var result = await scope.ServiceProvider.GetRequiredService<SuppressionSetService>()
+            .AttachAsync(uid, setId, ClientId, ProjectId, _reason ?? "");
+        if (!result.Success) { _attachError = result.Error; return; }
+        _attaching = false;
+        await Reload();
+    }
+
+    private async Task Detach(SuppressionSetAttachmentView a)
+    {
+        _listError = null;
+        if (await Me.UserIdAsync() is not { } uid) { _listError = "You are not signed in."; return; }
+        using var scope = Scopes.CreateScope();
+        var result = await scope.ServiceProvider.GetRequiredService<SuppressionSetService>().DetachAsync(uid, a.Id, null);
+        if (!result.Success) { _listError = result.Error; return; }
+        await Reload();
+    }
+}
