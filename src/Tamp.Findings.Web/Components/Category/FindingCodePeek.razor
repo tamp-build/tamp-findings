@@ -41,7 +41,7 @@
                 <span title="@_code.Path">@_code.Path@(_code.Line is { } ln ? $":{ln}" : "")</span>
                 @if (_code.Permalink is { } link)
                 {
-                    <a href="@link" target="_blank" rel="noopener noreferrer">View on GitHub at @Short(_code.CommitSha)</a>
+                    <a href="@link" target="_blank" rel="noopener noreferrer">View in repository at @Short(_code.CommitSha)</a>
                 }
             </div>
             @if (_lines.Count > 0)

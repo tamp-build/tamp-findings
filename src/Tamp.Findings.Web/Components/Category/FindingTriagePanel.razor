@@ -364,7 +364,7 @@ else
                 <span class="mono" style="word-break: break-all">@(r.FilePath ?? "—")@(r.Line is { } ln ? $":{ln}" : "")</span>
                 @if (r.Permalink is { } link)
                 {
-                    <text> · </text><a href="@link" target="_blank" rel="noopener">open on GitHub</a>
+                    <text> · </text><a href="@link" target="_blank" rel="noopener">open in repository</a>
                 }
                 <p class="field__help">
                     @if (r.ScanMode == "git" && r.IntroducedInCommit is { } c)
