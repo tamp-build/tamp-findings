@@ -298,6 +298,53 @@ public class ApiBMcpComplianceToolsTests
         Assert.Contains("unmeasured one", quality.GetProperty("note").GetString(), StringComparison.Ordinal);
     }
 
+    // TFND-311: a quality-gate verdict that arrived without a source. Stored as ""
+    // directly — the shape rows ingested before TFND-311 still have, since they are
+    // deliberately not backfilled — so this proves the READ normalises, not just ingest.
+    [SkippableFact]
+    public async Task get_quality_says_when_the_gate_verdict_has_no_stated_source()
+    {
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
+        var w = await SeedAsync();
+        await AddQualityGateAsync(w, source: "");
+        using var scope = _fx.Scope();
+        var (reads, ctx) = Services(scope, Agent(ScopeTarget.Project(w.ClientId, w.ProjectId)));
+
+        var gate = Json(await FindingsTools.GetQualityAsync(reads, ctx, w.ProjectId)).GetProperty("qualityGate");
+
+        Assert.Equal("fail", gate.GetProperty("status").GetString());
+        Assert.Equal(JsonValueKind.Null, gate.GetProperty("source").ValueKind);
+        Assert.Contains("Source not stated", gate.GetProperty("note").GetString(), StringComparison.Ordinal);
+    }
+
+    [SkippableFact]
+    public async Task get_quality_passes_a_stated_gate_source_through_unchanged()
+    {
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
+        var w = await SeedAsync();
+        await AddQualityGateAsync(w, source: "sonarcloud:tamp-build_tamp-findings");
+        using var scope = _fx.Scope();
+        var (reads, ctx) = Services(scope, Agent(ScopeTarget.Project(w.ClientId, w.ProjectId)));
+
+        var gate = Json(await FindingsTools.GetQualityAsync(reads, ctx, w.ProjectId)).GetProperty("qualityGate");
+
+        Assert.Equal("sonarcloud:tamp-build_tamp-findings", gate.GetProperty("source").GetString());
+        Assert.Equal(JsonValueKind.Null, gate.GetProperty("note").ValueKind);
+    }
+
+    [SkippableFact]
+    public async Task get_quality_reports_no_gate_verdict_as_null_not_a_pass()
+    {
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
+        var w = await SeedAsync();
+        using var scope = _fx.Scope();
+        var (reads, ctx) = Services(scope, Agent(ScopeTarget.Project(w.ClientId, w.ProjectId)));
+
+        var quality = Json(await FindingsTools.GetQualityAsync(reads, ctx, w.ProjectId));
+
+        Assert.Equal(JsonValueKind.Null, quality.GetProperty("qualityGate").ValueKind);
+    }
+
     // ---- get_license_worklist -----------------------------------------------
 
     [SkippableFact]
@@ -357,6 +404,18 @@ public class ApiBMcpComplianceToolsTests
     }
 
     // ---- helpers ------------------------------------------------------------
+
+    private async Task AddQualityGateAsync(World w, string? source)
+    {
+        using var scope = _fx.Scope();
+        var db = _fx.Db(scope);
+        var build = db.ComponentVersions.Single(v => v.ProjectId == w.ProjectId && v.CommitSha == w.CommitSha);
+        db.QualityGateResults.Add(new QualityGateResult
+        {
+            ComponentVersionId = build.Id, Status = "fail", Source = source, ObservedAt = DateTimeOffset.UtcNow,
+        });
+        await db.SaveChangesAsync();
+    }
 
     private async Task<Guid> BareProjectAsync(Guid clientId)
     {

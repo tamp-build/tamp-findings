@@ -614,6 +614,12 @@ public sealed class FindingsTools
 
         Both reports absent means the build was not measured. That is not a
         passing build.
+
+        'qualityGate' is the attested code-quality gate verdict (pass/fail/warn),
+        or null when none was reported. Its 'source' names the server that
+        attested it (e.g. "sonarcloud:<project>", "sonarqube:<server>"); null
+        means the producer did not state one, and its 'note' says so. Do not
+        guess a server.
         """)]
     public static async Task<object> GetQualityAsync(
         AgentReadService reads,
@@ -632,6 +638,21 @@ public sealed class FindingsTools
             quality.CommitSha,
             tests = quality.Tests,
             coverage = quality.Coverage,
+            // TFND-311: a verdict with no source is still a verdict — it counts in the gate — but
+            // nothing says which server attested it. Said in words, not left as a bare null.
+            qualityGate = quality.QualityGate is { } g
+                ? new
+                {
+                    g.Status,
+                    g.Source,
+                    g.AnalysisId,
+                    g.ObservedAt,
+                    note = g.Source is null
+                        ? "Source not stated: the producer did not say which server attested this "
+                          + "verdict. The verdict still counts toward the gate; its origin is unproven."
+                        : null,
+                }
+                : null,
             note = quality.Unavailable
                 ?? (quality.Tests is { Failed: > 0 }
                     ? $"{quality.Tests.Failed} test(s) failed on this build. Anything you change "

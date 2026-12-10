@@ -48,8 +48,17 @@ else
                         </tbody>
                     </table>
                 }
+                @* TFND-311: the source names the server that attested the verdict. Unstated is a gap in the
+                   attestation, shown in the unknown tone — never a generic label that reads like a source. *@
                 <p class="field__help mono">
-                    @(g.Source ?? "quality gate")@(g.AnalysisId is null ? "" : " · analysis " + g.AnalysisId) · observed @g.ObservedAt.ToUniversalTime().ToString("yyyy-MM-dd HH:mm") UTC
+                    @if (QualityGateResult.StatedSource(g.Source) is { } source)
+                    {
+                        @source
+                    }
+                    else
+                    {
+                        <span style="color: var(--color-medium)" title="The producer did not say which server attested this verdict.">source not stated</span>
+                    }@(g.AnalysisId is null ? "" : " · analysis " + g.AnalysisId) · observed @g.ObservedAt.ToUniversalTime().ToString("yyyy-MM-dd HH:mm") UTC
                 </p>
                 @if (g.Measures.Count > 0)
                 {

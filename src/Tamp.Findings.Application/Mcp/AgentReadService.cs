@@ -898,6 +898,10 @@ public sealed class AgentReadService
     /// Coverage here is the build-level roll-up. Per-file coverage is not
     /// surfaced: it exists only for files a coverage report happened to include,
     /// and a partial map presented as a map is worse than none.
+    ///
+    /// The quality-gate verdict rides along (TFND-311) so the tool can say when
+    /// it arrived without a source — which server attested it is part of the
+    /// evidence, and a missing one has to read as missing.
     /// </summary>
     public async Task<AgentQuality?> QualityAsync(
         AgentIdentity agent, Guid projectId, CancellationToken ct = default)
@@ -910,7 +914,7 @@ public sealed class AgentReadService
         var heads = await CanonicalHeadsAsync([projectId], ct);
         if (heads.Count == 0)
         {
-            return new AgentQuality(projectId, null, null, null,
+            return new AgentQuality(projectId, null, null, null, null,
                 Unavailable: "This project has no canonical build, so there is nothing to report.");
         }
 
@@ -935,7 +939,17 @@ public sealed class AgentReadService
                 c.CoveredSequences, c.TotalSequences, c.IngestedAt))
             .FirstOrDefaultAsync(ct);
 
-        return new AgentQuality(projectId, commit, tests, coverage,
+        // TFND-311: the attested quality-gate verdict, with its source normalised — a blank
+        // source is null ("not stated"), never "", so the tool can say so rather than pass on
+        // an empty string an agent would read as a server name.
+        var gate = await _db.QualityGateResults.AsNoTracking()
+            .Where(g => heads.Contains(g.ComponentVersionId))
+            .OrderByDescending(g => g.ObservedAt)
+            .Select(g => new AgentQualityGate(g.Status, g.Source, g.AnalysisId, g.ObservedAt))
+            .FirstOrDefaultAsync(ct);
+        if (gate is not null) gate = gate with { Source = QualityGateResult.StatedSource(gate.Source) };
+
+        return new AgentQuality(projectId, commit, tests, coverage, gate,
             // Said rather than left as two nulls. "No tests ran" and "tests ran
             // and passed" are opposite facts, and an absent report is the first.
             Unavailable: tests is null && coverage is null
@@ -1419,14 +1433,25 @@ public sealed record AgentConformanceFinding(
 // ---- Quality and supply chain (TFND-239) ------------------------------------
 
 /// <summary>
-/// Tests and coverage for a build (TFND-239).
+/// Tests, coverage and the quality-gate verdict for a build (TFND-239, TFND-311).
 /// </summary>
 public sealed record AgentQuality(
     Guid ProjectId,
     string? CommitSha,
     AgentTestRun? Tests,
     AgentCoverage? Coverage,
+    AgentQualityGate? QualityGate,
     string? Unavailable);
+
+/// <summary>
+/// The attested quality-gate verdict (TFND-311). <c>Source</c> is the server that
+/// attested it, or null when the producer did not state one — never <c>""</c>.
+/// </summary>
+public sealed record AgentQualityGate(
+    string Status,
+    string? Source,
+    string? AnalysisId,
+    DateTimeOffset ObservedAt);
 
 public sealed record AgentTestRun(
     string Tool,

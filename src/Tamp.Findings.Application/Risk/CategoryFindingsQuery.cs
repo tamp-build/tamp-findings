@@ -632,7 +632,8 @@ public sealed partial class CategoryFindingsQuery(FindingsDbContext db, Licensin
             .FirstOrDefaultAsync(ct);
         QualityGateView? gate = gateRow is null ? null : new QualityGateView(
             gateRow.Status, ParseConditions(gateRow.ConditionsJson), ParseMeasures(gateRow.MeasuresJson),
-            gateRow.Source, gateRow.AnalysisId, gateRow.ObservedAt);
+            // TFND-311: null = the producer did not state the source; the panel shows that as a gap.
+            QualityGateResult.StatedSource(gateRow.Source), gateRow.AnalysisId, gateRow.ObservedAt);
 
         var cov = await db.AnalysisCoverageReports.AsNoTracking().Include(r => r.Languages)
             .Where(r => cvIds.Contains(r.ComponentVersionId))
@@ -870,6 +871,7 @@ public sealed record CveScanHistoryRow(
     string? ScannerTool, string? ScannerVersion, string? Notes, int CveCount);
 
 public sealed record QualityCondition(string Metric, string? Op, string? Threshold, string? Actual, bool Failed);
+/// <summary>The quality-gate verdict as the panels show it. <c>Source</c> is null when not stated (TFND-311).</summary>
 public sealed record QualityGateView(
     string Status, IReadOnlyList<QualityCondition> Conditions, IReadOnlyList<KeyValuePair<string, string>> Measures,
     string? Source, string? AnalysisId, DateTimeOffset ObservedAt);
