@@ -38,6 +38,7 @@ public static class SuppressionsEndpoints
         PrincipalResolver principals,
         AuditLog audit,
         ILoggerFactory logs,
+        SuppressionReevaluationService reevaluation,
         CancellationToken ct)
     {
         // Who is acting comes from the AUTHENTICATED COOKIE, never from a
@@ -121,6 +122,13 @@ public static class SuppressionsEndpoints
 
         await db.SaveChangesAsync(ct);
 
+        // TFND-315: apply it to the findings that already exist, now, after the row has committed.
+        // Until this, only ingest applied a suppression, so one authored here changed nothing — not
+        // the findings, not the score — until its project next built: 18 RuleOnFile rows on the lab
+        // left all 581 findings they covered Open. Every scope, SingleFinding included: that one
+        // used to wait for the next ingest of its build as well, which may never come.
+        await reevaluation.ReevaluateForAsync(s, "authored", ct);
+
         return TypedResults.Ok(ToResponse(s, user.Login));
     }
 
@@ -179,6 +187,12 @@ public static class SuppressionsEndpoints
     /// still has an answer. The reopen happens here rather than waiting for the
     /// hourly sweep, because a caller who withdrew a suppression expects the
     /// findings back now.
+    ///
+    /// TFND-315: that reopen is the scoped re-evaluation the create path uses,
+    /// rather than the instance-wide expiry sweep it used to run. Same answer —
+    /// the whole pool decides, so a finding another suppression or a set still
+    /// covers stays Suppressed — but over the rows this suppression could have
+    /// reached, not every Suppressed finding on the instance.
     /// </summary>
     private static async Task<Results<NoContent, NotFound, BadRequest<string>, ForbidHttpResult>> DeleteAsync(
         Guid id,
@@ -187,7 +201,7 @@ public static class SuppressionsEndpoints
         CapabilityEvaluator capabilities,
         PrincipalResolver principals,
         AuditLog audit,
-        SuppressionExpiryService expiry,
+        SuppressionReevaluationService reevaluation,
         CancellationToken ct)
     {
         var suppression = await db.Suppressions.FirstOrDefaultAsync(s => s.Id == id, ct);
@@ -230,7 +244,7 @@ public static class SuppressionsEndpoints
         await db.SaveChangesAsync(ct);
 
         // Reopen now rather than on the next hourly tick.
-        await expiry.SweepAsync(DateTimeOffset.UtcNow, ct);
+        await reevaluation.ReevaluateForAsync(suppression, "withdrawn", ct);
 
         return TypedResults.NoContent();
     }

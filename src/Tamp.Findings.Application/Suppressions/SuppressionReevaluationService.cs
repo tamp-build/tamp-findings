@@ -23,9 +23,8 @@ public sealed record ReevaluationResult(int Suppressed, int Reopened, IReadOnlyL
 /// nothing until each affected project next built, so 581 findings that 18 fresh RuleOnFile rows
 /// covered on the lab stayed Open and counted. The expiry sweep only ever moves findings the other
 /// way. This closes that gap for suppression sets — attaching, editing or re-confirming one
-/// suppresses what it now covers at once; detaching one reopens what it covered — and is shaped
-/// so a plain suppression's create path can call it the same way (one line: the project, the
-/// rule ids, the cause).
+/// suppresses what it now covers at once; detaching one reopens what it covered — and, since
+/// TFND-315, for a plain suppression being authored or withdrawn (<see cref="ReevaluateForAsync"/>).
 ///
 /// The decision is the SAME one ingest makes: <see cref="SuppressionMatcher"/> over the loaded
 /// <see cref="SuppressionPool"/>, plus the triage verdicts (TFND-278) that also hold a finding
@@ -148,6 +147,61 @@ public sealed class SuppressionReevaluationService(
             "Suppression re-evaluation ({Cause}): {Suppressed} suppressed, {Reopened} reopened across {Projects} project(s).",
             cause, suppressed, reopened, perProject.Count);
         return new ReevaluationResult(suppressed, reopened, perProject.Keys.ToList());
+    }
+
+    /// <summary>
+    /// Apply one plain suppression being authored or withdrawn to the findings that already exist
+    /// (TFND-315).
+    ///
+    /// <c>POST /suppressions</c> stored and audited the row and changed nothing else: on the lab, 18
+    /// RuleOnFile rows covering 581 findings left every one of them Open and the score where it was,
+    /// until each project happened to build again. Withdrawal used to run the whole instance-wide
+    /// expiry sweep to reopen; this scopes it to what the one row could have reached, and in both
+    /// directions, so a finding something else still covers (another suppression, a set, a triage
+    /// verdict) stays Suppressed — the pool decides, never "this row went away".
+    ///
+    /// Reach is the row's own tenancy, the same predicate <see cref="SuppressionMatcher"/> applies:
+    /// its project; every project of its client when it names no project; every project on the
+    /// instance for a legacy row with neither (TFND-132 — only legacy rows look like that, the create
+    /// path refuses it now). A SingleFinding row reaches its finding's project. The rule-id filter is
+    /// the row's rule (or the finding's), which keeps even the instance-wide case to a handful of rows.
+    /// </summary>
+    /// <param name="suppression">The row, already committed in its new state (active, or expired).</param>
+    /// <param name="happened">What happened to it, for the audit entry: "authored", "withdrawn".</param>
+    public async Task<ReevaluationResult> ReevaluateForAsync(
+        Suppression suppression, string happened, CancellationToken ct = default)
+    {
+        var (projects, rules, what) = await ReachOfAsync(suppression, ct);
+        if (projects.Count == 0) return ReevaluationResult.None;
+        return await ReevaluateAsync(projects, rules, $"{suppression.Scope} suppression {happened} ({what})", ct);
+    }
+
+    private async Task<(IReadOnlyList<Guid> Projects, IReadOnlyList<string> Rules, string What)> ReachOfAsync(
+        Suppression s, CancellationToken ct)
+    {
+        if (s.Scope == SuppressionScope.SingleFinding)
+        {
+            if (s.FindingId is not { } findingId) return ([], [], "");
+            var row = await (
+                from f in db.Findings.AsNoTracking()
+                join cv in db.ComponentVersions.AsNoTracking() on f.ComponentVersionId equals cv.Id
+                where f.Id == findingId
+                select new { cv.ProjectId, f.RuleId }).FirstOrDefaultAsync(ct);
+            return row is null ? ([], [], "") : ([row.ProjectId], [row.RuleId], $"finding {findingId}, {row.RuleId}");
+        }
+
+        // An unknown scope matches nothing (see the matcher's default arm), so it reaches nothing.
+        if (s.Scope is not (SuppressionScope.RuleOnFile or SuppressionScope.RuleEverywhere)
+            || string.IsNullOrWhiteSpace(s.RuleId))
+            return ([], [], "");
+
+        IReadOnlyList<Guid> projects = s.ProjectId is { } p
+            ? [p]
+            : s.ClientId is { } c
+                ? await db.Projects.AsNoTracking().Where(x => x.ClientId == c).Select(x => x.Id).ToListAsync(ct)
+                : await db.Projects.AsNoTracking().Select(x => x.Id).ToListAsync(ct);
+        var what = s.Scope == SuppressionScope.RuleOnFile ? $"{s.RuleId} on {s.FilePath}" : s.RuleId!;
+        return (projects, [s.RuleId!], what);
     }
 
     private sealed class Tally
