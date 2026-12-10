@@ -213,13 +213,21 @@ public sealed class ProjectSettingsService
     // ---- Disclosure policy ------------------------------------------------
 
     /// <summary>
-    /// The GitHub repository this project maps to, "owner/name" (TFND-23).
+    /// Where this project's source lives (TFND-307; TFND-23 before it, GitHub only): the host, the
+    /// repository path on it, and the repository's web address — what the settings field shows and
+    /// accepts back. Null when the project has no repository set.
     /// </summary>
-    public async Task<string?> RepositoryAsync(Guid projectId, CancellationToken ct = default) =>
-        await _db.Projects.AsNoTracking()
-            .Where(p => p.Id == projectId)
-            .Select(p => p.GitHubRepository)
+    public async Task<ProjectRepository?> RepositoryAsync(Guid projectId, CancellationToken ct = default)
+    {
+        var row = await _db.Projects.AsNoTracking()
+            .Where(p => p.Id == projectId && p.RepoPath != null && p.SourceHost != null)
+            .Select(p => new { p.RepoPath, Host = p.SourceHost! })
             .SingleOrDefaultAsync(ct);
+        if (row is null) return null;
+        var source = new Domain.SourceHosts.SourceRepository(row.Host.ToSettings(), row.RepoPath!);
+        return new ProjectRepository(row.Host.Id, row.Host.Name, row.Host.Kind, row.Host.Enabled, row.RepoPath!,
+            source.Url ?? $"{row.Host.WebBaseUrl}/{row.RepoPath}");
+    }
 
     /// <summary>
     /// Whether this instance serves the MCP endpoint at all (TFND-12).
@@ -249,45 +257,49 @@ public sealed class ProjectSettingsService
             .SingleOrDefaultAsync(ct);
 
     /// <summary>
-    /// Map this project to a repository, or unmap it.
+    /// Map this project to a repository, or unmap it, from a pasted browser URL (TFND-307).
     ///
     /// Per project rather than derived from the commit, because a commit sha
     /// says nothing about which repository it came from — the same sha exists
     /// in every fork, and posting a check run to the wrong repository is a
-    /// message to somebody else's team.
+    /// message to somebody else's team. A person sets it; ingest never does.
+    ///
+    /// The URL is resolved against the source-host registry by its longest
+    /// matching web address. An unregistered server is refused, never added:
+    /// the registry is the outbound allowlist and only an instance
+    /// administrator widens it (ADR 0020).
     /// </summary>
     public async Task<Result<bool>> SaveRepositoryAsync(
-        Principal actor, ScopeTarget scope, Guid projectId, string? repository,
+        Principal actor, ScopeTarget scope, Guid projectId, string? repositoryUrl,
         CancellationToken ct = default)
     {
         var decision = _capabilities.Evaluate(actor, Capability.ManageIngestKey);
         if (!decision.Allowed) return Result<bool>.Denied(decision.Reason!);
 
-        var normalised = Normalise(repository);
-
-        if (normalised is not null)
+        SourceHost? host = null;
+        string? repoPath = null;
+        if (Normalise(repositoryUrl) is { } url)
         {
-            // "owner/name", nothing else. A full URL, a trailing .git or a
-            // branch suffix all produce a 404 from GitHub at publish time,
-            // which surfaces as a check that silently never appears.
-            var parts = normalised.Split('/');
-            if (parts.Length != 2 || parts.Any(string.IsNullOrWhiteSpace))
-                return Result<bool>.Invalid("Use owner/name — not a URL, and without a .git suffix.");
+            var (resolved, path, error) = await SourceHosts.ProjectSource.ResolveAsync(_db, url, ct);
+            if (error is not null) return Result<bool>.Invalid(error);
+            (host, repoPath) = (resolved, path);
         }
 
-        var project = await _db.Projects.SingleOrDefaultAsync(p => p.Id == projectId, ct);
+        var project = await _db.Projects.Include(p => p.SourceHost).SingleOrDefaultAsync(p => p.Id == projectId, ct);
         if (project is null) return Result<bool>.Invalid("That project no longer exists.");
 
-        var before = project.GitHubRepository;
-        project.GitHubRepository = normalised;
+        var before = project.SourceHost is { } h && project.RepoPath is { } rp ? $"{h.Name}:{rp}" : null;
+        var after = host is not null ? $"{host.Name}:{repoPath}" : null;
+        project.SourceHostId = host?.Id;
+        project.RepoPath = repoPath;
 
-        // Access class: this decides where this instance writes on somebody
+        // Access class: this decides where this instance links and writes on somebody
         // else's platform, which is a reach outward rather than housekeeping.
-        _audit.Record(actor, "project.github_repository_changed", AuditClass.Access, scope,
+        _audit.Record(actor, AuditActions.ProjectSourceRepositoryChanged, AuditClass.Access, scope,
             subjectId: project.Id, subjectKind: nameof(Project),
-            detail: normalised is null
+            detail: after is null
                 ? $"unmapped from {before ?? "(nothing)"}"
-                : $"{before ?? "(nothing)"} → {normalised}");
+                : $"{before ?? "(nothing)"} → {after}");
 
         await _db.SaveChangesAsync(ct);
         return Result<bool>.Ok(true);
@@ -385,6 +397,11 @@ public sealed record TokenRow(
 {
     public bool Revoked => RevokedAt is not null;
 }
+
+/// <summary>A project's repository as the settings screen shows it (TFND-307).</summary>
+/// <param name="Url">The repository's web address, which is also what the field accepts back.</param>
+public sealed record ProjectRepository(
+    Guid HostId, string HostName, Domain.SourceHosts.SourceHostKind Kind, bool HostEnabled, string RepoPath, string Url);
 
 public sealed record VdpSettings(string? PolicyUrl, string? ContactEmail, string? ReportingFormUrl);
 

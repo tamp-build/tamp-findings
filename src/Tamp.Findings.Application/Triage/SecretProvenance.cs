@@ -36,29 +36,18 @@ public static class SecretProvenance
     }
 
     /// <summary>
-    /// A GitHub link to the file at the given commit, built by the same rules as the
-    /// SAST code view (FindingCodeQuery.Permalink, TFND-276) — null when there is no
-    /// repository mapped, no commit, or no path relative to the repository root.
-    /// Secret paths are not made repo-relative by the build (it never reads secret
-    /// files), so the one absolute shape whose root is known — a GitHub runner
-    /// checkout — is stripped here; any other absolute path stays unlinked.
+    /// A link to the file at the given commit, built by the same rules as the SAST code view
+    /// (FindingCodeQuery.Permalink, TFND-276) — null when there is no repository mapped, no commit,
+    /// or no path relative to the repository root.
+    ///
+    /// Secret paths are not made repo-relative by the build (it never reads secret files), so an
+    /// absolute path is made relative by the host's runner roots (TFND-307): the checkout directories
+    /// its CI writes. Before TFND-307 only a GitHub runner's /home/runner/work/{repo}/{repo}/ was
+    /// known; github.com's seeded root is exactly that one, so its links are unchanged. Any other
+    /// absolute path stays unlinked.
     /// </summary>
-    public static string? Permalink(string? repository, string? commit, string? filePath, int? line) =>
-        filePath is null || RepoRelative(filePath) is not { } rel
+    public static string? Permalink(Domain.SourceHosts.SourceRepository? source, string? commit, string? filePath, int? line) =>
+        source is null || filePath is null || source.RepoRelative(filePath) is not { } rel
             ? null
-            : Code.FindingCodeQuery.Permalink(repository, commit, rel, line ?? 0, line ?? 0);
-
-    public static string? RepoRelative(string filePath)
-    {
-        var p = filePath.Replace('\\', '/');
-        const string runner = "/home/runner/work/";
-        if (p.StartsWith(runner, StringComparison.Ordinal))
-        {
-            // /home/runner/work/<repo>/<repo>/<rest>
-            var parts = p[runner.Length..].Split('/', 3);
-            return parts.Length == 3 && parts[2].Length > 0 ? parts[2] : null;
-        }
-        if (p.StartsWith('/') || (p.Length > 1 && p[1] == ':')) return null;
-        return p.StartsWith("./", StringComparison.Ordinal) ? p[2..] : p;
-    }
+            : Code.FindingCodeQuery.Permalink(source, commit, rel, line ?? 0, line ?? 0);
 }

@@ -44,7 +44,11 @@ public class AppCovGitHubCheckPublisherTests
         var db = _fx.Db(scope);
         var s = Guid.NewGuid().ToString("N")[..8];
         var client = new Client { Name = $"gh client {s}" };
-        var project = new Project { ClientId = client.Id, Name = $"gh/project {s}", GitHubRepository = repo };
+        var project = new Project
+        {
+            ClientId = client.Id, Name = $"gh/project {s}",
+            SourceHostId = repo is null ? null : SourceHost.GitHubComId, RepoPath = repo,
+        };
         db.Clients.Add(client);
         db.Projects.Add(project);
         var sha = $"{s}abcdef0123456789";
@@ -139,6 +143,41 @@ public class AppCovGitHubCheckPublisherTests
             Assert.Contains("not mapped", (await pub.PublishAsync(Guid.NewGuid(), "x")).Reason);
             var noBuild = await SeedAsync("acme/nobuild", withBuild: false);
             Assert.Contains("No build matching", (await pub.PublishAsync(noBuild.ProjectId, "zzz")).Reason);
+            Assert.Empty(h.Calls);
+        });
+    }
+
+    // TFND-307: a check run goes to github.com only. A project on any other host — a Forgejo here,
+    // a GitHub Enterprise Server until TFND-308 — is skipped before a token is minted or a call made,
+    // and a disabled github.com host is skipped the same way.
+    [SkippableFact]
+    public async Task Skips_a_project_whose_repository_is_not_on_github_com()
+    {
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
+        var w = await SeedAsync("pocketparlour/server");
+        var forgejo = new SourceHost
+        {
+            Name = $"pub-forgejo-{Guid.NewGuid():N}", Kind = Tamp.Findings.Domain.SourceHosts.SourceHostKind.Forgejo,
+            WebBaseUrl = $"http://forgejo-{Guid.NewGuid():N}.local",
+        };
+        using (var scope = _fx.Scope())
+        {
+            var db = _fx.Db(scope);
+            db.SourceHosts.Add(forgejo);
+            var project = await db.Projects.SingleAsync(p => p.Id == w.ProjectId);
+            project.SourceHostId = forgejo.Id;
+            await db.SaveChangesAsync();
+        }
+
+        var prot = Protected(NewPem());
+        await WithSettingsAsync(s => { s.GitHubChecksEnabled = true; s.GitHubAppId = "123"; s.GitHubAppPrivateKeyProtected = prot; }, async () =>
+        {
+            using var scope = _fx.Scope();
+            var h = new FakeHandler((_, _) => Json(HttpStatusCode.OK, "{}"));
+            var o = await Publisher(scope, h).PublishAsync(w.ProjectId, w.Sha);
+            Assert.False(o.Success);
+            Assert.Contains("github.com only", o.Reason);
+            Assert.Contains(forgejo.Name, o.Reason);
             Assert.Empty(h.Calls);
         });
     }

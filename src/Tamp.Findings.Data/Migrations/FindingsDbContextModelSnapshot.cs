@@ -2314,10 +2314,6 @@ namespace Tamp.Findings.Data.Migrations
                     b.Property<ProjectGatesConfig>("GatesConfig")
                         .HasColumnType("jsonb");
 
-                    b.Property<string>("GitHubRepository")
-                        .HasMaxLength(256)
-                        .HasColumnType("character varying(256)");
-
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(256)
@@ -2329,11 +2325,18 @@ namespace Tamp.Findings.Data.Migrations
                     b.Property<bool>("PublicReportEnabled")
                         .HasColumnType("boolean");
 
+                    b.Property<string>("RepoPath")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
                     b.Property<string>("ReportKey")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
                     b.Property<Guid?>("RiskPolicyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("SourceHostId")
                         .HasColumnType("uuid");
 
                     b.Property<string>("VdpContactEmail")
@@ -2357,6 +2360,8 @@ namespace Tamp.Findings.Data.Migrations
                         .IsUnique();
 
                     b.HasIndex("RiskPolicyId");
+
+                    b.HasIndex("SourceHostId");
 
                     b.HasIndex("ClientId", "Name")
                         .IsUnique();
@@ -2923,6 +2928,66 @@ namespace Tamp.Findings.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("ScoreSnapshots");
+                });
+
+            modelBuilder.Entity("Tamp.Findings.Domain.Entities.SourceHost", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("CommitTemplate")
+                        .HasMaxLength(1024)
+                        .HasColumnType("character varying(1024)");
+
+                    b.Property<string>("CompareTemplate")
+                        .HasMaxLength(1024)
+                        .HasColumnType("character varying(1024)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("Enabled")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("FileTemplate")
+                        .HasMaxLength(1024)
+                        .HasColumnType("character varying(1024)");
+
+                    b.Property<bool>("IsBuiltIn")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.PrimitiveCollection<List<string>>("RunnerRoots")
+                        .IsRequired()
+                        .HasColumnType("text[]");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("WebBaseUrl")
+                        .IsRequired()
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Name")
+                        .IsUnique();
+
+                    b.HasIndex("WebBaseUrl")
+                        .IsUnique();
+
+                    b.ToTable("SourceHosts");
                 });
 
             modelBuilder.Entity("Tamp.Findings.Domain.Entities.StoredProjectStatus", b =>
@@ -3701,7 +3766,14 @@ namespace Tamp.Findings.Data.Migrations
                         .HasForeignKey("RiskPolicyId")
                         .OnDelete(DeleteBehavior.SetNull);
 
+                    b.HasOne("Tamp.Findings.Domain.Entities.SourceHost", "SourceHost")
+                        .WithMany()
+                        .HasForeignKey("SourceHostId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.Navigation("Client");
+
+                    b.Navigation("SourceHost");
                 });
 
             modelBuilder.Entity("Tamp.Findings.Domain.Entities.QualityGateResult", b =>

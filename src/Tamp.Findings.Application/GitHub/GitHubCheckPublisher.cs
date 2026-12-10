@@ -10,6 +10,7 @@ using Tamp.Findings.Application.SystemAdmin;
 using Tamp.Findings.Data;
 using Tamp.Findings.Domain.Entities;
 using Tamp.Findings.Domain.Risk;
+using Tamp.Findings.Domain.SourceHosts;
 using Tamp.Findings.Domain.Values;
 
 namespace Tamp.Findings.Application.GitHub;
@@ -79,15 +80,25 @@ public sealed class GitHubCheckPublisher
 
         var project = await _db.Projects.AsNoTracking()
             .Include(p => p.Client)
+            .Include(p => p.SourceHost)
             .SingleOrDefaultAsync(p => p.Id == projectId, ct);
 
-        if (project?.GitHubRepository is not { Length: > 0 } repository)
+        if (project?.RepoPath is not { Length: > 0 } repository || project.SourceHost is not { } host)
         {
             // The common case, and not an error. Most projects have no GitHub
             // repository, and guessing one from a name would eventually post a
             // check to somebody else's repository.
             return PublishOutcome.Skipped("This project is not mapped to a GitHub repository.");
         }
+
+        // TFND-307: a check run goes to github.com only. The App's credentials are github.com
+        // credentials and the client's base address is api.github.com, so a repository on any other
+        // host — a GitHub Enterprise Server included, until TFND-308 — is not ours to post to here.
+        // The GitHub kind is reserved for the seeded github.com host, so the kind is the test.
+        if (host.Kind != SourceHostKind.GitHub)
+            return PublishOutcome.Skipped($"This project's repository is on {host.Name} ({host.Kind}); checks are published to github.com only.");
+        if (!host.Enabled)
+            return PublishOutcome.Skipped("The github.com source host is disabled on this instance.");
 
         string privateKey;
         try
