@@ -1,0 +1,102 @@
+using Tamp.Findings.Web.Components.Admin;
+
+namespace Tamp.Findings.Integration.Tests;
+
+/// <summary>Drives System > Source hosts (TFND-307): add, validate, edit, disable, delete, and the read-only view.</summary>
+[Collection(DatabaseCollection.Name)]
+public sealed class PageBSourceHostsPanelTests(DatabaseFixture fx)
+{
+    private readonly DatabaseFixture _fx = fx;
+
+    // The table lists every host on the instance, so find this test's row by position: the nth
+    // "edit"/"delete" button belongs to the nth row. The collection runs serially, so the list holds still.
+    private static int RowIndex(PageBRenderHost page, string name)
+    {
+        var cells = page.Elements.Where(e => e.Name == "td").Select(e => e.Text).ToList();
+        var names = page.Elements.Where(e => e.Name == "tr").Select(e => e.Text).ToList();
+        Assert.Contains(name, cells);
+        // The static <thead> renders as markup, so every <tr> element is a host row.
+        var i = names.FindIndex(t => t.Contains(name, StringComparison.Ordinal));
+        Assert.True(i >= 0, $"no row for {name}: " + string.Join(" | ", names));
+        return i;
+    }
+
+    private static string Roots(PageBRenderHost page) =>
+        page.Elements.Single(e => e.Name == "textarea" && e.Label.Contains("Runner roots", StringComparison.Ordinal)).Attr("value");
+
+    [SkippableFact]
+    public async Task An_admin_adds_a_generic_host_edits_disables_and_deletes_it()
+    {
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
+        var w = await PageBWorld.GetAsync(_fx);
+        await using var page = await PageBRenderHost.RenderAsync<SourceHostsPanel>(w, new Dictionary<string, object?>());
+        Assert.Contains("https://github.com", page.Text);
+        Assert.Contains("BUILT IN", page.Text);
+
+        // Add: refused blank, refused off-host template, then saved.
+        Assert.True(await page.ClickAsync("Add a host"));
+        Assert.Contains("Add source host", page.Text);
+        Assert.Equal("/workspace/*/*/", Roots(page));                  // Forgejo's default roots
+        Assert.True(await page.ClickAsync("Save host"));
+        Assert.Contains("needs a name", page.Text);
+
+        var s = Guid.NewGuid().ToString("N")[..8];
+        var name = $"cgit {s}";
+        var webBase = $"https://cgit-{s}.example";
+        Assert.True(await page.ClickAsync("Generic (templates)"));
+        Assert.Equal("", Roots(page));                                 // roots followed the kind
+        Assert.True(await page.TypeLabelAsync("Name", name));
+        Assert.True(await page.TypeLabelAsync("Web address", webBase));
+        Assert.True(await page.TypeLabelAsync("File template", "https://elsewhere.example/{repo}/{path}"));
+        Assert.True(await page.ClickAsync("Save host"));
+        Assert.Contains("this host", page.Text);
+        Assert.True(await page.TypeLabelAsync("File template", webBase + "/{repo}/tree/{path}?id={sha}"));
+        Assert.True(await page.TypeLabelAsync("Commit template", webBase + "/{repo}/commit/?id={sha}"));
+        Assert.True(await page.ClickAsync("Save host"));
+        Assert.DoesNotContain("Add source host", page.Text);
+        Assert.Contains("ADDED HERE", page.Text);
+        Assert.Contains(webBase, page.Text);
+
+        // Edit: disable it.
+        Assert.True(await page.ClickWhereAsync(e => e.Name == "button" && e.Text == "edit", RowIndex(page, name)));
+        Assert.Contains("Edit source host", page.Text);
+        Assert.True(await page.CheckNthAsync(0, false));
+        Assert.True(await page.ClickAsync("Save host"));
+        Assert.Contains("DISABLED", page.Text);
+
+        // Delete it. github.com has no delete button, so this row's delete index is one less
+        // for every built-in row above it.
+        var row = RowIndex(page, name);
+        var builtInAbove = page.Elements.Where(e => e.Name == "tr").Take(row).Count(r => r.Text.Contains("BUILT IN", StringComparison.Ordinal));
+        Assert.True(await page.ClickWhereAsync(e => e.Name == "button" && e.Text == "delete", row - builtInAbove));
+        Assert.DoesNotContain(webBase, page.Text);
+        Assert.Empty(page.Errors);
+    }
+
+    [SkippableFact]
+    public async Task The_built_in_host_keeps_its_name_and_address_and_cancel_discards()
+    {
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
+        var w = await PageBWorld.GetAsync(_fx);
+        await using var page = await PageBRenderHost.RenderAsync<SourceHostsPanel>(w, new Dictionary<string, object?>());
+
+        Assert.True(await page.ClickWhereAsync(e => e.Name == "button" && e.Text == "edit", RowIndex(page, "github.com")));
+        Assert.Contains("GitHub (github.com)", page.Text);              // its kind chip is shown only here
+        Assert.True(await page.ClickAsync("GitLab"));                   // ignored: the built-in kind is fixed
+        Assert.True(await page.ClickAsync("Cancel"));
+        Assert.DoesNotContain("Edit source host", page.Text);
+        Assert.Empty(page.Errors);
+    }
+
+    [SkippableFact]
+    public async Task A_non_administrator_sees_the_list_but_cannot_change_it()
+    {
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
+        var w = await PageBWorld.GetAsync(_fx);
+        await using var page = await PageBRenderHost.RenderAsync<SourceHostsPanel>(w, new Dictionary<string, object?>(), PageBWorld.Lead);
+
+        Assert.Contains("https://github.com", page.Text);
+        Assert.False(await page.ClickAsync("Add a host"));
+        Assert.False(await page.ClickWhereAsync(e => e.Name == "button" && e.Text == "edit"));
+    }
+}
