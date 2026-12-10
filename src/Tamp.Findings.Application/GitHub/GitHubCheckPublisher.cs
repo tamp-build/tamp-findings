@@ -7,9 +7,9 @@ using Tamp.Findings.Application.Auditing;
 using Tamp.Findings.Application.Authorization;
 using Tamp.Findings.Application.Risk;
 using Tamp.Findings.Application.SystemAdmin;
+using Tamp.Findings.Application.WriteBack;
 using Tamp.Findings.Data;
 using Tamp.Findings.Domain.Entities;
-using Tamp.Findings.Domain.Risk;
 using Tamp.Findings.Domain.SourceHosts;
 using Tamp.Findings.Domain.Values;
 
@@ -89,8 +89,9 @@ public sealed class GitHubCheckPublisher
             return PublishOutcome.Skipped("This project is not mapped to a repository.");
         }
 
-        // A check run is GitHub's API: github.com and GitHub Enterprise Server. Other kinds get their
-        // own status publishers in TFND-309; until then a repository there is not ours to post to.
+        // A check run is GitHub's API: github.com and GitHub Enterprise Server. Since TFND-309 the
+        // StatusPublishDispatcher sends Forgejo, GitLab, Azure DevOps and Bitbucket projects to the
+        // CommitStatusService instead, so this guard only ever meets a Generic host or a direct caller.
         if (!SourceHostApi.PublishesGitHubChecks(host.Kind))
             return PublishOutcome.Skipped($"This project's repository is on {host.Name} ({host.Kind}); checks are published to GitHub and GitHub Enterprise Server hosts only.");
         if (!host.Enabled)
@@ -125,14 +126,14 @@ public sealed class GitHubCheckPublisher
             return PublishOutcome.Failed("The stored GitHub App private key could not be decrypted.");
         }
 
-        var evaluation = await EvaluateAsync(project, commitSha, ct);
+        var evaluation = await BuildEvaluator.EvaluateAsync(_db, _inputs, _scoring, project, commitSha, ct);
         if (evaluation is null)
             return PublishOutcome.Skipped($"No build matching {commitSha} on this project.");
 
         var check = CheckRunComposer.Compose(
             host.StatusName,
             evaluation.Gates, evaluation.Score, evaluation.Band, evaluation.PolicyName,
-            DetailsUrl(instanceUrl, project, commitSha));
+            BuildEvaluator.DetailsUrl(instanceUrl, project, commitSha));
 
         var api = host.ApiBaseUrl;
         try
@@ -180,64 +181,6 @@ public sealed class GitHubCheckPublisher
     /// </summary>
     private static Principal WorkflowActor { get; } =
         Principal.For(Guid.Empty, "github-app", isAdmin: false, []);
-
-    private async Task<Evaluation?> EvaluateAsync(Project project, string commitSha, CancellationToken ct)
-    {
-        // The build we were asked about — by commit, so a PR head commit still
-        // gets a check (which is exactly where branch protection reads it), not
-        // only canonical main builds.
-        var currentCvs = await _db.ComponentVersions.AsNoTracking()
-            .Where(v => v.ProjectId == project.Id && v.CommitSha == commitSha)
-            .Select(v => new { v.Id, v.CreatedAt })
-            .ToListAsync(ct);
-        if (currentCvs.Count == 0) return null;
-
-        var currentLatest = currentCvs.Max(v => v.CreatedAt);
-        var currentCvIds = currentCvs.Select(v => v.Id).ToList();
-
-        // TFND-154: resolve a PRIOR canonical baseline so the delta-aware gates
-        // (riskScoreRegression, coverageRegression) actually fire — the previous
-        // version evaluated with prior:null, so they always passed here while
-        // the dashboard computed a real delta. Prior = the most recent canonical
-        // (non-PR main/master) build older than this one, on a different commit.
-        // Only a commit with evidence can be the baseline (TFND-299): a usage-only commit
-        // is not a build, and comparing against its empty inputs would invent a delta.
-        // Dated by its evidence, read as all of its builds — the same rule as the gate.
-        var canonical = await _db.ComponentVersions.AsNoTracking()
-            .Where(v => v.ProjectId == project.Id
-                     && v.CommitSha != commitSha
-                     && v.PullRequestRef == null
-                     && (v.BranchName == null || v.BranchName == "main" || v.BranchName == "master"))
-            .Select(v => new { v.Id, v.CommitSha, v.VersionString, v.CreatedAt, v.TelemetryOnly })
-            .ToListAsync(ct);
-
-        var prior = canonical
-            .GroupBy(v => v.CommitSha ?? v.VersionString)
-            .Where(g => g.Any(v => !v.TelemetryOnly))
-            .Select(g => new { Latest = g.Where(v => !v.TelemetryOnly).Max(v => v.CreatedAt), CvIds = g.Select(v => v.Id).ToList() })
-            .Where(g => g.Latest < currentLatest)
-            .OrderByDescending(g => g.Latest)
-            .FirstOrDefault();
-
-        var policy = await _scoring.ForProjectAsync(project.Id, ct);
-
-        var inputs = await _inputs.BuildAsync(currentCvIds, policy.Config, project.Id, ct);
-        var result = RiskScorer.Compute(policy.Config, inputs);
-
-        RiskInputs? priorInputs = null;
-        double? priorScore = null;
-        if (prior is not null)
-        {
-            priorInputs = await _inputs.BuildAsync(prior.CvIds, policy.Config, project.Id, ct);
-            priorScore = Math.Round(RiskScorer.Compute(policy.Config, priorInputs).Score, 1);
-        }
-
-        var gates = GateEvaluator.Evaluate(
-            project.GatesConfig ?? ProjectGatesDefaults.Empty(),
-            inputs, result.Score, priorInputs, priorScore);
-
-        return new Evaluation(gates, Math.Round(result.Score, 1), result.Band, policy.Name);
-    }
 
     private async Task<string?> InstallationTokenAsync(
         string api, string appJwt, string repository, CancellationToken ct)
@@ -303,22 +246,8 @@ public sealed class GitHubCheckPublisher
         request.Headers.Add("X-GitHub-Api-Version", "2022-11-28");
     }
 
-    /// <summary>
-    /// Where the check's "Details" link points.
-    ///
-    /// Null when this instance does not know its own URL, which is honest: a
-    /// link built from a guess lands the reader on a host that does not answer,
-    /// and a broken link on a pull request is worse than none.
-    /// </summary>
-    private static string? DetailsUrl(string? instanceUrl, Project project, string commitSha) =>
-        string.IsNullOrWhiteSpace(instanceUrl) || project.Client is null
-            ? null
-            : $"{instanceUrl.TrimEnd('/')}/c/{Uri.EscapeDataString(project.Client.Name)}"
-              + $"/p/{Uri.EscapeDataString(project.Name)}/build/{Uri.EscapeDataString(commitSha)}";
-
     private static string Short(string sha) => sha.Length <= 12 ? sha : sha[..12];
 
-    private sealed record Evaluation(GateEvaluation Gates, double Score, string Band, string PolicyName);
 }
 
 /// <summary>

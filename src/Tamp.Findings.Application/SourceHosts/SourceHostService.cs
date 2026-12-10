@@ -12,15 +12,16 @@ namespace Tamp.Findings.Application.SourceHosts;
 
 /// <summary>
 /// A host as the admin screen and the API show it. Note what is NOT here: the GitHub App's private key,
-/// in any form (TFND-308). <paramref name="HasGitHubAppKey"/> says whether one is stored, which is all a
-/// screen needs, and the way to never return the key is to never have the shape that could.
+/// in any form (TFND-308), or the commit-status token (TFND-309). <paramref name="HasGitHubAppKey"/> and
+/// <paramref name="HasStatusToken"/> say whether one is stored, which is all a screen needs, and the way to
+/// never return a secret is to never have the shape that could.
 /// </summary>
 public sealed record SourceHostRow(
     Guid Id, string Name, SourceHostKind Kind, string WebBaseUrl, bool Enabled, bool IsBuiltIn,
     IReadOnlyList<string> RunnerRoots, string? FileTemplate, string? CommitTemplate, string? CompareTemplate,
     int ProjectCount, DateTimeOffset UpdatedAt,
     string? ApiBaseUrl = null, bool StatusEnabled = false, string StatusName = SourceHost.DefaultStatusName,
-    string? GitHubAppId = null, bool HasGitHubAppKey = false);
+    string? GitHubAppId = null, bool HasGitHubAppKey = false, bool HasStatusToken = false);
 
 /// <summary>
 /// What an admin submits to add or edit a host. <paramref name="RunnerRoots"/> null on a NEW host means
@@ -31,13 +32,19 @@ public sealed record SourceHostRow(
 /// <paramref name="GitHubAppId"/> blank clears it. <paramref name="GitHubAppPrivateKey"/> is the PEM in
 /// plain text, encrypted by the service before it is stored; blank keeps the stored key, because rotating
 /// a check name should not need a key the operator may no longer have.
+///
+/// TFND-309: <paramref name="StatusToken"/> is the Forgejo / GitLab / Azure DevOps / Bitbucket Data Center
+/// access token, in plain text, encrypted by the service before it is stored, and kept on a blank for the
+/// same reason as the App key. <paramref name="ClearStatusToken"/> removes the stored one — what an operator
+/// does after revoking it on the git server — and cannot be combined with a new token.
 /// </summary>
 public sealed record SourceHostDraft(
     string Name, SourceHostKind Kind, string WebBaseUrl, bool Enabled = true,
     IReadOnlyList<string>? RunnerRoots = null,
     string? FileTemplate = null, string? CommitTemplate = null, string? CompareTemplate = null,
     string? ApiBaseUrl = null, bool? StatusEnabled = null, string? StatusName = null,
-    string? GitHubAppId = null, string? GitHubAppPrivateKey = null);
+    string? GitHubAppId = null, string? GitHubAppPrivateKey = null,
+    string? StatusToken = null, bool ClearStatusToken = false);
 
 /// <summary>
 /// The source-host registry (TFND-307, ADR 0020).
@@ -56,6 +63,11 @@ public sealed record SourceHostDraft(
 /// an App belongs to one GitHub server — github.com's App cannot act on an Enterprise Server — so the
 /// credential and the only address it may be sent to are one row. The private key is write-only:
 /// encrypted here under the provider-secret key ring, and never on a <see cref="SourceHostRow"/>.
+///
+/// TFND-309 adds the other four kinds' credential: a status token for Forgejo/Gitea, GitLab, Azure DevOps
+/// and Bitbucket Data Center hosts, and only for them. Same handling as the App key — encrypted here under
+/// its own purpose, write-only, every set / rotation / removal named in the Access-class audit entry — and
+/// the same rule that publishing cannot be switched on without it.
 ///
 /// Nothing on this class makes a request to any host. There is no "test connection": findings never
 /// reads from source control, so there is nothing for it to test.
@@ -79,7 +91,8 @@ public sealed class SourceHostService(
                 h.Id, h.Name, h.Kind, h.WebBaseUrl, h.Enabled, h.IsBuiltIn, h.RunnerRoots,
                 h.FileTemplate, h.CommitTemplate, h.CompareTemplate, counts.GetValueOrDefault(h.Id), h.UpdatedAt,
                 h.ApiBaseUrl, h.StatusEnabled, h.StatusName, h.GitHubAppId,
-                HasGitHubAppKey: h.GitHubAppPrivateKeyProtected is { Length: > 0 }))
+                HasGitHubAppKey: h.GitHubAppPrivateKeyProtected is { Length: > 0 },
+                HasStatusToken: h.StatusCredentialProtected is { Length: > 0 }))
             .ToList();
     }
 
@@ -160,7 +173,7 @@ public sealed class SourceHostService(
                 && (SourceHostApi.Normalize(wanted, out var n) is not null || n != apiBase))
                 return Result<Guid>.Invalid($"github.com's API address is fixed at {apiBase}.");
         }
-        else if (draft.ApiBaseUrl is null && host is not null
+        else if (draft.ApiBaseUrl is null && host is not null && host.ApiBaseUrl is not null
                  && host.ApiBaseUrl != SourceHostApi.DefaultFor(host.Kind, host.WebBaseUrl))
         {
             apiBase = host.ApiBaseUrl;   // edited by hand: keep it, even if the web address moved
@@ -177,25 +190,43 @@ public sealed class SourceHostService(
         }
 
         var githubKind = SourceHostApi.PublishesGitHubChecks(draft.Kind);
+        var statusKind = SourceHostApi.PublishesCommitStatus(draft.Kind);
         var appId = draft.GitHubAppId is null ? host?.GitHubAppId : Blank(draft.GitHubAppId);
         var newKey = Blank(draft.GitHubAppPrivateKey);
-        var statusEnabled = draft.StatusEnabled ?? host?.StatusEnabled ?? false;
+        var newToken = Blank(draft.StatusToken);
+        // A kind change drops the old kind's credential (below), so it also switches publishing off unless
+        // this same save switches it back on with the new kind's credential.
+        var kindChanged = host is not null && host.Kind != draft.Kind;
+        var statusEnabled = draft.StatusEnabled ?? (!kindChanged && (host?.StatusEnabled ?? false));
         var statusName = draft.StatusName is null
             ? host?.StatusName ?? SourceHost.DefaultStatusName
             : Blank(draft.StatusName) ?? SourceHost.DefaultStatusName;
 
+        if (!SourceHostApi.PublishesStatus(draft.Kind))
+        {
+            // Generic: nothing writes to it. A switch that publishes nothing would be an operator watching
+            // for statuses that can never appear, which reads exactly like passing.
+            if (draft.StatusEnabled == true)
+                return Result<Guid>.Invalid($"A {draft.Kind} host takes no status write-back: findings does not know its API.");
+            statusEnabled = false;
+        }
         if (!githubKind)
         {
-            // Only the GitHub kinds have a publisher yet. A switch that publishes nothing would be an
-            // operator watching for statuses that can never appear, which reads exactly like passing.
-            if (draft.StatusEnabled == true)
-                return Result<Guid>.Invalid($"Status write-back to {draft.Kind} is not built yet (TFND-309); only GitHub and GitHub Enterprise Server hosts take checks.");
             if (Blank(draft.GitHubAppId) is not null || newKey is not null)
                 return Result<Guid>.Invalid("A GitHub App belongs to a GitHub or GitHub Enterprise Server host.");
             // A host that stops being a GitHub server stops holding a GitHub App's credentials.
             appId = null;
-            statusEnabled = false;
         }
+        if (!statusKind && newToken is not null)
+            return Result<Guid>.Invalid(githubKind
+                ? "GitHub and GitHub Enterprise Server hosts post checks with their GitHub App, not a status token."
+                : "A status token belongs to a Forgejo, GitLab, Azure DevOps or Bitbucket Data Center host.");
+        if (newToken is not null && draft.ClearStatusToken)
+            return Result<Guid>.Invalid("Either paste a new status token or remove the stored one, not both.");
+        if (newToken is { Length: > MaxStatusToken })
+            return Result<Guid>.Invalid($"The status token is longer than {MaxStatusToken} characters.");
+        if (newToken is not null && newToken.Any(c => char.IsWhiteSpace(c) || char.IsControl(c)))
+            return Result<Guid>.Invalid("The status token must not contain spaces or line breaks; paste the token alone.");
 
         if (appId is { Length: > 32 }) return Result<Guid>.Invalid("The GitHub App id is longer than 32 characters.");
         if (appId is not null && appId.Any(c => char.IsWhiteSpace(c) || char.IsControl(c)))
@@ -205,16 +236,25 @@ public sealed class SourceHostService(
             return Result<Guid>.Invalid("The GitHub App private key should be the .pem file GitHub generated, starting with -----BEGIN.");
 
         var hasKey = newKey is not null || (githubKind && host?.GitHubAppPrivateKeyProtected is { Length: > 0 });
+        // A token belongs to the server software it was issued by: a host whose kind changes (only
+        // possible while no project links to it) drops it, like a GitHub App's key.
+        var keepToken = statusKind && !draft.ClearStatusToken && !kindChanged
+                        && host?.StatusCredentialProtected is { Length: > 0 };
+        var hasToken = newToken is not null || keepToken;
         // TFND-23's rule, now per host: enabling checks without credentials would mean an operator
         // watching for check runs that can never appear — indistinguishable from ones that passed.
         if (statusEnabled && githubKind && (appId is null || !hasKey))
             return Result<Guid>.Invalid("GitHub checks need an App id and a private key before they can be enabled.");
+        // TFND-309: the same rule for a commit status, whose credential is the token.
+        if (statusEnabled && statusKind && !hasToken)
+            return Result<Guid>.Invalid("Commit statuses need a status token before they can be enabled.");
         if (statusEnabled && apiBase is null)
             return Result<Guid>.Invalid("Checks need the host's API address.");
 
         var created = host is null;
         var before = host is null ? null : Describe(host);
         var hadKey = host?.GitHubAppPrivateKeyProtected is { Length: > 0 };
+        var hadToken = host?.StatusCredentialProtected is { Length: > 0 };
         var wasEnabled = host?.Enabled;
         if (host is null)
         {
@@ -240,9 +280,24 @@ public sealed class SourceHostService(
         // key ring that decrypts it.
         else if (newKey is not null)
             host.GitHubAppPrivateKeyProtected = protector.Protect(ProviderSecretProtector.GitHubAppPurpose, newKey);
+        // TFND-309: the status token, protected here for the same reason, under its own purpose.
+        if (newToken is not null)
+            host.StatusCredentialProtected = protector.Protect(ProviderSecretProtector.StatusTokenPurpose, newToken);
+        else if (!keepToken)
+            host.StatusCredentialProtected = null;
         host.UpdatedAt = DateTimeOffset.UtcNow;
 
-        var after = Describe(host) + (newKey is null ? "" : hadKey ? " — GitHub App key rotated" : " — GitHub App key set");
+        // Whether a credential was set, rotated or removed, never anything derived from it. A token
+        // replaced by an identical one still reads "rotated": the service never compares plaintexts.
+        var tokenChange = (newToken is not null, hadToken, host.StatusCredentialProtected is null) switch
+        {
+            (true, true, _) => " — status token rotated",
+            (true, false, _) => " — status token set",
+            (false, true, true) => " — status token removed",
+            _ => "",
+        };
+        var after = Describe(host) + (newKey is null ? "" : hadKey ? " — GitHub App key rotated" : " — GitHub App key set")
+                    + tokenChange;
         var toggled = wasEnabled is { } was && was != host.Enabled
             ? $"{host.Name} {(host.Enabled ? "ENABLED" : "DISABLED")}"
             : null;
@@ -321,6 +376,7 @@ public sealed class SourceHostService(
         + (h.GitHubAppId is null ? "" : $"; GitHub App {h.GitHubAppId}")
         // Whether a key is stored, never anything derived from it.
         + (h.GitHubAppPrivateKeyProtected is { Length: > 0 } ? ", key stored" : "")
+        + (h.StatusCredentialProtected is { Length: > 0 } ? "; status token stored" : "")
         + (h.StatusEnabled ? $"; checks ON as \"{h.StatusName}\""
            : h.StatusName != SourceHost.DefaultStatusName ? $"; checks off, named \"{h.StatusName}\"" : "")
         + ")";
@@ -330,6 +386,12 @@ public sealed class SourceHostService(
     // object for no gain. This catches the common mistake — pasting the App's client secret or its id.
     private static bool LooksLikePem(string key) =>
         key.StartsWith("-----BEGIN", StringComparison.Ordinal) && key.Contains("PRIVATE KEY-----", StringComparison.Ordinal);
+
+    /// <summary>
+    /// The longest status token accepted. Every vendor's is far shorter (Forgejo's are 40 hex characters,
+    /// Azure DevOps PATs 52 or 84); the bound only keeps a pasted file out of the column.
+    /// </summary>
+    public const int MaxStatusToken = 512;
 
     private static string? Blank(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
 }

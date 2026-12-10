@@ -12,8 +12,13 @@ public class GitHubEnterpriseRulesTests
     [InlineData(SourceHostKind.GitHub, "https://github.com", "https://api.github.com/")]
     [InlineData(SourceHostKind.GitHubEnterprise, "https://ghe.corp.test", "https://ghe.corp.test/api/v3/")]
     [InlineData(SourceHostKind.GitHubEnterprise, "https://corp.test/github/", "https://corp.test/github/api/v3/")]
-    [InlineData(SourceHostKind.Forgejo, "http://git.home.local", null)]
-    [InlineData(SourceHostKind.GitLab, "https://gitlab.corp.test", null)]
+    // TFND-309: the four commit-status kinds' documented REST roots. Generic has no API.
+    [InlineData(SourceHostKind.Forgejo, "http://git.home.local", "http://git.home.local/api/v1/")]
+    [InlineData(SourceHostKind.GitLab, "https://gitlab.corp.test", "https://gitlab.corp.test/api/v4/")]
+    [InlineData(SourceHostKind.GitLab, "https://corp.test/gitlab/", "https://corp.test/gitlab/api/v4/")]
+    [InlineData(SourceHostKind.AzureDevOps, "https://dev.azure.com", "https://dev.azure.com/")]
+    [InlineData(SourceHostKind.AzureDevOps, "https://ado.corp.test/tfs", "https://ado.corp.test/tfs/")]
+    [InlineData(SourceHostKind.BitbucketDataCenter, "https://bitbucket.corp.test", "https://bitbucket.corp.test/rest/")]
     [InlineData(SourceHostKind.Generic, "https://cgit.corp.test", null)]
     public void Each_kind_has_its_default_api_address(SourceHostKind kind, string web, string? expected) =>
         Assert.Equal(expected, SourceHostApi.DefaultFor(kind, web));

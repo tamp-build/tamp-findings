@@ -428,6 +428,8 @@ public sealed class FindingsDbContext(DbContextOptions<FindingsDbContext> option
             e.Property(x => x.StatusName).HasMaxLength(128).IsRequired();
             e.Property(x => x.GitHubAppId).HasMaxLength(32);
             e.Property(x => x.GitHubAppPrivateKeyProtected).HasColumnType("text");
+            // TFND-309: the commit-status token, ciphertext only.
+            e.Property(x => x.StatusCredentialProtected).HasColumnType("text");
         });
 
         b.Entity<PendingApproval>(e =>

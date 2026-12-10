@@ -234,6 +234,10 @@ public static class AuditActions
     public const string ProjectSourceRepositoryChanged = "project.source_repository_changed";
 
     // Other.
+    // TFND-309: a commit status written to a Forgejo, GitLab, Azure DevOps or Bitbucket Data Center host,
+    // or the attempt that failed. Something leaving the building, like "github.check_published".
+    public const string CommitStatusPublished = "commit_status.published";
+    public const string CommitStatusFailed = "commit_status.failed";
     public const string AttestationExported = "attestation.exported";
     public const string AttestationSigned = "attestation.signed";
 
