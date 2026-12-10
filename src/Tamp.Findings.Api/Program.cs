@@ -134,6 +134,9 @@ builder.Services.AddScoped<Tamp.Findings.Api.Services.KevFeedSyncService>();
 builder.Services.AddHostedService<Tamp.Findings.Api.Services.KevFeedSyncWorker>();
 builder.Services.AddScoped<Tamp.Findings.Api.Services.MaliciousPackageFeedSyncService>();
 builder.Services.AddHostedService<Tamp.Findings.Api.Services.MaliciousPackageFeedSyncWorker>();   // TFND-211
+// TFND-304: re-derives the stored project statuses — hourly for the verdicts that move with the
+// clock (SBOM age, POA&M due dates), and on demand for writers whose change reaches many projects.
+builder.Services.AddHostedService<Tamp.Findings.Api.Services.ProjectStatusRefreshWorker>();
 
 // TFND-149 / ADR 0004 §3.3: the gate-enforcement lock is sourced from
 // deployment CONFIG, not the database. When the platform team locks it here it

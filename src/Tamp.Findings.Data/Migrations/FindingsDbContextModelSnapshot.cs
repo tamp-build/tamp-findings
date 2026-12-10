@@ -2925,6 +2925,72 @@ namespace Tamp.Findings.Data.Migrations
                     b.ToTable("ScoreSnapshots");
                 });
 
+            modelBuilder.Entity("Tamp.Findings.Domain.Entities.StoredProjectStatus", b =>
+                {
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Band")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.PrimitiveCollection<string>("BlockingGateKeys")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<string>("CommitSha")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<Guid?>("ComponentVersionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("ComputedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<double?>("DeltaPoints")
+                        .HasColumnType("double precision");
+
+                    b.Property<List<ProjectStatusGate>>("Gates")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<string>("InputsFingerprint")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset?>("LastBuildAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("PolicyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("PolicyName")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<double?>("PriorScore")
+                        .HasColumnType("double precision");
+
+                    b.Property<double?>("Score")
+                        .HasColumnType("double precision");
+
+                    b.Property<string>("Verdict")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<string>("VersionString")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.HasKey("ProjectId");
+
+                    b.ToTable("ProjectStatuses");
+                });
+
             modelBuilder.Entity("Tamp.Findings.Domain.Entities.Suppression", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3741,6 +3807,15 @@ namespace Tamp.Findings.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("ComponentVersion");
+                });
+
+            modelBuilder.Entity("Tamp.Findings.Domain.Entities.StoredProjectStatus", b =>
+                {
+                    b.HasOne("Tamp.Findings.Domain.Entities.Project", null)
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Tamp.Findings.Domain.Entities.TestCaseResult", b =>

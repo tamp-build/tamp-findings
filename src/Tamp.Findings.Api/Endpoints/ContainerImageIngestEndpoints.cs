@@ -34,7 +34,8 @@ public static class ContainerImageIngestEndpoints
     }
 
     private static async Task<IResult> IngestAsync(
-        ContainerImageIngestRequest req, HttpContext ctx, FindingsDbContext db, AuditLog audit, CancellationToken ct)
+        ContainerImageIngestRequest req, HttpContext ctx, FindingsDbContext db, AuditLog audit,
+        Tamp.Findings.Application.Projects.ScoreSnapshotService snapshots, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(req.Client)) return Results.BadRequest("client required");
         if (string.IsNullOrWhiteSpace(req.Project)) return Results.BadRequest("project required");
@@ -97,6 +98,9 @@ public static class ContainerImageIngestEndpoints
         await IngestAudit.RecordAsync(audit, db, token, version!.Id,
             $"container-image: {req.Reference} — {req.Project}@{req.Version}", ct);
         await db.SaveChangesAsync(ct);
+        // The base image's age is scored and gated (baseImageAge), so the image moves both the
+        // build's snapshot and the project's stored status (TFND-304) — like every other ingest.
+        await snapshots.RecordForBuildAsync(version!.Id, ct);
 
         return Results.Ok(new ContainerImageIngestResponse(
             version!.Id, image.Id, image.BaseImageAgeInDays, note, ResolvedBuild.From(version)));

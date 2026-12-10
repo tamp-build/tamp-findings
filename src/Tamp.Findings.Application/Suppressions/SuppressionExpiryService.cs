@@ -32,15 +32,17 @@ public sealed class SuppressionExpiryService
     private readonly AuditLog _audit;
     private readonly ILogger<SuppressionExpiryService> _log;
     private readonly Projects.ScoreSnapshotService _snapshots;
+    private readonly Projects.ProjectStatusService _status;
 
     public SuppressionExpiryService(
         FindingsDbContext db, AuditLog audit, ILogger<SuppressionExpiryService> log,
-        Projects.ScoreSnapshotService snapshots)
+        Projects.ScoreSnapshotService snapshots, Projects.ProjectStatusService status)
     {
         _db = db;
         _audit = audit;
         _log = log;
         _snapshots = snapshots;
+        _status = status;
     }
 
     /// <summary>
@@ -148,8 +150,17 @@ public sealed class SuppressionExpiryService
         // The score moved with nobody touching the project: re-freeze each affected project's
         // newest reopened build (TFND-176 snapshots) so the portfolio and the trend move too,
         // the way a person's verdict re-freezes it. Older builds keep the score they had then.
-        foreach (var p in touched.Where(t => t.Sha is not null).GroupBy(t => t.ProjectId))
-            await _snapshots.RecordForCommitAsync(p.Key, p.MaxBy(t => t.At).Sha!, ct);
+        //
+        // Recording the snapshot also re-derives the project's stored status (TFND-304). A project
+        // whose reopened findings sit only on builds with no commit sha gets no snapshot, but its
+        // verdict moved all the same, so its status is refreshed directly.
+        foreach (var p in touched.GroupBy(t => t.ProjectId))
+        {
+            // MaxBy over value tuples throws on an empty sequence rather than returning default.
+            var withSha = p.Where(t => t.Sha is not null).ToList();
+            if (withSha.Count > 0) await _snapshots.RecordForCommitAsync(p.Key, withSha.MaxBy(t => t.At).Sha!, ct);
+            else await _status.ProjectChangedAsync(p.Key, ct);
+        }
 
         // Information, not debug. Findings reappearing without anyone acting is
         // surprising if you do not know why, and this is the line that explains

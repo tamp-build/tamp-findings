@@ -47,7 +47,8 @@ public sealed record RulesPushResult(int Upserted, int Retired, int Active, IRea
 /// is no longer active+Reviewed (TFND-196). Carried out so the ingest surface can audit it.</summary>
 public sealed record SupersededPoamRef(Guid PoamId, string MandateId, string Reason);
 
-public sealed class ConformanceRulesService(FindingsDbContext db, CapabilityEvaluator capabilities, AuditLog audit)
+public sealed class ConformanceRulesService(FindingsDbContext db, CapabilityEvaluator capabilities, AuditLog audit,
+    Projects.ProjectStatusService statuses)
 {
     // Human review of a conformance rule (TFND-194 / ADR 0006 §, ADR 0012 §4). Promoting a
     // rule Draft→Reviewed is what lets its verdict block a build (TFND-191) or raise a mandate
@@ -69,6 +70,8 @@ public sealed class ConformanceRulesService(FindingsDbContext db, CapabilityEval
         audit.Record(actor, "conformance_rule.reviewed", AuditClass.Risk, scope,
             subjectId: rule.Id, subjectKind: nameof(ConformanceRule), detail: $"{adrRef}/{ruleId} → {status}");
         await db.SaveChangesAsync(ct);
+        // TFND-304: only a Reviewed rule's verdict can block, so review moves the gate.
+        await statuses.ProjectChangedAsync(projectId, ct);
         return Result<Guid>.Ok(rule.Id);
     }
 
@@ -92,6 +95,7 @@ public sealed class ConformanceRulesService(FindingsDbContext db, CapabilityEval
                 subjectId: projectId, subjectKind: nameof(ConformanceRule),
                 detail: $"promoted {drafts.Count} rule(s){(adrRef is { Length: > 0 } ? " in " + adrRef : "")} to Reviewed");
             await db.SaveChangesAsync(ct);
+            await statuses.ProjectChangedAsync(projectId, ct);   // TFND-304
         }
         return Result<int>.Ok(drafts.Count);
     }
@@ -173,6 +177,8 @@ public sealed class ConformanceRulesService(FindingsDbContext db, CapabilityEval
         var superseded = await SupersedeOrphanedMandatePoamsAsync(projectId, coveredMandates, generation.GenerationSha, now, ct);
 
         await db.SaveChangesAsync(ct);
+        // TFND-304: a push can demote a reviewed rule to Draft or retire it, and supersede POA&Ms.
+        await statuses.ProjectChangedAsync(projectId, ct);
         var active = await db.ConformanceRules.CountAsync(r => r.ProjectId == projectId && r.RetiredAt == null, ct);
         return new RulesPushResult(upserted, retired, active, superseded);
     }

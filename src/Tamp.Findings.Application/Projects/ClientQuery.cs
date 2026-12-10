@@ -24,12 +24,15 @@ public sealed class ClientQuery
     private readonly FindingsDbContext _db;
     private readonly CapabilityEvaluator _capabilities;
     private readonly AuditLog _audit;
+    private readonly ProjectStatusRefreshQueue _statuses;
 
-    public ClientQuery(FindingsDbContext db, CapabilityEvaluator capabilities, AuditLog audit)
+    public ClientQuery(FindingsDbContext db, CapabilityEvaluator capabilities, AuditLog audit,
+        ProjectStatusRefreshQueue statuses)
     {
         _db = db;
         _capabilities = capabilities;
         _audit = audit;
+        _statuses = statuses;
     }
 
     /// <summary>
@@ -168,6 +171,8 @@ public sealed class ClientQuery
                     : $"{client.Name} updated");
 
         await _db.SaveChangesAsync(ct);
+        // TFND-304: every project without its own policy rescores under the new default.
+        if (policyChanged) _statuses.Client(client.Id);
         return Result<bool>.Ok(true);
     }
 }

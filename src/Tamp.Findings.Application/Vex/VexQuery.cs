@@ -22,12 +22,15 @@ public sealed class VexQuery
     private readonly FindingsDbContext _db;
     private readonly CapabilityEvaluator _capabilities;
     private readonly AuditLog _audit;
+    private readonly Projects.ProjectStatusService _status;
 
-    public VexQuery(FindingsDbContext db, CapabilityEvaluator capabilities, AuditLog audit)
+    public VexQuery(FindingsDbContext db, CapabilityEvaluator capabilities, AuditLog audit,
+        Projects.ProjectStatusService status)
     {
         _db = db;
         _capabilities = capabilities;
         _audit = audit;
+        _status = status;
     }
 
     public async Task<IReadOnlyList<VexRow>> ListAsync(
@@ -75,7 +78,7 @@ public sealed class VexQuery
 
     public async Task<Result<Guid>> SaveAsync(
         Principal actor, ScopeTarget scope, Guid projectId, Guid? id, VexDraft draft,
-        CancellationToken ct = default)
+        CancellationToken ct = default, bool refreshStatus = true)
     {
         // Authoring and publishing are separate capabilities: Lead Dev drafts,
         // InfoSec publishes. A statement that actually relieves a CVE is a
@@ -142,6 +145,9 @@ public sealed class VexQuery
                   + (statement.Justification is { } j and not VexJustification.None ? $" ({j})" : ""));
 
         await _db.SaveChangesAsync(ct);
+        // TFND-304: a statement takes a CVE out of (or puts it back into) the counts the score and
+        // the CVE/KEV gates read. A bulk import passes false and refreshes once at the end.
+        if (refreshStatus) await _status.ProjectChangedAsync(projectId, ct);
         return Result<Guid>.Ok(statement.Id);
     }
 
@@ -171,6 +177,7 @@ public sealed class VexQuery
             detail: $"{statement.AdvisoryId} on {statement.Purl}");
 
         await _db.SaveChangesAsync(ct);
+        await _status.ProjectChangedAsync(projectId, ct);   // TFND-304
         return Result<bool>.Ok(true);
     }
 

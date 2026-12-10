@@ -36,6 +36,7 @@ public static class ConformanceIngestEndpoints
         ConformanceIngestService ingest,
         Tamp.Findings.Application.Zt.MandatePoamReconciler mandatePoams,
         AuditLog audit,
+        Tamp.Findings.Application.Projects.ProjectStatusService status,
         CancellationToken ct)
     {
         var token = IngestAuthFilter.CurrentToken(ctx);
@@ -78,6 +79,10 @@ public static class ConformanceIngestEndpoints
             new ScopeTarget(token.ClientId, token.Scope == IngestTokenScope.Project ? token.ProjectId : null),
             detail: $"conformance: {result.Accepted} accepted, {result.Skipped} skipped across {result.Builds.Count} build(s); {poamsRaised} mandate POA&M(s) raised");
         await db.SaveChangesAsync(ct);
+
+        // TFND-304: conformance verdicts feed the adrConformance gate, and the mandate POA&Ms
+        // just raised feed poamPastDue. A client-scoped token can reach many projects.
+        if (result.Accepted > 0) await status.ProjectsChangedAsync(candidateProjectIds, ct);
 
         return Results.Ok(new ConformanceIngestResponse(result.Accepted, result.Skipped, result.Builds));
     }

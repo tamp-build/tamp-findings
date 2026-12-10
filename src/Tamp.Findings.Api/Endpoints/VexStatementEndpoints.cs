@@ -146,11 +146,23 @@ public static class VexStatementEndpoints
     // way around the per-statement rules.
     private static async Task<IResult> IngestCycloneDxAsync(
         Guid projectId, HttpRequest httpReq, HttpContext ctx, FindingsDbContext db,
-        PrincipalResolver principals, VexQuery vex, CancellationToken ct)
+        PrincipalResolver principals, VexQuery vex,
+        Tamp.Findings.Application.Projects.ProjectStatusService status, CancellationToken ct)
     {
         var (actor, scope, deny) = await EndpointActor.ForProjectAsync(ctx, db, principals, projectId, ct);
         if (deny is not null) return deny;
 
+        // TFND-304: one status refresh for the whole document, after the last statement — even
+        // when a denial aborts it part-way, because the statements before it are committed.
+        try { return await ImportCycloneDxAsync(projectId, httpReq, db, actor!, scope, vex, ct); }
+        finally { await status.ProjectChangedAsync(projectId, ct); }
+    }
+
+    private static async Task<IResult> ImportCycloneDxAsync(
+        Guid projectId, HttpRequest httpReq, FindingsDbContext db,
+        Tamp.Findings.Application.Authorization.Principal actor, Tamp.Findings.Application.Authorization.ScopeTarget scope,
+        VexQuery vex, CancellationToken ct)
+    {
         JsonDocument doc;
         try { doc = await JsonDocument.ParseAsync(httpReq.Body, cancellationToken: ct); }
         catch (JsonException ex) { return Results.BadRequest("invalid JSON: " + ex.Message); }
@@ -206,7 +218,7 @@ public static class VexStatementEndpoints
                     Guid? existingId = idByKey.TryGetValue(key, out var eid) ? eid : null;
                     var draft = new VexDraft(advisoryId!, bare, ver, status, justification, impact, null);
 
-                    var r = await vex.SaveAsync(actor!, scope, projectId, existingId, draft, ct);
+                    var r = await vex.SaveAsync(actor, scope, projectId, existingId, draft, ct, refreshStatus: false);
                     if (!r.Success)
                     {
                         // A capability denial aborts the whole import — the actor

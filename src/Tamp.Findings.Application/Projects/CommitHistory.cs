@@ -73,6 +73,40 @@ public static class CommitHistory
     }
 
     /// <summary>
+    /// <see cref="CanonicalCommitsAsync"/> for many projects in ONE query (TFND-304), without the
+    /// per-commit build ids (the portfolio plots scores, not coverage). Same definition of a
+    /// canonical commit with evidence, same dating by first ingest, same window, the same
+    /// <see cref="MaxCommits"/> bound applied per project. Projects with no commit in the window
+    /// are absent from the result.
+    /// </summary>
+    public static async Task<IReadOnlyDictionary<Guid, (IReadOnlyList<(string CommitSha, DateTimeOffset BuiltAt)> Commits, bool Truncated)>>
+        CanonicalCommitHeadsAsync(FindingsDbContext db, IReadOnlyCollection<Guid> projectIds, DateTimeOffset since, CancellationToken ct = default)
+    {
+        var ids = projectIds.ToArray();
+        var canonical = db.ComponentVersions.AsNoTracking()
+            .Where(cv => ids.Contains(cv.ProjectId) && cv.CommitSha != null
+                && cv.PullRequestRef == null
+                && (cv.BranchName == null || cv.BranchName == "main" || cv.BranchName == "master"));
+        // Evidence per (project, commit) — a sha is only unique within a project.
+        var evidenced = canonical.Evidenced();
+        var heads = await canonical
+            .Where(cv => evidenced.Any(e => e.ProjectId == cv.ProjectId && e.CommitSha == cv.CommitSha))
+            .GroupBy(cv => new { cv.ProjectId, Sha = cv.CommitSha! })
+            .Select(g => new { g.Key.ProjectId, g.Key.Sha, BuiltAt = g.Min(cv => cv.CreatedAt) })
+            .Where(x => x.BuiltAt >= since)
+            .ToListAsync(ct);
+
+        return heads
+            .GroupBy(h => h.ProjectId)
+            .ToDictionary(g => g.Key, g =>
+            {
+                var newest = g.OrderByDescending(h => h.BuiltAt).ToList();
+                return ((IReadOnlyList<(string, DateTimeOffset)>)newest.Take(MaxCommits).Select(h => (h.Sha, h.BuiltAt)).ToArray(),
+                        newest.Count > MaxCommits);
+            });
+    }
+
+    /// <summary>
     /// When each canonical commit since <paramref name="since"/> was first
     /// ingested, plus the project's first canonical ingest ever — the inputs to
     /// the hub's activity heatmap (TFND-268). Times only and uncapped: a year of

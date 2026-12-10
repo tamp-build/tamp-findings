@@ -12,27 +12,42 @@ namespace Tamp.Findings.Application.Projects;
 /// The portfolio trend and per-build history then read the score back instead of recomputing a
 /// full RiskInputs + scorer pass per point on every view.
 ///
-/// Scores the WHOLE commit (all its component versions), exactly as PortfolioQuery/ProjectHubQuery
+/// Scores the WHOLE commit (all its component versions), exactly as the hub and the gate
 /// do, so the stored score matches what a live read would compute.
+///
+/// It is also the project-status hook for evidence (TFND-304): every caller here is a writer whose
+/// change can move the project's verdict — each ingest endpoint, triage, the suppression-expiry
+/// sweep — so after the snapshot it re-derives the project's stored status
+/// (<see cref="ProjectStatusService.ProjectChangedAsync"/>). One hook, not one per endpoint.
 /// </summary>
 public sealed class ScoreSnapshotService(FindingsDbContext db, RiskInputsBuilder inputs, Risk.ScoringPolicyResolver scoring,
-    BuildUpdateNotifier notifier)
+    BuildUpdateNotifier notifier, ProjectStatusService status)
 {
-    /// <summary>Snapshot the build a component version belongs to. The uniform ingest hook —
-    /// each ingest endpoint has a resolved CV in hand. No-ops when the build has no commit sha.</summary>
+    /// <summary>Snapshot the build a component version belongs to, and refresh the project's stored
+    /// status. The uniform ingest hook — each ingest endpoint has a resolved CV in hand. The snapshot
+    /// is skipped when the build has no commit sha; the status refresh is not, because such a build
+    /// can still be the one the gate judges.</summary>
     public async Task RecordForBuildAsync(Guid componentVersionId, CancellationToken ct = default)
     {
         var cv = await db.ComponentVersions.AsNoTracking()
             .Where(v => v.Id == componentVersionId)
             .Select(v => new { v.CommitSha, ProjectId = v.ProjectId })
             .FirstOrDefaultAsync(ct);
-        if (cv is null || string.IsNullOrWhiteSpace(cv.CommitSha)) return;
+        if (cv is null) return;
+        if (string.IsNullOrWhiteSpace(cv.CommitSha))
+        {
+            await status.ProjectChangedAsync(cv.ProjectId, ct);
+            return;
+        }
         await RecordForCommitAsync(cv.ProjectId, cv.CommitSha!, ct);
     }
 
     public async Task RecordForCommitAsync(Guid projectId, string commitSha, CancellationToken ct = default)
     {
-        if (await UpsertAsync(projectId, commitSha, ct) is not null) notifier.Publish(projectId);
+        var snapshot = await UpsertAsync(projectId, commitSha, ct);
+        // Status before the announcement, so anything that reacts to "new build" reads the new verdict.
+        await status.ProjectChangedAsync(projectId, ct);
+        if (snapshot is not null) notifier.Publish(projectId);
     }
 
     /// <summary>

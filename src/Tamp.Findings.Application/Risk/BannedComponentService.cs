@@ -14,7 +14,8 @@ namespace Tamp.Findings.Application.Risk;
 /// maintained by the sync service; this is the hand-authored half. Changing the list changes what every
 /// project's SBOM is judged against, so it is gated like policy weights and audited as a Risk action.
 /// </summary>
-public sealed class BannedComponentService(FindingsDbContext db, CapabilityEvaluator capabilities, AuditLog audit)
+public sealed class BannedComponentService(FindingsDbContext db, CapabilityEvaluator capabilities, AuditLog audit,
+    Projects.ProjectStatusRefreshQueue statuses)
 {
     public const string ManualSource = "manual";
 
@@ -60,6 +61,7 @@ public sealed class BannedComponentService(FindingsDbContext db, CapabilityEvalu
         audit.Record(actor, "banned_component.added", AuditClass.Risk, ScopeTarget.Instance,
             subjectKind: nameof(BannedComponent), detail: $"{key} ({(vers.Count == 0 ? "all versions" : string.Join(", ", vers))}): {existing.Reason}");
         await db.SaveChangesAsync(ct);
+        statuses.All();   // TFND-304: the banned-component gate, estate-wide
         return Result<BannedComponent>.Ok(existing);
     }
 
@@ -79,6 +81,7 @@ public sealed class BannedComponentService(FindingsDbContext db, CapabilityEvalu
         audit.Record(actor, "banned_component.removed", AuditClass.Risk, ScopeTarget.Instance,
             subjectKind: nameof(BannedComponent), detail: $"{row.Purl} ({row.Source}{(row.SourceId is null ? "" : " " + row.SourceId)})");
         await db.SaveChangesAsync(ct);
+        statuses.All();   // TFND-304: the banned-component gate, estate-wide
         return Result<bool>.Ok(true);
     }
 }

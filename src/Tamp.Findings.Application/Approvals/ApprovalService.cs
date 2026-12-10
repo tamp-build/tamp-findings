@@ -29,14 +29,16 @@ public sealed class ApprovalService
     private readonly CapabilityEvaluator _capabilities;
     private readonly AuditLog _audit;
     private readonly IReadOnlyDictionary<ApprovalKind, IApprovalEffect> _effects;
+    private readonly Projects.ProjectStatusService _status;
 
     public ApprovalService(
         FindingsDbContext db, CapabilityEvaluator capabilities, AuditLog audit,
-        IEnumerable<IApprovalEffect> effects)
+        IEnumerable<IApprovalEffect> effects, Projects.ProjectStatusService status)
     {
         _db = db;
         _capabilities = capabilities;
         _audit = audit;
+        _status = status;
         // One effect per kind. A duplicate registration is a wiring bug, not a
         // runtime choice, so let the dictionary throw rather than pick a winner.
         _effects = effects.ToDictionary(e => e.Kind);
@@ -174,10 +176,23 @@ public sealed class ApprovalService
         // single SaveChanges below, so the approval and its effect (a POA&M
         // moving to Risk accepted, say) commit together or not at all. A
         // rejection has no effect to apply — nobody said yes.
-        if (approve && _effects.TryGetValue(approval.Kind, out var effect))
+        var effect = approve ? _effects.GetValueOrDefault(approval.Kind) : null;
+        if (effect is not null)
             await effect.ApplyAsync(approval, actor, ct);
 
         await _db.SaveChangesAsync(ct);
+
+        // TFND-304: an applied effect can move a verdict — a POA&M accepted or re-dated, a VEX
+        // statement or staleness exemption published, a control downgraded, a client's template
+        // switched or a template loosened. One hook for every effect, AFTER the commit, at the
+        // approval's own scope: a project's approval refreshes it now; a client's or an
+        // instance-wide one (a template) is queued for the worker.
+        if (effect is not null)
+        {
+            if (approval.ProjectId is { } pid) await _status.ProjectChangedAsync(pid, ct);
+            else if (approval.ClientId is { } cid) _status.ClientChanged(cid);
+            else _status.EverythingChanged();
+        }
         return Result<ApprovalState>.Ok(approval.State);
     }
 

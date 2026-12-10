@@ -28,13 +28,19 @@ public sealed class PoamService
         FindingsDbContext db,
         CapabilityEvaluator capabilities,
         AuditLog audit,
-        Compliance.ControlCatalogQuery catalog)
+        Compliance.ControlCatalogQuery catalog,
+        Projects.ProjectStatusService status)
     {
         _db = db;
         _capabilities = capabilities;
         _audit = audit;
         _catalog = catalog;
+        _status = status;
     }
+
+    // TFND-304: every write here moves the poamPastDue gate (an item opening, closing, being
+    // accepted, or its due date moving), so each refreshes the project's stored status.
+    private readonly Projects.ProjectStatusService _status;
 
     public async Task<Result<Guid>> CreateAsync(
         Principal actor, ScopeTarget scope, Guid projectId, PoamDraft draft, CancellationToken ct = default)
@@ -73,6 +79,7 @@ public sealed class PoamService
             subjectId: item.Id, subjectKind: nameof(PoamItem), detail: item.Title);
 
         await _db.SaveChangesAsync(ct);
+        await _status.ProjectChangedAsync(projectId, ct);
         return Result<Guid>.Ok(item.Id);
     }
 
@@ -113,6 +120,7 @@ public sealed class PoamService
             subjectId: item.Id, subjectKind: nameof(PoamItem), detail: item.Title);
 
         await _db.SaveChangesAsync(ct);
+        await _status.ProjectChangedAsync(projectId, ct);
         return Result<Guid>.Ok(item.Id);
     }
 
@@ -172,6 +180,7 @@ public sealed class PoamService
             detail: $"{item.Title}: {previous} → {target}");
 
         await _db.SaveChangesAsync(ct);
+        await _status.ProjectChangedAsync(projectId, ct);
         return Result<PoamStatus>.Ok(target);
     }
 
@@ -234,6 +243,7 @@ public sealed class PoamService
             detail: $"{item.Title}: {previous} → RiskAccepted — self-accepted and signed by {signature}");
 
         await _db.SaveChangesAsync(ct);
+        await _status.ProjectChangedAsync(projectId, ct);
         return Result<PoamStatus>.Ok(PoamStatus.RiskAccepted);
     }
 
@@ -269,6 +279,7 @@ public sealed class PoamService
             detail: $"{item.Title}: {Show(previous)} → {Show(newDate)} — {reason}");
 
         await _db.SaveChangesAsync(ct);
+        await _status.ProjectChangedAsync(projectId, ct);
         return Result<DateTimeOffset>.Ok(newDate);
     }
 
@@ -298,6 +309,7 @@ public sealed class PoamService
             detail: $"{item.Title} (status {item.Status}, opened {Show(item.CreatedAt)})");
 
         await _db.SaveChangesAsync(ct);
+        await _status.ProjectChangedAsync(projectId, ct);
         return Result<bool>.Ok(true);
     }
 

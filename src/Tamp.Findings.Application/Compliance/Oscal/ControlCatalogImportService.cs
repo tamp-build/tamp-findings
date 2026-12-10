@@ -45,7 +45,8 @@ public sealed class ControlCatalogImportService(
     FindingsDbContext db,
     OscalImportService oscal,
     CapabilityEvaluator capabilities,
-    AuditLog audit)
+    AuditLog audit,
+    Projects.ProjectStatusRefreshQueue statuses)
 {
     /// <summary>
     /// Refuse anything larger than this. The import buffers the whole upload in memory —
@@ -165,6 +166,7 @@ public sealed class ControlCatalogImportService(
         }
 
         await db.SaveChangesAsync(ct);
+        statuses.All();   // TFND-304: the no-unmapped meta-gate reads the current catalog
         return Result<CatalogImportOutcome>.Ok(outcome);
     }
 

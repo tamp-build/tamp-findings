@@ -105,6 +105,13 @@ public class PageBPortfolioSortTests : IDisposable
         var never = NewProject($"a-never-{suffix}");
 
         await db.SaveChangesAsync();
+
+        // Seeded straight into the database, past the writer hooks that would have stored each
+        // project's status (TFND-304), so store them the way the worker would. The page loads the
+        // whole shared database, and only re-derives a few missing rows per view itself.
+        await scope.ServiceProvider.GetRequiredService<Tamp.Findings.Application.Projects.ProjectStatusSweeper>()
+            .RunAsync(new Tamp.Findings.Application.Projects.ProjectStatusRefreshRequest(
+                false, [worst.Id, tieB.Id, tieA.Id, never.Id], []));
         return new Seeded(client.Name, worst.Name, tieA.Name, tieB.Name, never.Name);
     }
 

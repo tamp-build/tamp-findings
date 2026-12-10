@@ -13,7 +13,8 @@ namespace Tamp.Findings.Api.Services;
 public sealed class KevFeedSyncService(
     IHttpClientFactory httpClientFactory,
     FindingsDbContext db,
-    ILogger<KevFeedSyncService> log)
+    ILogger<KevFeedSyncService> log,
+    Tamp.Findings.Application.Projects.ProjectStatusRefreshQueue statuses)
 {
     public const string FeedUrl = "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json";
 
@@ -90,6 +91,8 @@ public sealed class KevFeedSyncService(
         // not "this CVE is no longer dangerous." Keeping the historic
         // row lets the dashboard explain the disappearance.
         await db.SaveChangesAsync(ct);
+        // TFND-304: a newly listed CVE can fail the kevExposure gate on any project carrying it.
+        if (inserted > 0) statuses.All();
         log.LogInformation("KEV sync OK — {Inserted} inserted, {Updated} updated, total now {Total}",
             inserted, updated, existing.Count + inserted);
         return new KevSyncResult(true, inserted, updated, null);

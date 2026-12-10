@@ -41,12 +41,15 @@ public sealed class RetentionService
     private readonly FindingsDbContext _db;
     private readonly AuditLog _audit;
     private readonly ILogger<RetentionService> _log;
+    private readonly Projects.ProjectStatusRefreshQueue _statuses;
 
-    public RetentionService(FindingsDbContext db, AuditLog audit, ILogger<RetentionService> log)
+    public RetentionService(FindingsDbContext db, AuditLog audit, ILogger<RetentionService> log,
+        Projects.ProjectStatusRefreshQueue statuses)
     {
         _db = db;
         _audit = audit;
         _log = log;
+        _statuses = statuses;
     }
 
     public async Task<RetentionOutcome> SweepAsync(DateTimeOffset asOf, CancellationToken ct = default)
@@ -83,6 +86,8 @@ public sealed class RetentionService
                   + "evidence still refers to.");
 
         await _db.SaveChangesAsync(ct);
+        // TFND-304: a purged build or finding can be what a stored verdict was about.
+        _statuses.All();
 
         _log.LogInformation(
             "Retention swept: deleted {Findings} finding(s) and {Builds} build(s); "

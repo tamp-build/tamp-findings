@@ -26,7 +26,8 @@ public static class ScanUsageIngestEndpoints
         return app;
     }
 
-    private static async Task<IResult> IngestAsync(ScanUsageIngestRequest req, HttpContext ctx, FindingsDbContext db, AuditLog audit, CancellationToken ct)
+    private static async Task<IResult> IngestAsync(ScanUsageIngestRequest req, HttpContext ctx, FindingsDbContext db, AuditLog audit,
+        Tamp.Findings.Application.Projects.ProjectStatusService status, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(req.Client)) return Results.BadRequest("client required");
         if (string.IsNullOrWhiteSpace(req.Project)) return Results.BadRequest("project required");
@@ -67,6 +68,10 @@ public static class ScanUsageIngestEndpoints
         await IngestAudit.RecordAsync(audit, db, token, version.Id,
             $"scan-usage: {count} observations — {req.Project}@{req.Version}", ct);
         await db.SaveChangesAsync(ct);
+        // TFND-304: usage alone never makes a build (TFND-299), so this should not move the
+        // verdict — refreshed anyway, because whether the build is TelemetryOnly is exactly
+        // what decides which commit the verdict is about, and it is cheap.
+        await status.ProjectChangedAsync(project!.Id, ct);
 
         return Results.Ok(new ScanUsageIngestResponse(version.Id, count, ResolvedBuild.From(version)));
     }
