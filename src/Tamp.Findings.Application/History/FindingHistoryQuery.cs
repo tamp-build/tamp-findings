@@ -545,11 +545,11 @@ public sealed class FindingHistoryQuery(FindingsDbContext db)
         var excluded = await CategoryFindingsQuery.Family(category, db.Findings.AsNoTracking()
                 .Where(f => newest.Contains(f.ComponentVersionId)
                     && (f.Status == FindingStatus.Suppressed || f.Status == FindingStatus.Accepted)))!
-            .Select(f => new { f.Id, f.Scanner, f.RuleId, f.Hash, f.FilePath, f.Status })
+            .Select(f => new { f.Id, f.Scanner, f.RuleId, f.Hash, f.FilePath, f.Status, f.Severity, f.SubCategory })
             .ToListAsync(ct);
         var excludedBy = excluded.ToLookup(f => (f.Scanner, f.RuleId, f.Hash));
 
-        List<Suppression>? pool = null;
+        SuppressionPool? pool = null;
         Dictionary<Guid, string>? logins = null;
         foreach (var key in stillPresent)
         {
@@ -567,17 +567,23 @@ public sealed class FindingHistoryQuery(FindingsDbContext db)
                 continue;
             }
 
-            pool ??= await db.Suppressions.AsNoTracking()
-                .Where(s => (s.ProjectId == null || s.ProjectId == projectId) && (s.ClientId == null || s.ClientId == clientId))
-                .ToListAsync(ct);
+            // TFND-314: the same pool ingest dismisses with — plain suppressions and suppression sets —
+            // so the history names the set and the entry that dismissed a row, not just "suppressed".
+            pool ??= await Suppressions.SuppressionPools.LoadAsync(db, now, clientId: clientId, ct: ct);
             var target = new SuppressionTarget(clientId, projectId);
-            var s = pool.FirstOrDefault(s => SuppressionMatcher.Covers(s, target, row.RuleId, row.FilePath, row.Id, now));
-            if (s is not null)
+            var by = SuppressionMatcher.Explain(pool, target,
+                new FindingFacts(row.Id, row.Scanner, row.RuleId, row.FilePath, row.Severity, row.SubCategory), now);
+            if (by is not null)
             {
+                var authors = pool.Suppressions.Select(p => p.CreatedByUserId).Concat(pool.Sets.Select(x => x.OwnerUserId)).Distinct().ToArray();
                 logins ??= await db.Users.AsNoTracking()
-                    .Where(u => pool.Select(p => p.CreatedByUserId).Contains(u.Id))
+                    .Where(u => authors.Contains(u.Id))
                     .ToDictionaryAsync(u => u.Id, u => u.Login, ct);
-                t.Dismissal = new HistoryDismissal("suppressed", logins.GetValueOrDefault(s.CreatedByUserId), s.Reason, s.CreatedAt);
+                t.Dismissal = by is { Set: { } set, Entry: { } entry }
+                    ? new HistoryDismissal($"suppressed by set \"{set.Name}\"", logins.GetValueOrDefault(set.OwnerUserId),
+                        $"{entry.Describe()} — {set.Justification}", set.ConfirmedAt ?? set.CreatedAt)
+                    : new HistoryDismissal("suppressed", logins.GetValueOrDefault(by.Suppression!.CreatedByUserId),
+                        by.Suppression.Reason, by.Suppression.CreatedAt);
             }
             else
             {

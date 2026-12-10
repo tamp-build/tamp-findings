@@ -1,0 +1,361 @@
+@* The suppression-set library (TFND-314, ADR 0021), as a System panel.
+
+   Its own component, like SourceHostsPanel, so SystemAdmin.razor gains only a tab and one line. It
+   loads every piece of data in its own DI scope, per the Blazor Server DbContext rule (TFND-243):
+   never the circuit-shared context.
+
+   Instance administrators author, edit and re-confirm sets. Everyone signed in can read the library:
+   a set's entries and justification are what a reader needs to understand why a finding is
+   dismissed. The set view lists only the attachments the viewer can see, and counts the rest —
+   which other tenants carry a set is theirs to know. Attaching and detaching happen on client and
+   project settings, where the authority to do it lives. *@
+@using System.Globalization
+@using Microsoft.Extensions.DependencyInjection
+@using Tamp.Findings.Application.Suppressions
+@inject IServiceScopeFactory Scopes
+@inject CurrentUser Me
+
+<Card Padded="false">
+    <div class="card-body row row--between">
+        <div>
+            <h2>Suppression sets</h2>
+            <p class="field__help">
+                Named, reusable bundles of rule + path entries with one justification, for noise that has been
+                explained once — attached to the clients and projects it lives in from their settings. Every entry
+                names a rule AND a path glob: there are no rule-everywhere entries. A set never dismisses a
+                verified secret, a KEV-listed vulnerability or anything Critical; those stay per-finding triage.
+                When a set's review date passes it stops applying, and what it covered reopens, until it is
+                re-confirmed.
+            </p>
+        </div>
+        <Button Variant="Button.ButtonVariant.Primary"
+                Disabled="@(!_can.Allowed)" DisabledReason="@_can.Reason"
+                OnClick="StartAdd">New set</Button>
+    </div>
+
+    @if (_loadError is not null)
+    {
+        <div class="card-body"><p style="color: var(--color-critical)">Could not load the suppression sets. @_loadError</p></div>
+    }
+    else if (_sets.Count == 0)
+    {
+        <div class="card-body"><p class="muted">No suppression sets yet.</p></div>
+    }
+    else
+    {
+        <ScrollBox Label="Suppression sets">
+            <table class="table table--rows">
+                <thead>
+                    <tr>
+                        <th>Name</th><th>Owner</th><th>Review by</th><th class="align-end">Entries</th>
+                        <th class="align-end">Attached</th><th>State</th><th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var s in _sets)
+                    {
+                        <tr class="@(s.Lapsed ? "is-retired" : null)">
+                            <td>@s.Name</td>
+                            <td class="mono">@s.OwnerLogin</td>
+                            <td class="mono">@(s.ReviewBy is { } r ? r.ToString("yyyy-MM-dd") : "none")</td>
+                            <td class="num align-end">@s.EntryCount</td>
+                            <td class="num align-end">@s.AttachmentCount</td>
+                            <td>
+                                @if (s.Lapsed)
+                                {
+                                    <Chip Label="REVIEW LAPSED" Tone="var(--color-high)" Style="Chip.ChipStyle.Outlined" />
+                                }
+                                else if (s.AttachmentCount == 0)
+                                {
+                                    <Chip Label="NOT ATTACHED" Tone="var(--color-neutral-500)" Style="Chip.ChipStyle.Outlined" />
+                                }
+                                else
+                                {
+                                    <Chip Label="APPLYING" Tone="var(--color-pass)" Style="Chip.ChipStyle.Outlined" />
+                                }
+                            </td>
+                            <td>
+                                <Button Variant="Button.ButtonVariant.Text" OnClick="() => View(s.Id)">view</Button>
+                                <Button Variant="Button.ButtonVariant.Text"
+                                        Disabled="@(!_can.Allowed)" DisabledReason="@_can.Reason"
+                                        OnClick="() => StartEdit(s.Id)">edit</Button>
+                                <Button Variant="Button.ButtonVariant.Text"
+                                        Disabled="@(!_can.Allowed)" DisabledReason="@_can.Reason"
+                                        OnClick="() => StartReconfirm(s)">re-confirm</Button>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </ScrollBox>
+    }
+
+    @if (_listError is not null)
+    {
+        <div class="card-body"><p style="color: var(--color-critical)">@_listError</p></div>
+    }
+</Card>
+
+@if (_detail is { } d)
+{
+    <Card Padded="false">
+        <div class="card-body">
+            <div class="kicker">Suppression set</div>
+            <h2>@d.Set.Name</h2>
+            <p>@d.Set.Justification</p>
+            <p class="field__help">
+                Owner <span class="mono">@d.Set.OwnerLogin</span> ·
+                review by @(d.Set.ReviewBy is { } rb ? rb.ToString("yyyy-MM-dd") : "none")
+                @if (d.Set.Lapsed) { <strong> — lapsed: applying nowhere until re-confirmed</strong> }
+                @if (d.Set.ConfirmedAt is { } ca) { <span> · last re-confirmed @ca.ToString("yyyy-MM-dd") by @d.Set.ConfirmedBy</span> }
+            </p>
+        </div>
+        <ScrollBox Label="Entries">
+            <table class="table table--rows">
+                <thead><tr><th>Rule ids</th><th>Path glob</th><th>Scanner</th></tr></thead>
+                <tbody>
+                    @foreach (var e in d.Entries)
+                    {
+                        <tr>
+                            <td class="mono">@string.Join(", ", e.RuleIds)</td>
+                            <td class="mono">@e.PathGlob</td>
+                            <td>@(e.Scanner?.ToString() ?? "any")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </ScrollBox>
+        <div class="card-body">
+            <h3>Attachments</h3>
+            <p class="field__help">
+                What each attachment reaches on every project's newest build: <em>covered</em> findings this set
+                dismisses, and <em>excluded</em> ones an entry matches that stay open because they are a verified
+                secret, KEV-listed or Critical. A number much larger than the noise you meant is a glob that is
+                too wide.
+            </p>
+        </div>
+        @if (d.Attachments.Count == 0)
+        {
+            <div class="card-body"><p class="muted">Attached nowhere you can see@(d.HiddenAttachments > 0 ? "" : ", so it dismisses nothing").</p></div>
+        }
+        else
+        {
+            <ScrollBox Label="Attachments">
+                <table class="table table--rows">
+                    <thead>
+                        <tr><th>Attached to</th><th>Reason</th><th>By</th><th>Covers (per project)</th></tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var a in d.Attachments)
+                        {
+                            <tr>
+                                <td>@a.ClientName@(a.ProjectName is { } pn ? $" / {pn}" : " (every project)")</td>
+                                <td>@a.Reason</td>
+                                <td class="mono">@a.AttachedBy · @a.AttachedAt.ToString("yyyy-MM-dd")</td>
+                                <td>
+                                    @if (a.Coverage.Count == 0) { <span class="muted">no projects yet</span> }
+                                    @foreach (var c in a.Coverage)
+                                    {
+                                        <div>@c.ProjectName: <span class="num">@c.Covered</span> covered@(c.Excluded > 0 ? $", {c.Excluded} excluded" : "")</div>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </ScrollBox>
+        }
+        @if (d.HiddenAttachments > 0)
+        {
+            <div class="card-body"><p class="field__help">And @d.HiddenAttachments attachment(s) outside what you can see.</p></div>
+        }
+    </Card>
+}
+
+<Dialog Open="_editing" OpenChanged="v => _editing = v"
+        Title="@(_editId is null ? "New suppression set" : "Edit suppression set")" Width="820">
+    <ChildContent>
+        <TextField Label="Name" @bind-Value="_draftName"
+                   Help="How the set is named on a dismissed finding and in the audit log, e.g. &quot;Cosmetic randomness&quot;." />
+        <TextField Label="Justification" Multiline="true" Rows="4" @bind-Value="_draftJustification"
+                   Help="Required. Why every finding this set dismisses is not a risk — the argument an assessor reads." />
+        <TextField Label="Owner login" Mono="true" @bind-Value="_draftOwner"
+                   Help="Who answers for the justification when the review comes. Blank = you." />
+        <TextField Label="Review by" Type="date" Mono="true" @bind-Value="_draftReviewBy"
+                   Help="When the set stops applying until re-confirmed. Blank = no review date." />
+        <TextField Label="Entries" Multiline="true" Rows="6" Mono="true" @bind-Value="_draftEntries"
+                   Help="@EntriesHelp" />
+        @if (_draftError is not null)
+        {
+            <p style="color: var(--color-critical)">@_draftError</p>
+        }
+    </ChildContent>
+    <Footer>
+        <Button Variant="Button.ButtonVariant.Primary" OnClick="Save">Save set</Button>
+        <Button OnClick="() => _editing = false">Cancel</Button>
+        <span class="field__help">Writes a risk-class audit entry naming every client and project the set reaches.</span>
+    </Footer>
+</Dialog>
+
+<Dialog Open="_reconfirming" OpenChanged="v => _reconfirming = v" Title="Re-confirm suppression set" Width="560">
+    <ChildContent>
+        <p>Re-confirming says the justification of <strong>@_reconfirmName</strong> still holds, and sets when it is next reviewed. A lapsed set applies again at once.</p>
+        <TextField Label="Next review" Type="date" Mono="true" @bind-Value="_reconfirmDate" />
+        <TextField Label="Note" @bind-Value="_reconfirmNote" Help="Optional: what you checked." />
+        @if (_reconfirmError is not null)
+        {
+            <p style="color: var(--color-critical)">@_reconfirmError</p>
+        }
+    </ChildContent>
+    <Footer>
+        <Button Variant="Button.ButtonVariant.Primary" OnClick="Reconfirm">Re-confirm</Button>
+        <Button OnClick="() => _reconfirming = false">Cancel</Button>
+    </Footer>
+</Dialog>
+
+@code {
+    internal const string EntriesHelp =
+        "One entry per line: rule ids (comma-separated) | path glob | scanner (optional). "
+        + "e.g. typescript:S2245, javascript:S2245 | **/celebration.ts — globs are repo-relative and case-sensitive: "
+        + "* within a directory, ** across directories, ? one character, {a,b} either. A glob must name a directory "
+        + "or a file: **/*.ts is refused.";
+
+    private IReadOnlyList<SuppressionSetRow> _sets = [];
+    private SuppressionSetDetail? _detail;
+    private AuthorizationDecision _can = AuthorizationDecision.Deny("Loading…");
+    private string? _loadError, _listError;
+
+    private bool _editing;
+    private Guid? _editId;
+    private string? _draftName, _draftJustification, _draftOwner, _draftReviewBy, _draftEntries, _draftError;
+
+    private bool _reconfirming;
+    private Guid _reconfirmId;
+    private string? _reconfirmName, _reconfirmDate, _reconfirmNote, _reconfirmError;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Instance administrators only, like every registry on this screen.
+        _can = await Me.CanAsync(Capability.AssignRoles, ScopeTarget.Instance);
+        await Reload();
+    }
+
+    private async Task Reload()
+    {
+        try
+        {
+            using var scope = Scopes.CreateScope();
+            _sets = await scope.ServiceProvider.GetRequiredService<SuppressionSetService>().ListAsync();
+            _loadError = null;
+            if (_detail is { } d) await View(d.Set.Id);
+        }
+        catch (Exception ex)
+        {
+            _loadError = ex.GetType().Name;
+        }
+    }
+
+    private async Task View(Guid id)
+    {
+        using var scope = Scopes.CreateScope();
+        var visible = await (await Me.InAsync(scope.ServiceProvider)).VisibleAsync();
+        _detail = await scope.ServiceProvider.GetRequiredService<SuppressionSetService>().GetAsync(id, visible);
+    }
+
+    private void StartAdd()
+    {
+        _editId = null;
+        _draftName = _draftJustification = _draftOwner = _draftReviewBy = _draftEntries = _draftError = null;
+        _editing = true;
+    }
+
+    private async Task StartEdit(Guid id)
+    {
+        using var scope = Scopes.CreateScope();
+        var detail = await scope.ServiceProvider.GetRequiredService<SuppressionSetService>().GetAsync(id, VisibleSet.Nothing);
+        if (detail is null) { _listError = "That set no longer exists."; return; }
+        _editId = id;
+        _draftName = detail.Set.Name;
+        _draftJustification = detail.Set.Justification;
+        _draftOwner = detail.Set.OwnerLogin;
+        _draftReviewBy = detail.Set.ReviewBy?.UtcDateTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        _draftEntries = string.Join('\n', detail.Entries.Select(FormatEntry));
+        _draftError = null;
+        _editing = true;
+    }
+
+    private void StartReconfirm(SuppressionSetRow s)
+    {
+        _reconfirmId = s.Id;
+        _reconfirmName = s.Name;
+        _reconfirmDate = null;
+        _reconfirmNote = null;
+        _reconfirmError = null;
+        _reconfirming = true;
+    }
+
+    private async Task Save()
+    {
+        _draftError = null;
+        if (await Me.UserIdAsync() is not { } uid) { _draftError = "You are not signed in."; return; }
+        var (entries, parseError) = ParseEntries(_draftEntries);
+        if (parseError is not null) { _draftError = parseError; return; }
+        DateTimeOffset? reviewBy = null;
+        if (!string.IsNullOrWhiteSpace(_draftReviewBy))
+        {
+            if (ParseDate(_draftReviewBy) is not { } date) { _draftError = "The review date is not a date (yyyy-MM-dd)."; return; }
+            reviewBy = date;
+        }
+
+        var draft = new SuppressionSetDraft(_draftName ?? "", _draftJustification ?? "", _draftOwner, reviewBy, entries);
+        using var scope = Scopes.CreateScope();
+        var result = await scope.ServiceProvider.GetRequiredService<SuppressionSetService>().SaveAsync(uid, _editId, draft);
+        if (!result.Success) { _draftError = result.Error; return; }
+        _editing = false;
+        await Reload();
+    }
+
+    private async Task Reconfirm()
+    {
+        _reconfirmError = null;
+        if (await Me.UserIdAsync() is not { } uid) { _reconfirmError = "You are not signed in."; return; }
+        if (ParseDate(_reconfirmDate) is not { } date) { _reconfirmError = "Pick the next review date."; return; }
+        using var scope = Scopes.CreateScope();
+        var result = await scope.ServiceProvider.GetRequiredService<SuppressionSetService>()
+            .ReconfirmAsync(uid, _reconfirmId, date, _reconfirmNote);
+        if (!result.Success) { _reconfirmError = result.Error; return; }
+        _reconfirming = false;
+        await Reload();
+    }
+
+    /// <summary>"rules | glob | scanner" per line → entries, or the line that does not parse.</summary>
+    internal static (List<SuppressionSetEntryDraft> Entries, string? Error) ParseEntries(string? text)
+    {
+        var entries = new List<SuppressionSetEntryDraft>();
+        var lines = (text ?? "").Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        for (var i = 0; i < lines.Length; i++)
+        {
+            var parts = lines[i].Split('|', StringSplitOptions.TrimEntries);
+            if (parts.Length is < 2 or > 3)
+                return ([], $"Line {i + 1} should read: rule ids | path glob | scanner (optional).");
+            var rules = parts[0].Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+            ScannerKind? scanner = null;
+            if (parts.Length == 3 && parts[2].Length > 0)
+            {
+                if (!Enum.TryParse<ScannerKind>(parts[2], ignoreCase: true, out var k) || !Enum.IsDefined(k))
+                    return ([], $"Line {i + 1}: '{parts[2]}' is not a scanner (e.g. SonarQube, OpenGrep, Roslyn).");
+                scanner = k;
+            }
+            entries.Add(new SuppressionSetEntryDraft(rules, parts[1], scanner));
+        }
+        return (entries, null);
+    }
+
+    internal static string FormatEntry(SuppressionSetEntryView e) =>
+        string.Join(", ", e.RuleIds) + " | " + e.PathGlob + (e.Scanner is { } s ? " | " + s : "");
+
+    internal static DateTimeOffset? ParseDate(string? text) =>
+        DateOnly.TryParseExact(text?.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d)
+            ? new DateTimeOffset(d.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero)
+            : null;
+}

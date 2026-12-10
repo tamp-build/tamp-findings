@@ -258,6 +258,9 @@ else
             }
         </Card>
 
+        @* TFND-314: suppression sets attached to the whole client reach every project beneath it. *@
+        <Tamp.Findings.Web.Components.Admin.SuppressionSetAttachments ClientId="_detail.Id" />
+
         @* TFND-169. Deleting a client is the single most destructive action in the
            product — it takes every project beneath it — so it is administrator only and
            guarded by a name echo that the service enforces independently. *@

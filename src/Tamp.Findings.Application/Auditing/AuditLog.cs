@@ -184,6 +184,15 @@ public static class AuditActions
     // that raised it (TFND-196). System-attributed — it is an automatic consequence of a push.
     public const string MandatePoamSuperseded = "poam.superseded";
     public const string SuppressionAuthored = "suppression.authored";
+    // Suppression sets (TFND-314, ADR 0021). Every one is Risk: each can dismiss or reopen findings
+    // across every tenant the set is attached to, and the created/updated/reconfirmed rows name them.
+    public const string SuppressionSetCreated = "suppression_set.created";
+    public const string SuppressionSetUpdated = "suppression_set.updated";
+    public const string SuppressionSetReconfirmed = "suppression_set.reconfirmed";
+    public const string SuppressionSetAttached = "suppression_set.attached";
+    public const string SuppressionSetDetached = "suppression_set.detached";
+    // System-actored: existing findings re-evaluated after a suppression change, one row per project.
+    public const string FindingsSuppressionReevaluated = "finding.suppression_reevaluated";
     // Finding triage (TFND-278 / TFND-277), keyed on the finding's stable identity.
     public const string FindingFalsePositive = "finding.false_positive";
     public const string FindingAcknowledged = "finding.acknowledged";

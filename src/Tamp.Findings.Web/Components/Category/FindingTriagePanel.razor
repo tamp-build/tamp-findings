@@ -122,6 +122,11 @@ else
                             <td class="mono">@r.FirstSeenAt.ToUniversalTime().ToString("yyyy-MM-dd")</td>
                             <td>
                                 @StateChip(r)
+                                @if (r.SuppressedBy is { } by)
+                                {
+                                    @* TFND-314: never an anonymous dismissal — which set, and which entry. *@
+                                    <div class="muted" style="font-size: 12px">by @by</div>
+                                }
                                 @if (r.Previously is { } was)
                                 {
                                     <div class="muted" style="font-size: 12px">was @TriageRules.Label(was.State) — code changed</div>
@@ -423,6 +428,10 @@ else
             @if (r.SetBy is { } who)
             {
                 <text> @Marked(r.State, who, r.SetAt!.Value, r.DueAt, r.Reason)</text>
+            }
+            else if (r.SuppressedBy is { } by)
+            {
+                <text> Dismissed by @by rather than a verdict on this finding.</text>
             }
             else if (r.Dismissed)
             {

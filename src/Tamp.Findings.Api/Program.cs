@@ -848,6 +848,7 @@ queries.MapFindingsTree();
 queries.MapDast();
 queries.MapSbomComponents();
 queries.MapSuppressions();
+queries.MapSuppressionSets();   // TFND-314 / ADR 0021: named, reusable suppression bundles
 queries.MapRoleAssignments();
 queries.MapSourceHosts();   // TFND-307: the source-host registry (instance admin)
 queries.MapAggregates();

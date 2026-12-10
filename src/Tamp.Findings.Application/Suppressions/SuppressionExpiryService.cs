@@ -97,7 +97,12 @@ public sealed class SuppressionExpiryService
         // would be enough to answer "is it still covered", but not enough to
         // say WHICH suppression lapsed — and an audit entry that cannot name
         // the expired decision is not much of a trail.
-        var pool = await _db.Suppressions.AsNoTracking().ToArrayAsync(ct);
+        //
+        // TFND-314: and every suppression set, lapsed and detached ones included for the same reason.
+        // A set is part of the same pool, so a finding a live set covers is "still covered" here —
+        // without that the sweep would reopen every set-dismissed finding within the hour — and a
+        // set whose review date passed, or that was detached, stops covering and its findings reopen.
+        var pool = await SuppressionPools.LoadAsync(_db, asOf, includeLapsed: true, ct: ct);
 
         // TFND-278: a triage verdict (false positive, rotated, won't fix) is the other thing
         // that holds a finding Suppressed. Without this the hourly sweep would find no
@@ -115,7 +120,7 @@ public sealed class SuppressionExpiryService
             var target = targets[finding.Id];
 
             var stillCovered = dismissed.Contains((target.ProjectId, finding.Scanner, finding.RuleId, finding.Hash))
-                || SuppressionMatcher.AnyCovers(pool, target, finding.RuleId, finding.FilePath, finding.Id, asOf);
+                || SuppressionMatcher.AnyCovers(pool, target, FindingFacts.Of(finding), asOf);
 
             // A finding can be covered by more than one suppression. One
             // lapsing while another still stands is not a reopen — checking
@@ -181,9 +186,9 @@ public sealed class SuppressionExpiryService
     /// the point of the entry is that they should not have to.
     /// </summary>
     private static string Describe(
-        IReadOnlyList<Suppression> pool, SuppressionTarget target, Finding finding, DateTimeOffset asOf)
+        SuppressionPool pool, SuppressionTarget target, Finding finding, DateTimeOffset asOf)
     {
-        var lapsed = pool
+        var lapsed = pool.Suppressions
             .Where(s => s.ExpiresAt is { } expiry && expiry <= asOf)
             // Re-test against a moment before the expiry, so the matcher's own
             // active check does not immediately reject it.
@@ -193,10 +198,34 @@ public sealed class SuppressionExpiryService
             .OrderByDescending(s => s.ExpiresAt)
             .FirstOrDefault();
 
-        return lapsed is null
-            ? "no active suppression covers it any longer"
-            : $"the {lapsed.Scope} suppression that expired {lapsed.ExpiresAt:yyyy-MM-dd} "
-              + $"(\"{Trim(lapsed.Reason)}\") no longer applies";
+        if (lapsed is not null)
+            return $"the {lapsed.Scope} suppression that expired {lapsed.ExpiresAt:yyyy-MM-dd} "
+                   + $"(\"{Trim(lapsed.Reason)}\") no longer applies";
+
+        return DescribeSet(pool, target, FindingFacts.Of(finding), asOf)
+               ?? "no active suppression covers it any longer";
+    }
+
+    /// <summary>
+    /// Which suppression set stopped covering a finding (TFND-314): its review date passed, it was
+    /// detached here, or the finding became something a set may never dismiss.
+    /// </summary>
+    private static string? DescribeSet(SuppressionPool pool, SuppressionTarget target, FindingFacts facts, DateTimeOffset asOf)
+    {
+        foreach (var set in pool.Sets.OrderBy(s => s.Name, StringComparer.Ordinal))
+        {
+            var entry = set.Entries.FirstOrDefault(e => SuppressionMatcher.EntryMatches(e, facts));
+            if (entry is null || !set.Attachments.Any(a => a.Reaches(target))) continue;
+
+            var what = $"suppression set \"{set.Name}\" ({entry.Describe()})";
+            if (SuppressionMatcher.SetExclusion(facts, pool.KevListed) is { } excluded)
+                return $"{what} cannot dismiss it: it is {excluded}, which stays per-finding triage";
+            if (!set.IsLive(asOf))
+                return $"{what} passed its review date {set.ReviewBy:yyyy-MM-dd} and has not been re-confirmed";
+            if (!set.Attachments.Any(a => a.IsAttached && a.Reaches(target)))
+                return $"{what} was detached here";
+        }
+        return null;
     }
 
     private static string Trim(string reason) =>

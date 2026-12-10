@@ -28,7 +28,10 @@ public sealed record TriageRow(
     // TFND-277: an earlier verdict on the same rule in the same file whose code has since changed.
     // It does not apply — the judgement was about that code — but a reader should know someone
     // looked before ("previously marked false positive by alice").
-    FindingTriage? Previously = null);
+    FindingTriage? Previously = null,
+    // TFND-314: for a row a suppression dismissed (no verdict of its own), what did — "suppression
+    // set "X" (typescript:S2245 in **/celebration.ts)" — so a dismissal is never anonymous.
+    string? SuppressedBy = null);
 
 /// <summary>
 /// The category's findings split the way the triage surface shows them: what still
@@ -166,6 +169,22 @@ public sealed class FindingTriageService(
                 ? r with { Previously = prior }
                 : r)
             .ToList();
+        // TFND-314: name what dismissed each row a suppression holds — which set, and which entry of it.
+        bool HeldBySuppression(TriageRow r) => r.Status == FindingStatus.Suppressed && !TriageRules.Dismisses(r.State, r.DueAt, now);
+        if (rows.Any(HeldBySuppression))
+        {
+            var clientId = await db.Projects.AsNoTracking().Where(p => p.Id == projectId).Select(p => p.ClientId).SingleAsync(ct);
+            var pool = await Suppressions.SuppressionPools.LoadAsync(db, now, clientId: clientId, ct: ct);
+            var target = new SuppressionTarget(clientId, projectId);
+            var facts = findings.ToDictionary(f => f.Id, FindingFacts.Of);
+            rows = rows
+                .Select(r => HeldBySuppression(r)
+                             && SuppressionMatcher.Explain(pool, target, facts[r.FindingId], now) is { } by
+                    ? r with { SuppressedBy = by.Describe() }
+                    : r)
+                .ToList();
+        }
+
         var blockedElsewhere = verdicts
             .Where(t => t.Category == category && TriageRules.Blocks(t.State))
             .Where(t => !inBuild.Contains(new TriageKey(t.Scanner, t.RuleId, t.Hash)))
@@ -321,11 +340,12 @@ public sealed class FindingTriageService(
 
         // Un-dismissing must not reopen a row a Suppression still covers: that is a
         // separate decision with its own expiry and its own author.
+        //
+        // TFND-314: a suppression set is part of that same pool, so un-dismissing a row a set covers
+        // leaves it Suppressed too.
         var pool = dismiss
-            ? []
-            : await db.Suppressions.AsNoTracking()
-                .Where(s => s.ExpiresAt == null || s.ExpiresAt > now)
-                .ToListAsync(ct);
+            ? SuppressionPool.Empty
+            : await Suppressions.SuppressionPools.LoadAsync(db, now, clientId: clientId, ct: ct);
         var target = new SuppressionTarget(clientId, projectId);
 
         var touched = new List<(string Sha, DateTimeOffset At)>();
@@ -334,7 +354,7 @@ public sealed class FindingTriageService(
             var f = r.Finding;
             var next = dismiss
                 ? FindingStatus.Suppressed
-                : SuppressionMatcher.AnyCovers(pool, target, f.RuleId, f.FilePath, f.Id, now)
+                : SuppressionMatcher.AnyCovers(pool, target, FindingFacts.Of(f), now)
                     ? FindingStatus.Suppressed
                     : FindingStatus.Open;
             if (f.Status == next) continue;
