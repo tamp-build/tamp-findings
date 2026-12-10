@@ -115,6 +115,50 @@ public sealed class PageBSourceHostsPanelTests(DatabaseFixture fx)
         Assert.Empty(page.Errors);
     }
 
+    // TFND-309: a Forgejo host with a commit-status token. Same rules as the App key: refused on until the
+    // token is there, never shown back, and the row says only that one is stored; the help names the scope.
+    [SkippableFact]
+    public async Task An_admin_turns_on_commit_statuses_for_a_forgejo_host_with_a_token()
+    {
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
+        var w = await PageBWorld.GetAsync(_fx);
+        await using var page = await PageBRenderHost.RenderAsync<SourceHostsPanel>(w, new Dictionary<string, object?>());
+
+        var s = Guid.NewGuid().ToString("N")[..8];
+        var name = $"Lab Forgejo {s}";
+        var web = $"http://forgejo-{s}.local";
+        const string token = "0123456789abcdef0123456789abcdef01234567";
+        Assert.True(await page.ClickAsync("Add a host"));
+        Assert.Contains("Commit status", page.Text);                       // Forgejo is the default kind
+        Assert.Contains("write:repository", page.Text);
+        Assert.True(await page.TypeLabelAsync("Name", name));
+        Assert.True(await page.TypeLabelAsync("Web address", web));
+        Assert.True(await page.CheckNthAsync(1, true));                   // 0 = Enabled, 1 = Publish commit statuses
+        Assert.True(await page.ClickAsync("Save host"));
+        Assert.Contains("need a status token", page.Text);
+
+        Assert.True(await page.TypeLabelAsync("Status token", token));
+        Assert.True(await page.ClickAsync("Save host"));
+        Assert.DoesNotContain("Add source host", page.Text);
+        Assert.Contains($"status → {web}/api/v1/", page.Text);
+        Assert.DoesNotContain(token, page.Text);
+
+        // Edit: the token is stored and never put back; remove it while switching publishing off.
+        Assert.True(await page.ClickWhereAsync(e => e.Name == "button" && e.Text == "edit", RowIndex(page, name)));
+        Assert.Contains("A token is stored", page.Text);
+        Assert.Equal("", page.Elements.Single(e => e.Name == "input" && e.Label.Contains("Status token", StringComparison.Ordinal)).Attr("value"));
+        Assert.Equal($"{web}/api/v1/", page.Elements.Single(e => e.Name == "input" && e.Label.Contains("API address", StringComparison.Ordinal)).Attr("value"));
+        // With a token stored the remove box sits under the token field: 1 = Remove, 2 = Publish.
+        Assert.True(await page.CheckNthAsync(1, true));
+        Assert.True(await page.CheckNthAsync(2, false));
+        Assert.True(await page.ClickAsync("Save host"));
+        Assert.DoesNotContain("Edit source host", page.Text);
+        var row = page.Elements.Where(e => e.Name == "tr").ElementAt(RowIndex(page, name)).Text;
+        Assert.Contains("off", row);
+        Assert.DoesNotContain("token stored", row);
+        Assert.Empty(page.Errors);
+    }
+
     [SkippableFact]
     public async Task The_built_in_host_keeps_its_name_and_address_and_cancel_discards()
     {

@@ -189,6 +189,14 @@ public static class ApplicationServiceCollectionExtensions
             // hold an ingest open.
             http.Timeout = TimeSpan.FromSeconds(20);
         });
+
+        // TFND-309: commit statuses for Forgejo/Gitea, GitLab, Azure DevOps and Bitbucket Data Center,
+        // and the dispatcher the check queue calls to pick between them and the GitHub check run. Same
+        // shape as the GitHub client: no base address (every request is absolute, from the host row that
+        // holds the token), the same 20 s ceiling, and the platform's default handler — so a private CA
+        // is trusted through the container trust store, and there is no way to switch verification off.
+        services.AddHttpClient<WriteBack.CommitStatusService>(http => http.Timeout = TimeSpan.FromSeconds(20));
+        services.AddScoped<WriteBack.StatusPublishDispatcher>();
         services.AddScoped<Projects.ProjectKeyService>();
 
         // TFND-12: the agent surface.

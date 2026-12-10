@@ -60,9 +60,12 @@ public class SourceHostWriteBackTests
         var bad = await hosts.SaveAsync(actors.Admin, id, Ghe(s, $"https://ghe2-{s}.corp.test") with { ApiBaseUrl = "not a url" });
         Assert.Contains("API address", bad.Error);
 
-        // A kind with no publisher yet starts with no API address.
+        // TFND-309: a commit-status kind starts with its own default; a kind nothing writes to, with none.
         var forgejo = (await hosts.SaveAsync(actors.Admin, null, new SourceHostDraft($"f {s}", SourceHostKind.Forgejo, $"http://f-{s}.local"))).Value;
-        Assert.Null((await Row(forgejo)).ApiBaseUrl);
+        Assert.Equal($"http://f-{s}.local/api/v1/", (await Row(forgejo)).ApiBaseUrl);
+        var generic = (await hosts.SaveAsync(actors.Admin, null, new SourceHostDraft($"g {s}", SourceHostKind.Generic, $"http://g-{s}.local",
+            FileTemplate: $"http://g-{s}.local/{{repo}}/{{path}}"))).Value;
+        Assert.Null((await Row(generic)).ApiBaseUrl);
     }
 
     [SkippableFact]
@@ -135,7 +138,7 @@ public class SourceHostWriteBackTests
     [SkippableTheory]
     [InlineData("checks without an app", SourceHostKind.GitHubEnterprise, true, null, false, "App id and a private key")]
     [InlineData("checks without a key", SourceHostKind.GitHubEnterprise, true, "12", false, "App id and a private key")]
-    [InlineData("checks on forgejo", SourceHostKind.Forgejo, true, null, false, "TFND-309")]
+    [InlineData("status on forgejo without a token", SourceHostKind.Forgejo, true, null, false, "need a status token")]
     [InlineData("app on forgejo", SourceHostKind.Forgejo, null, "12", false, "GitHub App belongs")]
     [InlineData("key on gitlab", SourceHostKind.GitLab, null, null, true, "GitHub App belongs")]
     [InlineData("spaced id", SourceHostKind.GitHubEnterprise, null, "12 34", false, "spaces")]
@@ -185,7 +188,8 @@ public class SourceHostWriteBackTests
         Assert.True(moved.Success, moved.Error);
 
         var stored = await db.SourceHosts.AsNoTracking().SingleAsync(h => h.Id == id);
-        Assert.Equal((SourceHostKind.Forgejo, (string?)null, (string?)null, false, (string?)null),
+        // TFND-309: and, Forgejo being a commit-status kind now, its API address follows to Forgejo's default.
+        Assert.Equal((SourceHostKind.Forgejo, (string?)null, (string?)null, false, $"https://ghe-{s}.corp.test/api/v1/"),
             (stored.Kind, stored.GitHubAppId, stored.GitHubAppPrivateKeyProtected, stored.StatusEnabled, stored.ApiBaseUrl));
     }
 

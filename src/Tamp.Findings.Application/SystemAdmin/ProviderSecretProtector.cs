@@ -54,6 +54,14 @@ public sealed class ProviderSecretProtector
     /// </summary>
     public const string GitHubAppPurpose = "tamp.findings.github-app-key.v1";
 
+    /// <summary>
+    /// A source host's commit-status token (TFND-309): the Forgejo, GitLab, Azure DevOps or Bitbucket
+    /// Data Center access token findings posts statuses with. Its own purpose for the same reason as
+    /// the App key's: a ciphertext from one purpose cannot be opened as another, so a status token can
+    /// never be fed to the GitHub App path, or a client secret to the status path, and come out usable.
+    /// </summary>
+    public const string StatusTokenPurpose = "tamp.findings.source-host-status-token.v1";
+
     public ProviderSecretProtector(IServiceScopeFactory scopes)
     {
         // Lazy so that constructing this never touches the database. It is a

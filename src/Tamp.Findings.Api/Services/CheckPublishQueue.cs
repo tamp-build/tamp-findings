@@ -1,11 +1,12 @@
 using System.Threading.Channels;
-using Tamp.Findings.Application.GitHub;
+using Tamp.Findings.Application.WriteBack;
 
 namespace Tamp.Findings.Api.Services;
 
 /// <summary>
 /// Publishing check runs OUT OF BAND of the ingest that triggers them
-/// (TFND-23).
+/// (TFND-23) — and, since TFND-309, the commit statuses written to the
+/// other kinds of source host, through the same queue.
 ///
 /// An ingest must not wait on GitHub. The findings are already stored by the
 /// time this is queued; the check is a notification, and a notification that
@@ -102,14 +103,16 @@ public sealed class CheckPublishWorker : BackgroundService
                         request.ProjectId, request.CommitSha);
                 }
 
-                var publisher = scope.ServiceProvider.GetRequiredService<GitHubCheckPublisher>();
+                // TFND-309: a GitHub check run, or a commit status on a Forgejo, GitLab, Azure DevOps or
+                // Bitbucket Data Center host — whichever the project's repository host takes.
+                var publisher = scope.ServiceProvider.GetRequiredService<StatusPublishDispatcher>();
 
                 var outcome = await publisher.PublishAsync(
                     request.ProjectId, request.CommitSha, stoppingToken);
 
                 if (outcome.Success)
                 {
-                    _log.LogInformation("Published a {Conclusion} check for {Project}@{Commit}.",
+                    _log.LogInformation("Published a {Conclusion} check or status for {Project}@{Commit}.",
                         outcome.Conclusion, request.ProjectId, request.CommitSha);
                 }
                 else

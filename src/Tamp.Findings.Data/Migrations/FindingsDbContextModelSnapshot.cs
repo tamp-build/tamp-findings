@@ -2971,6 +2971,9 @@ namespace Tamp.Findings.Data.Migrations
                         .IsRequired()
                         .HasColumnType("text[]");
 
+                    b.Property<string>("StatusCredentialProtected")
+                        .HasColumnType("text");
+
                     b.Property<bool>("StatusEnabled")
                         .HasColumnType("boolean");
 

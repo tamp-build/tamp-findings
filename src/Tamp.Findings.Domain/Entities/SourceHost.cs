@@ -8,7 +8,8 @@ namespace Tamp.Findings.Domain.Entities;
 ///
 /// <para><b>Findings never reads from a source host.</b> Code shown on a finding comes from the build's
 /// ingest context or coverage report. A host exists for browser links (phase 1) and an optional
-/// status written back to a commit (a GitHub check run since TFND-308; other kinds with TFND-309). That is why a private or air-gapped server works:
+/// status written back to a commit (a GitHub check run since TFND-308; a commit status on Forgejo, GitLab,
+/// Azure DevOps and Bitbucket Data Center since TFND-309). That is why a private or air-gapped server works:
 /// the viewer's browser reaches it, findings does not have to.</para>
 ///
 /// <para><b>The registry is the outbound allowlist.</b> Findings links only to registered, enabled hosts,
@@ -54,8 +55,9 @@ public sealed class SourceHost
     /// <summary>
     /// Where findings writes a status to this host (<see cref="SourceHostApi"/>), with a trailing slash.
     /// Kind-agnostic: github.com's is fixed at <see cref="SourceHostApi.GitHubComApiBase"/>, a GitHub
-    /// Enterprise Server's defaults to <c>{WebBaseUrl}/api/v3/</c> and is editable, and the other kinds
-    /// gain theirs with their status publishers (TFND-309). Null = nothing writes to this host.
+    /// Enterprise Server's defaults to <c>{WebBaseUrl}/api/v3/</c> and is editable, and the four
+    /// commit-status kinds got theirs with their publishers (TFND-309; defaults in SourceHostApi.DefaultFor).
+    /// Null = nothing writes to this host (Generic).
     /// </summary>
     public string? ApiBaseUrl { get; set; }
 
@@ -90,6 +92,16 @@ public sealed class SourceHost
     /// credential that lets this instance ACT AS the App against every installation on this server.
     /// </summary>
     public string? GitHubAppPrivateKeyProtected { get; set; }
+
+    /// <summary>
+    /// TFND-309: the access token findings presents when it posts a commit status to a Forgejo/Gitea,
+    /// GitLab, Azure DevOps or Bitbucket Data Center host (<see cref="SourceHostApi.PublishesCommitStatus"/>),
+    /// encrypted at rest under the provider-secret key ring (ProviderSecretProtector.StatusTokenPurpose) and
+    /// never returned by any API or screen — a row only says whether one is stored. The GitHub kinds never
+    /// hold one: they keep their App. Scoped by the operator, on the git server, to writing a status
+    /// (docs/OPERATIONS.md says which scope each kind needs); findings uses it for nothing else.
+    /// </summary>
+    public string? StatusCredentialProtected { get; set; }
 
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
     public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;

@@ -101,7 +101,7 @@ Then start the instance. It runs any pending migrations on boot, so restoring an
 
 ### Two things that do not survive a naive restore
 
-**1. The Data Protection key ring.** It lives in the database, so a full restore brings it back. But if you restore *selectively*, or move to a fresh database, and skip that table, every encrypted secret becomes unreadable: identity-provider client secrets and the GitHub App private key. Nothing is lost that cannot be re-entered, but sign-in stops working until somebody does. Symptom: a `CryptographicException` in the logs and a provider that will not authenticate.
+**1. The Data Protection key ring.** It lives in the database, so a full restore brings it back. But if you restore *selectively*, or move to a fresh database, and skip that table, every encrypted secret becomes unreadable: identity-provider client secrets, the GitHub App private keys and the source hosts' status tokens. Nothing is lost that cannot be re-entered, but sign-in stops working until somebody does. Symptom: a `CryptographicException` in the logs and a provider that will not authenticate.
 
 **2. Ingest tokens are hashes.** Only the SHA-256 is stored, so a restore brings back the tokens as they were — including the one your CI is using. Restoring an *older* dump therefore re-activates tokens you revoked after it was taken. If you restore around a credential incident, re-check the token lists on every project afterwards.
 
@@ -264,6 +264,91 @@ To turn a feed off entirely instead, set `Feeds__Kev__Enabled=false` / `Feeds__M
 
 ---
 
+## Writing a status back to the commit
+
+Each source host under **System > Source hosts** can have findings post the build's gate verdict back to the commit it scanned, so a merge check can block on it. Off by default, per host, and the only outbound call a source host can cause: findings never reads from a git server (ADR 0020).
+
+| Host kind | What findings posts | Credential |
+|---|---|---|
+| github.com, GitHub Enterprise Server | a **check run**, with the full gate table (TFND-23 / TFND-308) | that server's GitHub App: id + private key |
+| Forgejo / Gitea, GitLab, Azure DevOps, Bitbucket Data Center | a **commit status**: pass or fail, one line, a link (TFND-309) | a **status token** issued on that server |
+
+Both are mapped from the same verdict. Anything that blocks the build never reads as passing:
+
+| Build | GitHub check | Forgejo / Gitea | GitLab | Azure DevOps | Bitbucket DC |
+|---|---|---|---|---|---|
+| nothing blocking | `success` | `success` | `success` | `succeeded` | `SUCCESSFUL` |
+| a gate fails | `failure` | `failure` | `failed` | `failed` | `FAILED` |
+| a gate could not be answered (Unknown / Error) | `action_required` | `error` | `failed` | `error` | `FAILED` |
+
+The status's description is the check run's title, with the risk score and its policy when they fit (140 characters). Its link is the build's page on this instance, so **set System > Instance settings > Instance URL**. Without it, statuses carry no link, and Bitbucket refuses them, because its API requires one.
+
+### Setting up a commit status (Forgejo, GitLab, Azure DevOps, Bitbucket)
+
+1. Issue a token on the git server, with the scope for its kind (next section). Use a dedicated bot account where the server allows one, so the statuses are attributed to it and the token can be revoked alone.
+2. Under **System > Source hosts**, edit the host:
+   - **API address:** leave it blank for the default. Change it only if the API is behind a different address.
+   - **Status token:** paste the token.
+   - **Status name:** what the status is called on the commit. Branch protection and merge checks match this name. The default is `tamp.findings`.
+   - **Publish commit statuses:** turn it on. It cannot be turned on without a token.
+3. Set each project's repository on that host under the project's settings. A project gets statuses only once its repository is set.
+
+The token is encrypted under the provider-secret key ring, like identity-provider secrets and the GitHub App key. It is never shown again or returned by any API; a host only reports whether one is stored. To rotate it, paste a new one. To remove it, tick **Remove the stored token**, which needs publishing turned off. Every set, rotation and removal is recorded as an Access-class audit entry. Changing a host's kind drops its token and turns publishing off.
+
+### Token scope per kind
+
+| Kind | Default API address | Token to issue | Sent as |
+|---|---|---|---|
+| **Forgejo / Gitea** | `{web}/api/v1/` | An access token (*Settings > Applications > Generate new token*) with **`write:repository`** and no other scope, from an account with write access to the repositories. | `Authorization: token …` |
+| **GitLab** | `{web}/api/v4/` | A project or group access token (or a bot user's personal token) with the **`api`** scope and at least the **Developer** role. `api` is the only scope that writes through the REST API; `write_repository` cannot authenticate API calls. | `PRIVATE-TOKEN: …` |
+| **Azure DevOps** | `{web}/` (`https://dev.azure.com/`, or the collection server's root such as `https://server/tfs/`) | A personal access token with the **Code (status)** scope (`vso.code_status`: "read and write commit and pull-request status"). On Azure DevOps Server, IIS Basic Authentication must stay disabled or PATs are refused. | HTTP Basic, empty user name |
+| **Bitbucket Data Center** | `{web}/rest/` | An HTTP access token, preferably repository- or project-scoped, with **read** permission on the repositories. Bitbucket's API requires only REPO_READ to store a build status. | `Authorization: Bearer …` |
+
+What each posts:
+
+| Kind | Request |
+|---|---|
+| Forgejo / Gitea | `POST {api}repos/{owner}/{repo}/statuses/{sha}` with `state`, `target_url`, `description`, `context` |
+| GitLab | `POST {api}projects/{url-encoded path}/statuses/{sha}` with `state`, `name`, `description`, `target_url` (no `ref`: GitLab finds the commit's pipeline itself) |
+| Azure DevOps | `POST {api}{collection}/{project}/_apis/git/repositories/{repo}/commits/{sha}/statuses?api-version=6.0` with `state`, `description`, `targetUrl`, `context.name` (no `genre`, so a branch policy's status name is just the status name). The repository is addressed by name; api-version 6.0 works on Azure DevOps Server 2020 and later and on Services. |
+| Bitbucket DC | `POST {api}api/latest/projects/{KEY}/repos/{slug}/commits/{sha}/builds` with `key` and `name` (the status name), `state`, `url`, `description`. Bitbucket keeps one result per key per commit, so a re-ingest replaces it. |
+
+### When the git server says no
+
+A status is posted from the same out-of-band queue as GitHub checks, after the ingest has already been accepted. **A failure never fails an ingest.** A refusal (401, 403, 404, any non-2xx), a timeout (20 s), an unreachable server or an undecryptable token is:
+- logged at Warning, with the server's own error text;
+- recorded as a `commit_status.failed` audit entry on the project, naming the host, repository, commit and the HTTP status;
+- otherwise dropped. Nothing retries it; the next ingest of that commit posts again.
+
+A published status is recorded as `commit_status.published`.
+
+### Private certificate authorities
+
+Findings trusts a git server's certificate through the **container's trust store** and nothing else. There is no option to skip verification: a token sent to an unverified server is a token handed to whoever answered. For a server behind an internal CA, add the CA to the image's trust store, for example in a derived image:
+
+```dockerfile
+FROM <the tamp-findings image>
+USER root
+COPY corp-root-ca.crt /usr/local/share/ca-certificates/corp-root-ca.crt
+RUN apk add --no-cache ca-certificates && update-ca-certificates
+USER 1654:1654
+```
+
+A server on plain `http` (the lab Forgejo, for one) needs no CA, but its token then crosses the network unencrypted. Keep such a server on a network you trust, and keep its token's scope as narrow as the table above.
+
+### When findings must not call the git server
+
+Some sites forbid an application calling into source control at all. Leave **Publish commit statuses** off on that host and let the pipeline report the verdict itself, with the gate CLI (ADR 0004):
+
+```
+tamp-findings-gate --url https://findings.internal --token "$FINDINGS_TOKEN" \
+  --project <project-id> --commit "$COMMIT_SHA"
+```
+
+Run it after the ingest step. It waits for this commit's verdict and exits non-zero when an enforcing gate blocks: 10 for a failing gate, 11 for an unknown one, 12 for an evaluation error, 20 when no verdict could be reached. The failed step fails the job, and the CI server already reports the job's result on the commit, so no call from findings is needed. To also post a separately named status, the pipeline posts it with its own CI token, using the request in the table above for its kind.
+
+---
+
 ## Logs
 
 Structured throughout, via `ILogger` with named properties rather than interpolated strings, so a log aggregator can filter on them.
@@ -280,9 +365,11 @@ Lines worth alerting on:
 |---|---|
 | `Check-run queue is full` | Ingests are outrunning GitHub; check runs are being dropped, and a missing check looks identical to a passing one |
 | `The GitHub App private key cannot be decrypted` | Key ring lost — checks have silently stopped appearing on pull requests |
+| `The status token for … cannot be decrypted` | Key ring lost — commit statuses have silently stopped appearing on that host (TFND-309) |
+| `Commit status to … refused` | The git server refused a status (expired token, missing scope, repository not found); the `commit_status.failed` audit entry has the HTTP status |
 | `The retention sweep threw` | Data is being kept beyond its window; a data-handling commitment is quietly going unmet |
 | `Could not read whether the MCP endpoint is enabled` | The agent surface is failing closed, which is correct, but something is wrong underneath |
 | `KEV feed fetch failed` / `malicious-package sync failed for` | The feed is not updating; after `MaxAgeDays` its gate reads Unknown on every clean build |
 | `Reopened N finding(s) whose suppression expired` | Not a problem — this is the line that explains a score moving overnight |
 
-**Telemetry is off and there is no switch.** Self-hosted means self-hosted; a compliance tool that phoned home would be reporting its customers' security posture to a third party. Nothing leaves the instance except what you configure: GitHub check runs, outbound SMTP if you set it, and the advisory feeds and registry lookups above — each of which can be pointed at a mirror or turned off.
+**Telemetry is off and there is no switch.** Self-hosted means self-hosted; a compliance tool that phoned home would be reporting its customers' security posture to a third party. Nothing leaves the instance except what you configure: GitHub check runs and commit statuses, outbound SMTP if you set it, and the advisory feeds and registry lookups above — each of which can be pointed at a mirror or turned off.

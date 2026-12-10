@@ -8,23 +8,30 @@ namespace Tamp.Findings.Api.Endpoints;
 /// <summary>Add or edit a source host over HTTP (TFND-307). Mirrors <see cref="SourceHostDraft"/>.</summary>
 /// <param name="RunnerRoots">Null on a new host = the kind's defaults; null on an edit = unchanged.</param>
 /// <param name="ApiBaseUrl">TFND-308. Null on an edit = unchanged; blank = the kind's default.</param>
-/// <param name="StatusEnabled">TFND-308: publish checks to this host. Null on an edit = unchanged.</param>
+/// <param name="StatusEnabled">TFND-308: publish checks (TFND-309: or commit statuses) to this host. Null on an edit = unchanged.</param>
 /// <param name="StatusName">TFND-308: the check's name on the commit. Null on an edit = unchanged.</param>
 /// <param name="GitHubAppId">TFND-308, GitHub kinds. Null = unchanged; blank clears it.</param>
 /// <param name="GitHubAppPrivateKey">
 /// TFND-308, GitHub kinds: the App's PEM, encrypted before it is stored. Write-only: no response, here
 /// or anywhere, ever carries it back. Null or blank keeps the stored key.
 /// </param>
+/// <param name="StatusToken">
+/// TFND-309, Forgejo / GitLab / Azure DevOps / Bitbucket Data Center hosts: the access token commit statuses
+/// are posted with, encrypted before it is stored. Write-only like the App key: a row only says
+/// <c>hasStatusToken</c>. Null or blank keeps the stored token.
+/// </param>
+/// <param name="ClearStatusToken">TFND-309: remove the stored status token.</param>
 public sealed record SourceHostRequest(
     string Name, SourceHostKind Kind, string WebBaseUrl, bool Enabled = true,
     IReadOnlyList<string>? RunnerRoots = null,
     string? FileTemplate = null, string? CommitTemplate = null, string? CompareTemplate = null,
     string? ApiBaseUrl = null, bool? StatusEnabled = null, string? StatusName = null,
-    string? GitHubAppId = null, string? GitHubAppPrivateKey = null)
+    string? GitHubAppId = null, string? GitHubAppPrivateKey = null,
+    string? StatusToken = null, bool ClearStatusToken = false)
 {
     public SourceHostDraft ToDraft() =>
         new(Name, Kind, WebBaseUrl, Enabled, RunnerRoots, FileTemplate, CommitTemplate, CompareTemplate,
-            ApiBaseUrl, StatusEnabled, StatusName, GitHubAppId, GitHubAppPrivateKey);
+            ApiBaseUrl, StatusEnabled, StatusName, GitHubAppId, GitHubAppPrivateKey, StatusToken, ClearStatusToken);
 }
 
 // The source-host registry over HTTP (TFND-307, ADR 0020), for scripts that keep an instance's hosts as

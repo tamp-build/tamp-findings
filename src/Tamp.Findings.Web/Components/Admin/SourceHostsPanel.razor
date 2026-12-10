@@ -11,7 +11,11 @@
    TFND-308: the GitHub App that posts check runs moved here from System > Instance settings. An App
    belongs to one GitHub server, so github.com and each GitHub Enterprise Server carry their own App
    id, private key, check name and on/off switch, beside the API address the checks go to. The key is
-   write-only: the field is never populated, and the row only says whether one is stored. *@
+   write-only: the field is never populated, and the row only says whether one is stored.
+
+   TFND-309: Forgejo/Gitea, GitLab, Azure DevOps and Bitbucket Data Center hosts get the same section for
+   a plain commit status: API address, a write-only status token, the status name and the switch. The
+   help under the token field names the scope that kind's token needs (docs/OPERATIONS.md has the steps). *@
 @using Microsoft.Extensions.DependencyInjection
 @using Tamp.Findings.Application.SourceHosts
 @using Tamp.Findings.Domain.SourceHosts
@@ -45,7 +49,7 @@
             <thead>
                 <tr>
                     <th>Name</th><th>Kind</th><th>Web address</th><th>Runner roots</th>
-                    <th>Checks</th><th class="align-end">Projects</th><th>State</th><th></th>
+                    <th>Checks / status</th><th class="align-end">Projects</th><th>State</th><th></th>
                 </tr>
             </thead>
             <tbody>
@@ -60,7 +64,19 @@
                             @foreach (var r in h.RunnerRoots) { <div>@r</div> }
                         </td>
                         <td>
-                            @if (!SourceHostApi.PublishesGitHubChecks(h.Kind))
+                            @if (SourceHostApi.PublishesCommitStatus(h.Kind))
+                            {
+                                if (h.StatusEnabled)
+                                {
+                                    <div>on, as <span class="mono">@h.StatusName</span></div>
+                                    <div class="mono muted" style="font-size: var(--text-secondary)">status → @h.ApiBaseUrl</div>
+                                }
+                                else
+                                {
+                                    <span class="muted">off@(h.HasStatusToken ? " (token stored)" : "")</span>
+                                }
+                            }
+                            else if (!SourceHostApi.PublishesGitHubChecks(h.Kind))
                             {
                                 <span class="muted">—</span>
                             }
@@ -190,6 +206,35 @@
             </p>
         }
 
+        @if (SourceHostApi.PublishesCommitStatus(_draftKind))
+        {
+            <div class="field">
+                <span class="field__label">Commit status</span>
+                <span class="field__help">
+                    Writes a status — pass or fail, one line, and a link to the build here — to the commit
+                    each ingest scans, so a merge check can block on a failing gate. Write-only: findings
+                    posts the status with the token below and reads nothing from this server.
+                </span>
+            </div>
+            <TextField Label="API address" Mono="true" @bind-Value="_draftApi"
+                       Help="@ApiHelp" />
+            <TextField Label="Status token" Mono="true" Type="password" @bind-Value="_draftToken"
+                       Help="@TokenHelp" />
+            @if (_hasToken)
+            {
+                <CheckField Label="Remove the stored token" @bind-Checked="_draftClearToken" />
+            }
+            <TextField Label="Status name" Mono="true" @bind-Value="_draftStatusName"
+                       Help="What the status is called on the commit. Branch protection and merge checks are written against this name." />
+            <CheckField Label="Publish commit statuses" @bind-Checked="_draftStatusEnabled" />
+            <p class="field__help">
+                Separate from the token, so an operator rotating it or chasing a noisy status can stop
+                publishing without destroying the configuration. A project only gets statuses once its
+                repository on this host is set on its own settings. A server behind a private CA is
+                trusted through the container's trust store; there is no option to skip verification.
+            </p>
+        }
+
         @if (_draftError is not null)
         {
             <p style="color: var(--color-critical)">@_draftError</p>
@@ -216,6 +261,34 @@
     // and the service can keep following the web address while it is still the derived default.
     private string? _draftApi, _loadedApi, _draftAppId, _draftAppKey, _draftStatusName;
     private bool _draftStatusEnabled, _hasKey;
+
+    // TFND-309: the commit-status token. Write-only, like the App key: never populated.
+    private string? _draftToken;
+    private bool _hasToken, _draftClearToken;
+
+    private string TokenHelp => (_hasToken
+            ? "A token is stored. Leave blank to keep it; paste a new one to rotate. "
+            : "Encrypted at rest and never shown again. ")
+        + TokenScope(_draftKind);
+
+    // The least a token needs on each kind; docs/OPERATIONS.md has the steps and the sources.
+    internal static string TokenScope(SourceHostKind kind) => kind switch
+    {
+        SourceHostKind.Forgejo => "A Forgejo/Gitea access token with the write:repository scope, from an account with write access to the repositories.",
+        SourceHostKind.GitLab => "A GitLab project, group or personal access token with the api scope and at least the Developer role.",
+        SourceHostKind.AzureDevOps => "An Azure DevOps personal access token with the Code (status) scope.",
+        SourceHostKind.BitbucketDataCenter => "A Bitbucket Data Center HTTP access token with repository read permission.",
+        _ => "",
+    };
+
+    private string ApiHelp => _draftKind switch
+    {
+        SourceHostKind.Forgejo => "Where statuses are posted. Blank = the web address + /api/v1/.",
+        SourceHostKind.GitLab => "Where statuses are posted. Blank = the web address + /api/v4/.",
+        SourceHostKind.AzureDevOps => "Where statuses are posted. Blank = the web address itself: the collection is the first part of each repository path.",
+        SourceHostKind.BitbucketDataCenter => "Where statuses are posted. Blank = the web address + /rest/.",
+        _ => "",
+    };
 
     private string KeyHelp => _hasKey
         ? "A key is stored. Leave blank to keep it; paste a new one to rotate."
@@ -264,6 +337,8 @@
         _draftApi = _loadedApi = _draftAppId = _draftAppKey = null;
         _draftStatusName = Tamp.Findings.Domain.Entities.SourceHost.DefaultStatusName;
         _draftStatusEnabled = _hasKey = false;
+        _draftToken = null;
+        _hasToken = _draftClearToken = false;
         _editing = true;
     }
 
@@ -287,6 +362,9 @@
         _hasKey = h.HasGitHubAppKey;
         _draftStatusName = h.StatusName;
         _draftStatusEnabled = h.StatusEnabled;
+        _draftToken = null;
+        _hasToken = h.HasStatusToken;
+        _draftClearToken = false;
         _draftError = null;
         _editing = true;
     }
@@ -308,22 +386,25 @@
 
         var roots = (_draftRoots ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         var github = SourceHostApi.PublishesGitHubChecks(_draftKind);
+        var status = SourceHostApi.PublishesCommitStatus(_draftKind);
         var draft = new SourceHostDraft(_draftName ?? "", _draftKind, _draftBase ?? "", _draftEnabled, roots,
             _draftKind == SourceHostKind.Generic ? _draftFile : null,
             _draftKind == SourceHostKind.Generic ? _draftCommit : null,
             _draftKind == SourceHostKind.Generic ? _draftCompare : null,
             ApiBaseUrl: _draftKind == SourceHostKind.GitHub || _draftApi == _loadedApi ? null : _draftApi ?? "",
-            StatusEnabled: github ? _draftStatusEnabled : null,
-            StatusName: github ? _draftStatusName ?? "" : null,
+            StatusEnabled: github || status ? _draftStatusEnabled : null,
+            StatusName: github || status ? _draftStatusName ?? "" : null,
             GitHubAppId: github ? _draftAppId ?? "" : null,
-            GitHubAppPrivateKey: github ? _draftAppKey : null);
+            GitHubAppPrivateKey: github ? _draftAppKey : null,
+            StatusToken: status ? _draftToken : null,
+            ClearStatusToken: status && _hasToken && _draftClearToken);
 
         using var scope = Scopes.CreateScope();
         var result = await scope.ServiceProvider.GetRequiredService<SourceHostService>().SaveAsync(actor, _editId, draft);
         if (!result.Success) { _draftError = result.Error; return; }
 
         _editing = false;
-        _draftAppKey = null;
+        _draftAppKey = _draftToken = null;
         await Reload();
     }
 
