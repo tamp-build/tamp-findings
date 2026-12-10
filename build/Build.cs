@@ -326,7 +326,13 @@ class Build : SecurityPipelineBuild
                 // quiet on clean React code; cheap insurance for when
                 // someone reaches for innerHTML or a templated URL.
                 .AddConfig("p/react")
-                .AddConfig("p/xss")
+                // p/xss removed 2026-12-10. semgrep.dev now serves it with a
+                // top-level "missed" key ({"rules":[...],"missed":52}), which
+                // OpenGrep 2.1.0 rejects as invalid config: exit 7 before any
+                // scanning. That aborted ScanAll and skipped the secrets leg.
+                // It had no C# rules (JS/TS only, so one interop.js here).
+                // TODO(TAM-306): surface the SARIF toolExecutionNotifications
+                // on failure, and support vendored, pinned rule packs.
                 .AddConfig("p/secrets")
                 .AddConfig("p/sql-injection")
                 .AddConfig("p/jwt")
