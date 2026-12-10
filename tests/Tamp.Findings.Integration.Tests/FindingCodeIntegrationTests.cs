@@ -172,7 +172,8 @@ public sealed class FindingCodeIntegrationTests : IDisposable
         Tamp.Findings.Data.FindingsDbContext db, string? repository)
     {
         var (_, project) = await AppCovSeed.ClientProjectAsync(db, "code-legacy");
-        project.GitHubRepository = repository;
+        project.SourceHostId = repository is null ? null : SourceHost.GitHubComId;   // TFND-307
+        project.RepoPath = repository;
         var sha = Guid.NewGuid().ToString("N") + "00000000";
         var sast = await AppCovSeed.BuildAsync(db, project.Id, sha);
         sast.Flavor = "net10";
@@ -270,6 +271,8 @@ public sealed class FindingCodeIntegrationTests : IDisposable
     public void Permalinks_are_built_only_from_a_repository_a_commit_and_a_relative_path(
         string? repo, string? sha, string path, int line, int end, string? expected)
     {
-        Assert.Equal(expected, FindingCodeQuery.Permalink(repo, sha, path, line, end));
+        var source = repo is null ? null : new Tamp.Findings.Domain.SourceHosts.SourceRepository(
+            Tamp.Findings.Domain.SourceHosts.SourceRepository.GitHubCom, repo);
+        Assert.Equal(expected, FindingCodeQuery.Permalink(source, sha, path, line, end));
     }
 }

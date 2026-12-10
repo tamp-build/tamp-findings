@@ -131,8 +131,10 @@ public sealed class DatabaseFixture : IAsyncLifetime
     /// ~1m42s with a client abort while passing in CI, and it is why a component test
     /// that renders Portfolio as an admin could not finish inside 90 seconds.
     ///
-    /// Truncating is safe because no migration seeds anything — there is not one HasData
-    /// call in the model, and every test builds the world it needs. Doing it once at
+    /// Truncating is safe because nothing a migration seeds is lost: there is not one HasData
+    /// call in the model, and the one row a migration inserts — the built-in github.com source
+    /// host (TFND-307) — is also re-seeded by the host's startup, which runs after this. Every
+    /// test builds the rest of the world it needs. Doing it once at
     /// assembly init rather than per test is what keeps the parallel collections
     /// working: they share this fixture, and a per-test wipe would delete a concurrent
     /// test's rows out from under it.

@@ -4,6 +4,7 @@ using Tamp.Findings.Application.Risk;
 using Tamp.Findings.Data;
 using Tamp.Findings.Domain.Entities;
 using Tamp.Findings.Domain.History;
+using Tamp.Findings.Domain.SourceHosts;
 using Tamp.Findings.Domain.Suppressions;
 using Tamp.Findings.Domain.Triage;
 using Tamp.Findings.Domain.Values;
@@ -71,7 +72,7 @@ public sealed record FindingHistoryRow(
 /// <param name="Repository">GitHub "owner/name", for commit and compare links.</param>
 public sealed record FindingHistoryView(
     bool Supported, IReadOnlyList<FindingHistoryRow> Rows, DateTimeOffset Since, bool Truncated,
-    HistoryCommit? AsOf, int OlderCount, string? Repository)
+    HistoryCommit? AsOf, int OlderCount, SourceRepository? Source)
 {
     public static readonly FindingHistoryView Unsupported = new(false, [], default, false, null, 0, null);
 }
@@ -117,13 +118,15 @@ public sealed class FindingHistoryQuery(FindingsDbContext db)
 
         var project = await db.Projects.AsNoTracking()
             .Where(p => p.Id == projectId)
-            .Select(p => new { p.ClientId, p.GitHubRepository })
+            .Select(p => new { p.ClientId })
             .FirstOrDefaultAsync(ct);
         if (project is null) return FindingHistoryView.Unsupported;
+        // TFND-307: compare links go to the project's repository on its registered host.
+        var source = await SourceHosts.ProjectSource.LoadAsync(db, projectId, ct);
 
         var window = await CommitHistory.CanonicalCommitsAsync(db, projectId, since, ct);
         if (window.Commits.Count == 0)
-            return new FindingHistoryView(true, [], window.Since, false, null, 0, project.GitHubRepository);
+            return new FindingHistoryView(true, [], window.Since, false, null, 0, source);
 
         var w = new Window(window.Commits.Reverse().ToArray());
         var (tracked, older) = category switch
@@ -140,7 +143,7 @@ public sealed class FindingHistoryQuery(FindingsDbContext db)
             .ThenBy(r => r.Title, StringComparer.Ordinal)
             .ToList();
         return new FindingHistoryView(true, rows, window.Since, window.Truncated,
-            new HistoryCommit(w.Commits[^1].CommitSha, w.Commits[^1].BuiltAt), older, project.GitHubRepository);
+            new HistoryCommit(w.Commits[^1].CommitSha, w.Commits[^1].BuiltAt), older, source);
     }
 
     // ---- the window ------------------------------------------------------------------------

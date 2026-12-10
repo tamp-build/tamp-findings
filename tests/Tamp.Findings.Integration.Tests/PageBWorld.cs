@@ -154,7 +154,7 @@ public sealed class PageBWorld
         var rich = new Project
         {
             ClientId = client.Id, Name = "rich" + tag, Description = "Rich seeded project",
-            Archetype = ProjectArchetype.ServiceApp, GitHubRepository = "acme/rich",
+            Archetype = ProjectArchetype.ServiceApp, SourceHostId = SourceHost.GitHubComId, RepoPath = "acme/rich",
             VdpPolicyUrl = "https://example.test/security", VdpContactEmail = "sec@example.test",
             PublicReportEnabled = true, ReportKey = "rk" + tag, BadgeKey = "bk" + tag,
             GatesConfig = AllGates(),

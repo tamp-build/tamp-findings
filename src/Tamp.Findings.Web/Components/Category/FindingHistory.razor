@@ -231,12 +231,8 @@
         return string.Join("; ", by) + (tests ? " and nothing has run them since" : ", and no commit since has a successful scan of it") + " — still open as far as anyone knows";
     }
 
-    private string? Compare(string from, string to)
-    {
-        var repo = _view?.Repository;
-        if (string.IsNullOrWhiteSpace(repo) || repo.Split('/') is not { Length: 2 } parts || parts.Any(string.IsNullOrWhiteSpace)) return null;
-        return $"https://github.com/{Uri.EscapeDataString(parts[0])}/{Uri.EscapeDataString(parts[1])}/compare/{Uri.EscapeDataString(from)}...{Uri.EscapeDataString(to)}";
-    }
+    // TFND-307: spelled by the project's source host (github.com's spelling is unchanged).
+    private string? Compare(string from, string to) => _view?.Source?.Compare(from, to);
 
     private static string OpenFor(FindingHistoryRow r) => r.OpenFor is not { } span
         ? "—"

@@ -168,6 +168,7 @@ public static class ApplicationServiceCollectionExtensions
         services.AddScoped<Projects.ProjectSettingsService>();
         services.AddScoped<SystemAdmin.SystemAdminService>();
         services.AddScoped<SystemAdmin.IdentityProviderService>();
+        services.AddScoped<SourceHosts.SourceHostService>();   // TFND-307 / ADR 0020: the source-host registry
         // Singleton: it owns a key ring, and building one per request would
         // re-read the key table on every provider save.
         services.AddSingleton<SystemAdmin.ProviderSecretProtector>();

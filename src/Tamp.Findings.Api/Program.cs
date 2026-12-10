@@ -339,6 +339,10 @@ if (app.Configuration["TAMP_FINDINGS_SKIP_MIGRATE"] != "true")
     // without overwriting what somebody recorded about their own contract.
     await Tamp.Findings.Application.SystemAdmin.PaidComponentRegistry.SeedAsync(db);
 
+    // TFND-307 (ADR 0020): the built-in github.com source host. The migration inserts it too; this
+    // keeps its name, kind and address ours on every start, and never touches enabled or runner roots.
+    await Tamp.Findings.Application.SourceHosts.SourceHostService.SeedAsync(db);
+
     // TFND-204: seed approximate LLM token prices if the table is empty. Insert-if-absent (never
     // overwrite) — an admin's corrected price is theirs to keep; a new price is a new dated row.
     if (!await db.ModelPrices.AnyAsync())
@@ -845,6 +849,7 @@ queries.MapDast();
 queries.MapSbomComponents();
 queries.MapSuppressions();
 queries.MapRoleAssignments();
+queries.MapSourceHosts();   // TFND-307: the source-host registry (instance admin)
 queries.MapAggregates();
 queries.MapRiskPolicies();
 queries.MapProjectScanReceipts();

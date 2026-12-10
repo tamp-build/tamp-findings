@@ -49,4 +49,32 @@ public class CiRunUrlValidatorTests
         Assert.NotNull(error);
         Assert.Contains("513 characters", error, StringComparison.Ordinal);
     }
+
+    // TFND-307: plain http only to an enabled registered source host's origin — the source-host
+    // registry is the allowlist (ADR 0020). The caller passes those origins; nothing else changes.
+    private static readonly string[] LabForgejo = ["http://git.home.local"];
+
+    [Theory]
+    [InlineData("http://git.home.local/pocketparlour/server/actions/runs/12")]
+    [InlineData("HTTP://Git.Home.Local/pocketparlour/server/actions/runs/12")]
+    [InlineData("http://git.home.local:80/a/b/actions/runs/1")]
+    public void Http_to_a_registered_host_is_accepted(string url) =>
+        Assert.Null(CiRunUrlValidator.Validate(url, LabForgejo));
+
+    [Theory]
+    [InlineData("http://git.home.local:3000/a/b/actions/runs/1")]   // another port is another origin
+    [InlineData("http://git.elsewhere.local/a/b/actions/runs/1")]
+    [InlineData("http://github.com/a/b/actions/runs/1")]
+    public void Http_anywhere_else_is_refused_exactly_as_before(string url)
+    {
+        Assert.Equal("ciRunUrl must use https, not http", CiRunUrlValidator.Validate(url, LabForgejo));
+        Assert.Equal("ciRunUrl must use https, not http", CiRunUrlValidator.Validate(url));
+    }
+
+    [Theory]
+    [InlineData("ftp://git.home.local/run/1", "https")]
+    [InlineData("javascript:alert(1)", "https")]
+    [InlineData("http://git.home.local/a b", "whitespace")]
+    public void A_registered_host_widens_nothing_but_the_http_scheme(string url, string reason) =>
+        Assert.Contains(reason, CiRunUrlValidator.Validate(url, LabForgejo), StringComparison.Ordinal);
 }

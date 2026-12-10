@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Tamp.Findings.Data;
 using Tamp.Findings.Domain.Entities;
 using Tamp.Findings.Domain.Code;
+using Tamp.Findings.Domain.SourceHosts;
 using Tamp.Findings.Domain.Values;
 
 namespace Tamp.Findings.Application.Code;
@@ -44,9 +45,11 @@ public sealed class FindingCodeQuery(FindingsDbContext db)
             select new
             {
                 f.Scanner, f.SubCategory, f.FilePath, f.Line, f.Snippet, f.CodeContext, f.CodeContextFirstLine,
-                CvId = cv.Id, cv.CommitSha, cv.Project!.GitHubRepository,
+                CvId = cv.Id, cv.CommitSha,
             }).SingleOrDefaultAsync(ct);
         if (row is null) return null;
+        // TFND-307: the project's repository on its registered host, if it has one and the host is enabled.
+        var source = await SourceHosts.ProjectSource.LoadAsync(db, projectId, ct);
 
         if (row.Scanner == ScannerKind.TruffleHog || row.SubCategory == "secret")
             return new FindingCode(row.FilePath, row.Line, CodeOrigin.Withheld, [], null, row.CommitSha);
@@ -59,14 +62,14 @@ public sealed class FindingCodeQuery(FindingsDbContext db)
         (Guid Id, string Path)? covered = null;
         var wider = radius > SourceExcerpt.ContextRadius;
         var needCoverage = row.FilePath is not null
-            && (row.CodeContext is null || wider || (relative is null && row.GitHubRepository is not null));
+            && (row.CodeContext is null || wider || (relative is null && source is not null));
         if (needCoverage)
         {
             covered = await CoveredFileAsync(projectId, row.CvId, row.CommitSha, row.FilePath!, ct);
             relative ??= covered?.Path;
         }
 
-        var permalink = Permalink(row.GitHubRepository, row.CommitSha, relative, flagFrom, flagTo);
+        var permalink = Permalink(source, row.CommitSha, relative, flagFrom, flagTo);
         var path = relative ?? row.FilePath;
 
         FindingCode? Ingested() =>
@@ -159,22 +162,15 @@ public sealed class FindingCodeQuery(FindingsDbContext db)
         lines.Select((text, i) => new CodeLine(first + i, text, first + i >= flagFrom && first + i <= flagTo)).ToList();
 
     /// <summary>
-    /// A GitHub link to the flagged lines AT THE SCANNED COMMIT — evidence, not "the file as it is today".
-    /// Null unless the project names its repository and the build has a commit and the path is known
-    /// repo-relative; a link built from an absolute runner path would 404.
+    /// A link to the flagged lines AT THE SCANNED COMMIT — evidence, not "the file as it is today".
+    /// Null unless the project names its repository on a registered, enabled host and the build has a
+    /// commit and the path is known repo-relative; a link built from an absolute runner path would 404.
+    ///
+    /// TFND-307: spelled by the host's kind (SourceRepository / ISourceHostLinks). For github.com the
+    /// output is byte-identical to the GitHub-only builder this replaced — a test holds the old one.
     /// </summary>
-    public static string? Permalink(string? repository, string? commitSha, string? relativePath, int line, int endLine)
-    {
-        if (string.IsNullOrWhiteSpace(repository) || string.IsNullOrWhiteSpace(commitSha)
-            || string.IsNullOrWhiteSpace(relativePath) || !RepoPath.IsRelative(relativePath))
-            return null;
-        var parts = repository.Split('/');
-        if (parts.Length != 2 || parts.Any(string.IsNullOrWhiteSpace)) return null;
-
-        var path = string.Join('/', RepoPath.Normalize(relativePath).Split('/').Select(Uri.EscapeDataString));
-        var anchor = line < 1 ? "" : endLine > line ? $"#L{line}-L{endLine}" : $"#L{line}";
-        return $"https://github.com/{Uri.EscapeDataString(parts[0])}/{Uri.EscapeDataString(parts[1])}/blob/{Uri.EscapeDataString(commitSha)}/{path}{anchor}";
-    }
+    public static string? Permalink(SourceRepository? source, string? commitSha, string? relativePath, int line, int endLine) =>
+        source?.File(commitSha, relativePath, line, endLine);
 }
 
 public enum CodeOrigin

@@ -46,14 +46,18 @@ public sealed class PageBSettingsInteractionTests(DatabaseFixture fx)
         Assert.True(await page.ClickWhereAsync(e => e.Name == "button" && e.Text == "Revoke"));
         Assert.Contains("REVOKED", page.Text);
 
-        // Repository: a URL is refused, owner/name is saved.
+        // Repository (TFND-307): an unregistered server is refused with a pointer to the admin page;
+        // a github.com URL resolves to the built-in host and the owner/name path.
+        Assert.True(await page.TypeLabelAsync("Repository", "https://git.unregistered.example/acme/app"));
+        Assert.True(await page.ClickAsync("Save repository"));
+        Assert.Contains("System > Source hosts", page.Text);
+        Assert.Null((await LoadAsync(w, pid)).RepoPath);
         Assert.True(await page.TypeLabelAsync("Repository", "https://github.com/acme/app"));
         Assert.True(await page.ClickAsync("Save repository"));
-        Assert.Null((await LoadAsync(w, pid)).GitHubRepository);
-        Assert.True(await page.TypeLabelAsync("Repository", "acme/app"));
-        Assert.True(await page.ClickAsync("Save repository"));
         Assert.Contains("Saved.", page.Text);
-        Assert.Equal("acme/app", (await LoadAsync(w, pid)).GitHubRepository);
+        Assert.Contains("github.com", page.Text);
+        var saved = await LoadAsync(w, pid);
+        Assert.Equal(("acme/app", Tamp.Findings.Domain.Entities.SourceHost.GitHubComId), (saved.RepoPath, saved.SourceHostId));
         Assert.Empty(page.Errors);
     }
 

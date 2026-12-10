@@ -62,11 +62,10 @@ public sealed class FindingTriageService(
     public async Task<TriageView> LoadAsync(
         Guid projectId, string? commitSha, string category, CancellationToken ct = default)
     {
-        var project = await db.Projects.AsNoTracking()
-            .Where(p => p.Id == projectId)
-            .Select(p => new { p.GitHubRepository })
-            .FirstOrDefaultAsync(ct);
-        if (project is null) return new TriageView([], [], [], []);
+        if (!await db.Projects.AsNoTracking().AnyAsync(p => p.Id == projectId, ct))
+            return new TriageView([], [], [], []);
+        // TFND-307: links go to the project's repository on its registered host.
+        var source = await SourceHosts.ProjectSource.LoadAsync(db, projectId, ct);
 
         var cvIds = await categories.ResolveCvIdsAsync(projectId, commitSha, ct);
         var dupeIds = cvIds.Length == 0 ? [] : (await FindingDedupe.DuplicateIdsAsync(db, cvIds, ct)).ToArray();
@@ -137,7 +136,7 @@ public sealed class FindingTriageService(
                 return new TriageRow(
                     f.Id, g.Key, f.Severity, f.Title, f.Description, f.FilePath, f.Line, f.Snippet, f.Status,
                     prov.Commit, prov.Mode,
-                    SecretProvenance.Permalink(project.GitHubRepository,
+                    SecretProvenance.Permalink(source,
                         prov.Commit ?? buildCommit.GetValueOrDefault(f.ComponentVersionId), f.FilePath, f.Line),
                     firstAt, firstCommit, seen,
                     t?.State ?? TriageState.Open, t?.Reason, t?.SetByLogin, t?.SetAt, t?.DueAt,

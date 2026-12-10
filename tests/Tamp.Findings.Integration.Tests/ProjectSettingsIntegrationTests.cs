@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Tamp.Findings.Application.Attestation;
+using Tamp.Findings.Application.Auditing;
 using Tamp.Findings.Application.Authorization;
 using Tamp.Findings.Application.Projects;
 using Tamp.Findings.Domain.Entities;
@@ -167,10 +168,10 @@ public class ProjectSettingsIntegrationTests
         Assert.True(result.WasDenied);
     }
 
-    // ---- GitHub repository (TFND-23) ----------------------------------------
+    // ---- Source repository (TFND-307; TFND-23 before it) ---------------------
 
     [SkippableFact]
-    public async Task A_project_maps_to_a_repository_by_owner_and_name()
+    public async Task A_pasted_github_url_maps_the_project_to_github_com()
     {
         Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
@@ -179,24 +180,27 @@ public class ProjectSettingsIntegrationTests
         var settings = scope.ServiceProvider.GetRequiredService<ProjectSettingsService>();
 
         var result = await settings.SaveRepositoryAsync(
-            world.Admin, world.Scope, world.ProjectId, "tamp-build/tamp-findings");
+            world.Admin, world.Scope, world.ProjectId, "https://github.com/tamp-build/tamp-findings/tree/main/src");
 
-        Assert.True(result.Success);
-        Assert.Equal("tamp-build/tamp-findings", await settings.RepositoryAsync(world.ProjectId));
+        Assert.True(result.Success, result.Error);
+        var repo = await settings.RepositoryAsync(world.ProjectId);
+        Assert.NotNull(repo);
+        Assert.Equal(SourceHost.GitHubComId, repo.HostId);
+        Assert.Equal("tamp-build/tamp-findings", repo.RepoPath);
+        Assert.Equal("https://github.com/tamp-build/tamp-findings", repo.Url);
     }
 
     [SkippableTheory]
-    [InlineData("https://github.com/tamp-build/tamp-findings")]
-    [InlineData("tamp-build/tamp-findings.git/tree/main")]
-    [InlineData("tamp-findings")]
-    [InlineData("tamp-build/")]
-    public async Task Anything_that_is_not_owner_slash_name_is_refused(string repository)
+    [InlineData("tamp-build/tamp-findings")]                     // not a URL: which server?
+    [InlineData("git@github.com:tamp-build/tamp-findings.git")] // an ssh clone address
+    [InlineData("https://github.com/tamp-build")]              // an owner, not a repository
+    [InlineData("https://git.not-registered.example/a/b")]     // a server nobody registered
+    public async Task Anything_that_is_not_a_registered_repository_url_is_refused(string repository)
     {
         Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
 
-        // A URL, a .git suffix or a branch path all produce a 404 from GitHub
-        // at publish time — which surfaces as a check that silently never
-        // appears, and looks exactly like a check that passed.
+        // Refused, never guessed: a wrong mapping is a link to someone else's code and, for
+        // github.com, a check run posted to someone else's repository.
         var world = await SeedAsync();
         using var scope = _fx.Scope();
         var settings = scope.ServiceProvider.GetRequiredService<ProjectSettingsService>();
@@ -206,6 +210,22 @@ public class ProjectSettingsIntegrationTests
 
         Assert.False(result.Success);
         Assert.False(result.WasDenied);
+        Assert.Null(await settings.RepositoryAsync(world.ProjectId));
+    }
+
+    [SkippableFact]
+    public async Task An_unregistered_server_is_refused_with_a_pointer_to_the_admin_page()
+    {
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
+
+        var world = await SeedAsync();
+        using var scope = _fx.Scope();
+        var settings = scope.ServiceProvider.GetRequiredService<ProjectSettingsService>();
+
+        var result = await settings.SaveRepositoryAsync(
+            world.Admin, world.Scope, world.ProjectId, "http://git.nowhere.example/pocketparlour/server");
+
+        Assert.Contains("System > Source hosts", result.Error!, StringComparison.Ordinal);
     }
 
     [SkippableFact]
@@ -218,20 +238,22 @@ public class ProjectSettingsIntegrationTests
         var settings = scope.ServiceProvider.GetRequiredService<ProjectSettingsService>();
         var db = _fx.Db(scope);
 
-        await settings.SaveRepositoryAsync(world.Admin, world.Scope, world.ProjectId, "acme/thing");
+        await settings.SaveRepositoryAsync(world.Admin, world.Scope, world.ProjectId, "https://github.com/acme/thing");
         await settings.SaveRepositoryAsync(world.Admin, world.Scope, world.ProjectId, null);
 
         Assert.Null(await settings.RepositoryAsync(world.ProjectId));
 
-        var entry = db.AuditEntries
-            .Where(a => a.SubjectId == world.ProjectId && a.Action == "project.github_repository_changed")
-            .OrderByDescending(a => a.At)
-            .First();
+        var entries = db.AuditEntries
+            .Where(a => a.SubjectId == world.ProjectId && a.Action == AuditActions.ProjectSourceRepositoryChanged)
+            .OrderBy(a => a.At)
+            .ToList();
 
-        // Access class: it decides where this instance writes on somebody
+        // Access class: it decides where this instance links and writes on somebody
         // else's platform, which is a reach outward rather than housekeeping.
-        Assert.Equal(AuditClass.Access, entry.Class);
-        Assert.Contains("unmapped", entry.Detail!, StringComparison.Ordinal);
+        Assert.Equal(2, entries.Count);
+        Assert.All(entries, e => Assert.Equal(AuditClass.Access, e.Class));
+        Assert.Equal("(nothing) → github.com:acme/thing", entries[0].Detail);
+        Assert.Equal("unmapped from github.com:acme/thing", entries[1].Detail);
     }
 
     [SkippableFact]
@@ -244,7 +266,7 @@ public class ProjectSettingsIntegrationTests
         var settings = scope.ServiceProvider.GetRequiredService<ProjectSettingsService>();
 
         var result = await settings.SaveRepositoryAsync(
-            world.Architect, world.Scope, world.ProjectId, "acme/thing");
+            world.Architect, world.Scope, world.ProjectId, "https://github.com/acme/thing");
 
         Assert.True(result.WasDenied);
     }
