@@ -328,13 +328,35 @@ public class ProjectStatusIntegrationTests
         var t = await ProjectAsync(ProjectArchetype.Library, Gates((GateKeys.CriticalSast, 0)));
         var cv = await BuildAsync(t.ProjectId, sha: null);
         await AddScanRunAsync(_fx, cv, ScannerKind.OpenGrep, ScanRunStatus.Succeeded, DateTimeOffset.UtcNow);
-        await AddFindingsAsync(_fx, NewFinding(cv, ScannerKind.OpenGrep, Severity.Critical, $"t304.{Sfx()}",
+        var rule = $"t304.{Sfx()}";
+        await AddFindingsAsync(_fx, NewFinding(cv, ScannerKind.OpenGrep, Severity.Critical, rule,
             FindingStatus.Suppressed, path: "src/b.cs", line: 4));
+
+        // A covering suppression that is still live NOW, so the SuppressionExpiryWorker running inside
+        // the test host (it sweeps as of the real clock) leaves the finding alone. Without it the
+        // finding is a bare Suppressed row, the worker may reopen it first, and this test's own sweep
+        // then finds nothing to do — which is what failed CI on 2026-12-10 (TFND-312). The sweep
+        // below runs as of a moment after the suppression lapses, so the reopen is this test's own.
+        var now = DateTimeOffset.UtcNow;
+        var admin = await AdminAsync();
+        using (var scope = _fx.Scope())
+        {
+            var db = _fx.Db(scope);
+            db.Suppressions.Add(new Suppression
+            {
+                Scope = SuppressionScope.RuleEverywhere, RuleId = rule,
+                ClientId = t.ClientId, ProjectId = t.ProjectId,
+                CreatedByUserId = admin.UserId, CreatedByRole = ProjectRole.InfoSecOfficer,
+                Reason = "seeded: lapses before the test's sweep, never before the background worker's",
+                ExpiresAt = now.AddHours(1),
+            });
+            await db.SaveChangesAsync();
+        }
         Assert.Equal(ProjectStatusVerdict.Clear, (await RefreshAsync(t.ProjectId)).Verdict);
 
         using (var scope = _fx.Scope())
             Assert.True(await scope.ServiceProvider.GetRequiredService<SuppressionExpiryService>()
-                .SweepAsync(DateTimeOffset.UtcNow) >= 1);
+                .SweepAsync(now.AddHours(2)) >= 1);
 
         Assert.Equal(ProjectStatusVerdict.Blocked, (await StoredAsync(t.ProjectId))!.Verdict);
     }
