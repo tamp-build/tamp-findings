@@ -108,8 +108,8 @@ public sealed class CommitStatusService
         {
             // The key ring that sealed it is gone. Loud, for the same reason as the GitHub App key: the next
             // symptom is statuses silently not appearing. docs/OPERATIONS.md says to alert on this line.
-            _log.LogError("The status token for {Host} cannot be decrypted. Re-enter it under System > Source hosts > {Host}.",
-                host.Name, host.Name);
+            _log.LogError("The status token for {Host} cannot be decrypted. Re-enter it under System > Source hosts.",
+                host.Name);
             return await FailedAsync(project, where, "The stored status token could not be decrypted.", ct);
         }
 
