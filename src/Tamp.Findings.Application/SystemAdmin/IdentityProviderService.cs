@@ -4,6 +4,7 @@ using Tamp.Findings.Application.Authorization;
 using Tamp.Findings.Application.Projects;
 using Tamp.Findings.Data;
 using Tamp.Findings.Domain.Entities;
+using Tamp.Findings.Domain.SourceHosts;
 using Tamp.Findings.Domain.Values;
 
 namespace Tamp.Findings.Application.SystemAdmin;
@@ -58,7 +59,7 @@ public sealed class IdentityProviderService
             .Select(p => new
             {
                 p.Id, p.Kind, p.Scheme, p.DisplayName, p.Enabled, p.ClientId,
-                p.Authority, p.Scopes, p.RequireMfa, p.LastSignInAt, p.UpdatedAt,
+                p.Authority, p.Scopes, p.RequireMfa, p.LastSignInAt, p.UpdatedAt, p.GitHubBaseUrl,
                 HasSecret = p.ProtectedClientSecret != null,
             })
             .ToArrayAsync(ct);
@@ -67,17 +68,27 @@ public sealed class IdentityProviderService
         // is either redundant or broken, and both are worth seeing before
         // deciding whether it is safe to remove.
         var githubUsers = await _db.Users.CountAsync(u => u.GitHubUserId != null, ct);
+        // TFND-308: an Enterprise Server's users are keyed on (scheme, subject),
+        // not on GitHubUserId, so they are counted per provider.
+        var bySchemeUsers = await _db.Users
+            .Where(u => u.ExternalScheme != null)
+            .GroupBy(u => u.ExternalScheme!)
+            .Select(g => new { g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.Key, x => x.Count, ct);
 
         return providers
             .Select(p => new ProviderRow(
                 p.Id, p.Kind, p.Scheme, p.DisplayName, p.Enabled, p.ClientId,
                 p.Authority, p.Scopes, p.RequireMfa, p.HasSecret,
-                p.Kind == IdentityProviderKind.GitHubOAuth ? githubUsers : 0,
+                p.Kind != IdentityProviderKind.GitHubOAuth ? 0
+                    : p.GitHubBaseUrl is null ? githubUsers
+                    : bySchemeUsers.GetValueOrDefault(p.Scheme),
                 p.LastSignInAt, p.UpdatedAt,
                 // A provider that cannot run is worse than one that is off: the
                 // sign-in button is there and the round-trip fails at the far
                 // end, where the error is somebody else's.
-                Incomplete(p.Kind, p.ClientId, p.HasSecret, p.Authority)))
+                Incomplete(p.Kind, p.ClientId, p.HasSecret, p.Authority),
+                p.GitHubBaseUrl))
             .OrderByDescending(p => p.Enabled)
             .ThenBy(p => p.DisplayName, StringComparer.OrdinalIgnoreCase)
             .ToArray();
@@ -90,6 +101,19 @@ public sealed class IdentityProviderService
         if (!decision.Allowed) return Result<Guid>.Denied(decision.Reason!);
 
         if (Validate(draft) is { } invalid) return Result<Guid>.Invalid(invalid);
+
+        // TFND-308: which GitHub server a GitHubOAuth provider signs in against. Blank = github.com.
+        string? githubBase = null;
+        if (draft.Kind == IdentityProviderKind.GitHubOAuth && Blank(draft.GitHubBaseUrl) is { } typedBase)
+        {
+            if (GitHubServer.NormalizeEnterpriseBase(typedBase, out var normalizedBase) is { } baseError)
+                return Result<Guid>.Invalid(baseError);
+            githubBase = normalizedBase;
+        }
+        else if (draft.Kind != IdentityProviderKind.GitHubOAuth && Blank(draft.GitHubBaseUrl) is not null)
+        {
+            return Result<Guid>.Invalid("A GitHub Enterprise Server address is for a GitHub OAuth provider.");
+        }
 
         IdentityProvider provider;
         bool created;
@@ -107,6 +131,18 @@ public sealed class IdentityProviderService
                 return Result<Guid>.Invalid(
                     "The scheme cannot change — it is in the callback URL registered with the "
                     + "provider. Add a new provider and disable this one instead.");
+
+            // TFND-308: the GitHub server a provider signs in against is fixed, like the scheme. An
+            // Enterprise user's account is keyed on the server's address plus their id, so re-pointing
+            // the provider would orphan every account behind it, and turning a github.com provider into
+            // an Enterprise one (or back) would split every account in two. Never a MIX-UP — the keys
+            // cannot meet (GitHubServer.Subject) — but a silent lock-out of everyone who used it, so the
+            // honest move is a new provider beside the old one.
+            if (found.Kind == IdentityProviderKind.GitHubOAuth && draft.Kind == IdentityProviderKind.GitHubOAuth
+                && !string.Equals(found.GitHubBaseUrl, githubBase, StringComparison.OrdinalIgnoreCase))
+                return Result<Guid>.Invalid(
+                    "A GitHub provider's server cannot change — accounts are keyed on the server they "
+                    + "signed in from. Add a new provider for the other server and disable this one instead.");
 
             provider = found;
             created = false;
@@ -140,6 +176,7 @@ public sealed class IdentityProviderService
         provider.DisplayName = draft.DisplayName.Trim();
         provider.ClientId = draft.ClientId.Trim();
         provider.Authority = Blank(draft.Authority);
+        provider.GitHubBaseUrl = githubBase;
         provider.Scopes = Blank(draft.Scopes);
         provider.Enabled = draft.Enabled;
         provider.RequireMfa = draft.RequireMfa;
@@ -159,7 +196,8 @@ public sealed class IdentityProviderService
             AuditClass.Access, ScopeTarget.Instance,
             subjectId: provider.Id, subjectKind: nameof(IdentityProvider),
             detail: created
-                ? $"{provider.DisplayName} ({provider.Kind}, scheme {provider.Scheme})"
+                ? $"{provider.DisplayName} ({provider.Kind}, scheme {provider.Scheme}"
+                  + (githubBase is null ? ")" : $", GitHub Enterprise Server {githubBase})")
                 : wasEnabled != draft.Enabled
                     ? $"{provider.DisplayName} {(draft.Enabled ? "ENABLED" : "DISABLED")}"
                     : $"{provider.DisplayName} updated"
@@ -245,7 +283,8 @@ public sealed class IdentityProviderService
                 provider.Scheme, provider.Kind, provider.DisplayName,
                 provider.ClientId, secret, provider.Authority,
                 (provider.Scopes ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries),
-                provider.RequireMfa));
+                provider.RequireMfa,
+                provider.Kind == IdentityProviderKind.GitHubOAuth ? provider.GitHubBaseUrl : null));
         }
 
         return configured;
@@ -354,7 +393,9 @@ public sealed record ProviderRow(
     /// Enabled but missing something it needs to run. Worse than being off: the
     /// button is there and the round-trip fails at the far end.
     /// </summary>
-    bool Incomplete);
+    bool Incomplete,
+    /// <summary>GitHubOAuth only (TFND-308): the Enterprise Server signed in against; null = github.com.</summary>
+    string? GitHubBaseUrl = null);
 
 public sealed record ProviderDraft(
     IdentityProviderKind Kind,
@@ -366,7 +407,12 @@ public sealed record ProviderDraft(
     string? Authority,
     string? Scopes,
     bool Enabled,
-    bool RequireMfa);
+    bool RequireMfa,
+    /// <summary>
+    /// GitHubOAuth only (TFND-308): a GitHub Enterprise Server's web address, https. Blank = github.com.
+    /// Fixed once the provider is saved.
+    /// </summary>
+    string? GitHubBaseUrl = null);
 
 /// <summary>
 /// What the authentication layer needs to register a scheme. Carries the
@@ -380,4 +426,10 @@ public sealed record ProviderConfiguration(
     string ClientSecret,
     string? Authority,
     IReadOnlyList<string> Scopes,
-    bool RequireMfa);
+    bool RequireMfa,
+    /// <summary>GitHubOAuth only (TFND-308): the Enterprise Server's web address; null = github.com.</summary>
+    string? GitHubBaseUrl = null)
+{
+    /// <summary>The GitHub server this provider signs in against (github.com unless an Enterprise address is set).</summary>
+    public GitHubServer GitHub => GitHubServer.For(GitHubBaseUrl);
+}

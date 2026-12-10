@@ -373,7 +373,7 @@ public sealed class ApiBExternalSignInTests : IAsyncLifetime
     }
 
     private async Task<(OAuthCreatingTicketContext ctx, FakeGitHub gh)> GitHubContext(
-        string userJson, string? emailsJson, string? setupToken, IServiceScope scope)
+        string userJson, string? emailsJson, string? setupToken, IServiceScope scope, string scheme = "GitHub")
     {
         var gh = new FakeGitHub(userJson, emailsJson);
         var http = new DefaultHttpContext { RequestServices = scope.ServiceProvider };
@@ -388,8 +388,8 @@ public sealed class ApiBExternalSignInTests : IAsyncLifetime
         var tokens = OAuthTokenResponse.Success(JsonDocument.Parse("""{"access_token":"at-123","token_type":"bearer"}"""));
         var user = JsonDocument.Parse(userJson).RootElement.Clone();
         var ctx = new OAuthCreatingTicketContext(
-            new ClaimsPrincipal(new ClaimsIdentity("GitHub")), props, http,
-            new AuthenticationScheme("GitHub", "GitHub", typeof(OAuthHandler<OAuthOptions>)),
+            new ClaimsPrincipal(new ClaimsIdentity(scheme)), props, http,
+            new AuthenticationScheme(scheme, scheme, typeof(OAuthHandler<OAuthOptions>)),
             options, new HttpClient(gh), tokens, user);
         await Task.CompletedTask;
         return (ctx, gh);
@@ -469,6 +469,135 @@ public sealed class ApiBExternalSignInTests : IAsyncLifetime
         var promotions = await WithDb(db => db.AuditEntries
             .Where(a => a.SubjectId == user.Id && a.Detail!.Contains("GITHUB_BOOTSTRAP_ADMIN_LOGIN")).CountAsync());
         Assert.Equal(1, promotions);
+    }
+
+    // ---- GitHub Enterprise Server (TFND-308) ---------------------------------------
+
+    private const string Ghe = "https://ghe.apib.test";
+
+    // A registry provider signing in against an Enterprise Server, as DynamicSchemeRegistry would
+    // configure it. The store is the app's singleton, so the ticket handler sees it.
+    private void RegisterEnterpriseProvider(string scheme = "ghe") =>
+        _factory.Services.GetRequiredService<DynamicProviderStore>().Configure(new Application.SystemAdmin.ProviderConfiguration(
+            scheme, IdentityProviderKind.GitHubOAuth, "Corp GitHub", "cid", "secret", null, [], false, Ghe));
+
+    [SkippableFact]
+    public async Task An_enterprise_user_is_never_matched_to_the_github_com_user_with_the_same_id()
+    {
+        Skip.IfNot(_available, "TAMP_FINDINGS_TEST_DB not set");
+        RegisterEnterpriseProvider();
+        var dotcom = await ClaimSeatAsync(id: 700, login: "octo");   // github.com user 700, approved admin
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var (ctx, gh) = await GitHubContext(
+                """{"id":700,"login":"octo-corp","name":"Somebody Else","email":null}""",
+                """[{"email":"else@corp.test","primary":true,"verified":true}]""", null, scope, scheme: "ghe");
+            await AuthExtensions.HandleGitHubTicket(ctx);
+
+            // A NEW account, unapproved — not a sign-in as the github.com admin with the same number.
+            Assert.Equal("not_approved", ctx.Properties.Items["tamp.signin.refused"]);
+            Assert.Equal($"{Ghe}/api/v3/user/emails", gh.Calls[^1]);
+        }
+
+        var users = await WithDb(db => db.Users.AsNoTracking().OrderBy(u => u.CreatedAt).ToListAsync());
+        Assert.Equal(2, users.Count);
+        var corp = users.Single(u => u.Id != dotcom.Id);
+        Assert.Null(corp.GitHubUserId);
+        Assert.Equal("ghe", corp.ExternalScheme);
+        Assert.Equal($"{Ghe}#700", corp.ExternalSubject);
+        Assert.False(corp.IsAdmin || corp.IsApproved);
+        var untouched = users.Single(u => u.Id == dotcom.Id);
+        Assert.Equal(("octo", 700L, true), (untouched.Login, untouched.GitHubUserId!.Value, untouched.IsAdmin));
+
+        // And the reverse: github.com user 701 is not the Enterprise user 701.
+        await Mutate(async db =>
+        {
+            db.Users.Add(new User { Login = "corp-701", DisplayName = "c", ExternalScheme = "ghe", ExternalSubject = $"{Ghe}#701", IsApproved = true, IsAdmin = true });
+            await db.SaveChangesAsync();
+        });
+        var dotcom701 = await ResolveAsync(Gh(701, "dotcom-701"));
+        Assert.Equal("not_approved", dotcom701.Reason);
+        Assert.Equal(701, (await WithDb(db => db.Users.SingleAsync(u => u.Login == "dotcom-701"))).GitHubUserId);
+
+        // The Enterprise user signs in as themselves once approved — keyed on (scheme, server#id).
+        await Mutate(async db => { (await db.Users.SingleAsync(u => u.Id == corp.Id)).IsApproved = true; await db.SaveChangesAsync(); });
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var (ctx, _) = await GitHubContext("""{"id":700,"login":"octo-corp","email":"else@corp.test"}""", null, null, scope, scheme: "ghe");
+            await AuthExtensions.HandleGitHubTicket(ctx);
+            Assert.Equal(corp.Id.ToString(), ctx.Principal!.FindFirstValue(AuthExtensions.TampUserIdClaim));
+        }
+    }
+
+    [SkippableFact]
+    public async Task The_bootstrap_login_never_claims_the_seat_through_an_enterprise_server()
+    {
+        Skip.IfNot(_available, "TAMP_FINDINGS_TEST_DB not set");
+        RegisterEnterpriseProvider();
+        using var scope = _factory.Services.CreateScope();
+        // Same login as GITHUB_BOOTSTRAP_ADMIN_LOGIN, which names a github.com account.
+        var (ctx, _) = await GitHubContext(
+            $$"""{"id":900,"login":"{{BootstrapLogin}}","email":"boot@corp.test"}""", null, null, scope, scheme: "ghe");
+
+        await AuthExtensions.HandleGitHubTicket(ctx);
+
+        Assert.Equal("setup_token", ctx.Properties.Items["tamp.signin.refused"]);
+        Assert.Equal(0, await WithDb(db => db.Users.CountAsync()));
+    }
+
+    [SkippableFact]
+    public async Task A_new_identity_whose_login_is_taken_is_refused_not_merged()
+    {
+        Skip.IfNot(_available, "TAMP_FINDINGS_TEST_DB not set");
+        RegisterEnterpriseProvider();
+        var dotcom = await ClaimSeatAsync(id: 710, login: "scott");
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var (ctx, _) = await GitHubContext("""{"id":5,"login":"scott","email":"s@corp.test"}""", null, null, scope, scheme: "ghe");
+            await AuthExtensions.HandleGitHubTicket(ctx);
+            Assert.Equal("login_taken", ctx.Properties.Items["tamp.signin.refused"]);
+        }
+        Assert.Equal(1, await WithDb(db => db.Users.CountAsync()));
+
+        // Same rule for an OIDC identity.
+        Assert.Equal("login_taken", (await ResolveAsync(Oidc("entra", "sub-scott", "scott"))).Reason);
+
+        // An existing account renamed upstream onto a taken login keeps its own rather than failing.
+        await Mutate(async db =>
+        {
+            db.Users.Add(new User { Login = "other", DisplayName = "o", GitHubUserId = 711, IsApproved = true });
+            await db.SaveChangesAsync();
+        });
+        Assert.True((await ResolveAsync(Gh(711, "scott"))).Ok);
+        Assert.Equal("other", (await WithDb(db => db.Users.SingleAsync(u => u.GitHubUserId == 711))).Login);
+        Assert.Equal("scott", (await WithDb(db => db.Users.SingleAsync(u => u.Id == dotcom.Id))).Login);
+    }
+
+    [Fact]
+    public void The_oauth_options_point_at_the_providers_github_server()
+    {
+        var store = new DynamicProviderStore(null!);
+        store.Configure(new Application.SystemAdmin.ProviderConfiguration(
+            "corp", IdentityProviderKind.GitHubOAuth, "Corp", "cid", "sec", null, [], false, "https://ghe.example.test"));
+        store.Configure(new Application.SystemAdmin.ProviderConfiguration(
+            "dotcom", IdentityProviderKind.GitHubOAuth, "GitHub", "cid", "sec", null, [], false));
+        var configure = new DynamicOAuthOptions(store);
+
+        var corp = new OAuthOptions();
+        configure.Configure("corp", corp);
+        Assert.Equal("https://ghe.example.test/login/oauth/authorize", corp.AuthorizationEndpoint);
+        Assert.Equal("https://ghe.example.test/login/oauth/access_token", corp.TokenEndpoint);
+        Assert.Equal("https://ghe.example.test/api/v3/user", corp.UserInformationEndpoint);
+        Assert.Equal("/auth/corp/callback", corp.CallbackPath);
+
+        // A provider with no Enterprise address is github.com, spelled exactly as before TFND-308.
+        var dotcom = new OAuthOptions();
+        configure.Configure("dotcom", dotcom);
+        Assert.Equal("https://github.com/login/oauth/authorize", dotcom.AuthorizationEndpoint);
+        Assert.Equal("https://github.com/login/oauth/access_token", dotcom.TokenEndpoint);
+        Assert.Equal("https://api.github.com/user", dotcom.UserInformationEndpoint);
     }
 
     // ---- OIDC ticket handler ------------------------------------------------------
@@ -558,6 +687,7 @@ public sealed class ApiBExternalSignInTests : IAsyncLifetime
     [InlineData("setup_token", "setup_token")]
     [InlineData("domain_not_allowed", "domain_not_allowed")]
     [InlineData("mfa_required", "mfa_required")]
+    [InlineData("login_taken", "login_taken")]
     [InlineData("secret internal detail", "remote_failure")]
     public void Failure_reasons_pass_through_by_name_and_everything_else_collapses(string message, string expected)
     {

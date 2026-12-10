@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.EntityFrameworkCore;
 using Tamp.Findings.Data;
 using Tamp.Findings.Domain.Entities;
+using Tamp.Findings.Domain.SourceHosts;
 
 namespace Tamp.Findings.Api.Authentication;
 
@@ -172,9 +173,11 @@ public static class AuthExtensions
                 o.ClientId = clientId;
                 o.ClientSecret = clientSecret;
                 o.CallbackPath = "/auth/github/callback";
-                o.AuthorizationEndpoint = "https://github.com/login/oauth/authorize";
-                o.TokenEndpoint = "https://github.com/login/oauth/access_token";
-                o.UserInformationEndpoint = "https://api.github.com/user";
+                // The env-configured provider is github.com, always. An Enterprise
+                // Server signs in through a registry provider (TFND-308).
+                o.AuthorizationEndpoint = GitHubServer.GitHubCom.AuthorizationEndpoint;
+                o.TokenEndpoint = GitHubServer.GitHubCom.TokenEndpoint;
+                o.UserInformationEndpoint = GitHubServer.GitHubCom.UserEndpoint;
                 o.Scope.Add("read:user");
                 o.Scope.Add("user:email");
                 o.SaveTokens = false;
@@ -229,6 +232,11 @@ public static class AuthExtensions
     /// </summary>
     internal static async Task HandleGitHubTicket(OAuthCreatingTicketContext ctx)
     {
+        // TFND-308: which GitHub server this sign-in came from. A registry provider may name a GitHub
+        // Enterprise Server; the env-configured scheme is never in the store, so it is github.com.
+        var server = ctx.HttpContext.RequestServices.GetService<DynamicProviderStore>()
+            ?.For(ctx.Scheme.Name)?.GitHub ?? GitHubServer.GitHubCom;
+
         using var req = new HttpRequestMessage(HttpMethod.Get, ctx.Options.UserInformationEndpoint);
         req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", ctx.AccessToken);
         req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
@@ -256,7 +264,7 @@ public static class AuthExtensions
         // already identified by their GitHub id.
         if (string.IsNullOrEmpty(email))
         {
-            using var emailReq = new HttpRequestMessage(HttpMethod.Get, "https://api.github.com/user/emails");
+            using var emailReq = new HttpRequestMessage(HttpMethod.Get, server.UserEmailsEndpoint);
             emailReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", ctx.AccessToken);
             emailReq.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
             emailReq.Headers.UserAgent.ParseAdd("tamp.findings");
@@ -284,7 +292,10 @@ public static class AuthExtensions
         var bootstrapLogin = ctx.HttpContext.RequestServices.GetRequiredService<IConfiguration>()["GitHub:BootstrapAdminLogin"]
             ?? Environment.GetEnvironmentVariable("GITHUB_BOOTSTRAP_ADMIN_LOGIN");
 
-        var isBootstrapAdmin = !string.IsNullOrWhiteSpace(bootstrapLogin)
+        // It names a github.com login. The same login on an Enterprise Server is somebody else's — a
+        // login is not even unique ACROSS servers — so it never matches there (TFND-308).
+        var isBootstrapAdmin = server.IsGitHubCom
+            && !string.IsNullOrWhiteSpace(bootstrapLogin)
             && string.Equals(bootstrapLogin, login, StringComparison.OrdinalIgnoreCase);
 
         if (isBootstrapAdmin)
@@ -301,8 +312,11 @@ public static class AuthExtensions
         var outcome = await ExternalSignIn.ResolveAsync(
             ctx.HttpContext,
             new ExternalSignIn.Profile(
-                ctx.Scheme.Name, githubId.ToString(), login, displayName, email, avatar,
-                GitHubUserId: githubId,
+                ctx.Scheme.Name, server.Subject(githubId), login, displayName, email, avatar,
+                // TFND-308: the numeric id is unique within ONE GitHub server. github.com accounts stay
+                // keyed on it, exactly as before; an Enterprise Server's are keyed on (scheme, server +
+                // id) instead and never carry it, so neither can ever be matched to the other.
+                GitHubUserId: server.IsGitHubCom ? githubId : null,
                 // GitHub OAuth asserts nothing about multi-factor. Reporting
                 // otherwise would satisfy an MFA requirement that was never met
                 // — which is why the registry refuses to let a GitHub provider
@@ -506,6 +520,7 @@ public static class AuthExtensions
         "setup_token" => "setup_token",
         "domain_not_allowed" => "domain_not_allowed",
         "mfa_required" => "mfa_required",
+        "login_taken" => "login_taken",
         _ => "remote_failure",
     };
 }

@@ -198,9 +198,12 @@ public sealed class DynamicOAuthOptions : IConfigureNamedOptions<OAuthOptions>
         // production OAuth app and a staging one — do not collide.
         options.CallbackPath = $"/auth/{provider.Scheme}/callback";
 
-        options.AuthorizationEndpoint = "https://github.com/login/oauth/authorize";
-        options.TokenEndpoint = "https://github.com/login/oauth/access_token";
-        options.UserInformationEndpoint = "https://api.github.com/user";
+        // TFND-308: github.com, or the GitHub Enterprise Server the provider names. Same OAuth web
+        // flow on both; an Enterprise Server's REST API is under {address}/api/v3.
+        var server = provider.GitHub;
+        options.AuthorizationEndpoint = server.AuthorizationEndpoint;
+        options.TokenEndpoint = server.TokenEndpoint;
+        options.UserInformationEndpoint = server.UserEndpoint;
 
         options.Scope.Clear();
         foreach (var scope in provider.Scopes.Count > 0 ? provider.Scopes : ["read:user", "user:email"])

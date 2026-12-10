@@ -90,26 +90,10 @@ public sealed class InstanceSettings
     public List<string> MfaRequiredRoles { get; set; } = new();
 
     // ---- GitHub App (TFND-23) ---------------------------------------------
-
-    // The App's numeric id. Public information — it is in the App's own URL —
-    // so it is not protected.
-    public string? GitHubAppId { get; set; }
-
-    // The App's RSA private key, PEM, encrypted at rest under its own Data
-    // Protection purpose. This is the credential that lets this instance ACT AS
-    // the App against every installation, so it is the most powerful secret the
-    // deployment holds.
-    public string? GitHubAppPrivateKeyProtected { get; set; }
-
-    // What the check run is called on the commit. Configurable because branch
-    // protection rules are written against the name, and an operator who has
-    // already written one should not have to rewrite it to match ours.
-    public string GitHubCheckName { get; set; } = "tamp.findings";
-
-    // Publish check runs at all. Separate from having credentials: an operator
-    // rotating a key, or debugging a noisy check, needs to stop publishing
-    // without destroying the configuration.
-    public bool GitHubChecksEnabled { get; set; }
+    //
+    // Moved to the source host in TFND-308: an App belongs to ONE GitHub server, so its id, key,
+    // check name and on/off switch are SourceHost.GitHubAppId / GitHubAppPrivateKeyProtected /
+    // StatusName / StatusEnabled, and the migration carried the instance values onto github.com.
 
     // Serve the MCP endpoint at all (TFND-12 / F11).
     //

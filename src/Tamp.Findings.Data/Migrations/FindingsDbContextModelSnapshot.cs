@@ -1478,6 +1478,10 @@ namespace Tamp.Findings.Data.Migrations
                     b.Property<bool>("Enabled")
                         .HasColumnType("boolean");
 
+                    b.Property<string>("GitHubBaseUrl")
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)");
+
                     b.Property<int>("Kind")
                         .HasColumnType("integer");
 
@@ -1596,21 +1600,6 @@ namespace Tamp.Findings.Data.Migrations
 
                     b.Property<int?>("FindingRetentionDays")
                         .HasColumnType("integer");
-
-                    b.Property<string>("GitHubAppId")
-                        .HasMaxLength(32)
-                        .HasColumnType("character varying(32)");
-
-                    b.Property<string>("GitHubAppPrivateKeyProtected")
-                        .HasColumnType("text");
-
-                    b.Property<string>("GitHubCheckName")
-                        .IsRequired()
-                        .HasMaxLength(128)
-                        .HasColumnType("character varying(128)");
-
-                    b.Property<bool>("GitHubChecksEnabled")
-                        .HasColumnType("boolean");
 
                     b.Property<string>("InstanceUrl")
                         .HasMaxLength(512)
@@ -2936,6 +2925,10 @@ namespace Tamp.Findings.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<string>("ApiBaseUrl")
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)");
+
                     b.Property<string>("CommitTemplate")
                         .HasMaxLength(1024)
                         .HasColumnType("character varying(1024)");
@@ -2954,6 +2947,13 @@ namespace Tamp.Findings.Data.Migrations
                         .HasMaxLength(1024)
                         .HasColumnType("character varying(1024)");
 
+                    b.Property<string>("GitHubAppId")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("GitHubAppPrivateKeyProtected")
+                        .HasColumnType("text");
+
                     b.Property<bool>("IsBuiltIn")
                         .HasColumnType("boolean");
 
@@ -2970,6 +2970,14 @@ namespace Tamp.Findings.Data.Migrations
                     b.PrimitiveCollection<List<string>>("RunnerRoots")
                         .IsRequired()
                         .HasColumnType("text[]");
+
+                    b.Property<bool>("StatusEnabled")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("StatusName")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
 
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");

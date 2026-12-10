@@ -20,7 +20,6 @@
 @inject VisibilityScope Visibility
 @inject InstanceEnforcementPolicy Enforcement
 @inject IdentityProviderService Providers
-@inject ProviderSecretProtector Protector
 @inject CurrentUser Me
 
 <PageTitle>System — tamp.findings</PageTitle>
@@ -320,7 +319,7 @@ else
                                                     @provider.ClientId
                                                 </div>
                                             </td>
-                                            <td>@KindLabel(provider.Kind)</td>
+                                            <td>@KindLabel(provider)</td>
                                             <td class="mono">@provider.Scheme</td>
                                             <td>
                                                 <span class="row" style="gap: var(--space-1)">
@@ -651,34 +650,13 @@ else
                     <div class="field">
                         <span class="field__label">GitHub App</span>
                         <span class="field__help">
-                            Writes a check run back to the commit each ingest scans, so branch
-                            protection can block a merge on a failing gate. The dashboard acts as
-                            ITSELF here — a different identity from the OIDC providers above, with a
-                            different credential and a different lifecycle.
+                            Check runs are configured per GitHub server now (TFND-308): an App belongs
+                            to one server, so its id, private key, check name and on/off switch live on
+                            that server's entry under
+                            <a href="@Routes.System(SystemPanels.SourceHosts)">Source hosts</a> —
+                            github.com, or a GitHub Enterprise Server you register there.
                         </span>
                     </div>
-
-                    <TextField Label="App id" Mono="true" @bind-Value="_githubAppId"
-                               Disabled="@(!_canAdminister.Allowed)"
-                               Help="The numeric id from the App's settings page. Public information — it is in the App's own URL." />
-
-                    <TextField Label="App private key (PEM)" Multiline="true" Rows="3" Mono="true"
-                               Disabled="@(!_canAdminister.Allowed)"
-                               @bind-Value="_githubAppKey"
-                               Help="@GitHubKeyHelp" />
-
-                    <TextField Label="Check name" Mono="true" @bind-Value="_githubCheckName"
-                               Disabled="@(!_canAdminister.Allowed)"
-                               Help="What the check is called on the commit. Branch protection rules are written against this name, so an operator who has already written one should not have to rewrite it." />
-
-                    <CheckField Label="Publish check runs" @bind-Checked="_githubEnabled"
-                                Disabled="@(!_canAdminister.Allowed)" />
-                    <p class="field__help">
-                        Separate from having credentials, so an operator rotating a key or chasing a
-                        noisy check can stop publishing without destroying the configuration. A
-                        project only gets checks once its GitHub repository is set on its own
-                        settings.
-                    </p>
 
                     <CheckField Label="Serve the MCP endpoint" @bind-Checked="_mcpEnabled"
                                 Disabled="@(!_canAdminister.Allowed)" />
@@ -898,6 +876,13 @@ else
             </p>
         }
 
+        @if (_draftKind == IdentityProviderKind.GitHubOAuth)
+        {
+            <TextField Label="GitHub Enterprise Server address" Mono="true" @bind-Value="_draftGitHubBase"
+                       Disabled="@(_providerId is not null)"
+                       Help="Blank signs in with github.com. For an Enterprise Server, its https web address, e.g. https://github.example.com — the API is read at {address}/api/v3. FIXED once saved: accounts are keyed on the server they came from, so the same user id on another server is a different person." />
+        }
+
         @if (_draftKind == IdentityProviderKind.Oidc)
         {
             <TextField Label="Authority" Mono="true" @bind-Value="_draftAuthority"
@@ -1055,7 +1040,6 @@ else
 
     private InstanceSettings _settings = new();
     private string? _instanceUrl, _sessionHours, _findingRetention, _buildRetention, _smtpHost;
-    private string? _githubAppId, _githubAppKey, _githubCheckName;
     // TFND-8 (F7.2): the paid-component registry.
     private IReadOnlyList<PaidComponentRow> _paid = [];
     private AuthorizationDecision _canEditCosts = AuthorizationDecision.Deny("Checking…");
@@ -1066,7 +1050,6 @@ else
     private bool _addingPaid;
     private string? _newVendor, _newProduct, _newPrefix, _newEcosystem;
 
-    private bool _githubEnabled;
     private bool _unsegmented;
     private bool _mcpEnabled;
     private bool _agentPolicyAuthoring;
@@ -1078,7 +1061,7 @@ else
     private bool _editingProvider, _policySaved;
     private Guid? _providerId;
     private string? _draftName, _draftScheme, _draftClientId, _draftSecret, _draftAuthority,
-                    _draftScopes, _providerError;
+                    _draftScopes, _draftGitHubBase, _providerError;
     private IdentityProviderKind _draftKind = IdentityProviderKind.Oidc;
     private bool _draftEnabled = true, _draftRequireMfa;
     private string _instanceOrigin = "";
@@ -1142,9 +1125,6 @@ else
                     _smtpHost = _settings.SmtpHost;
                     _enforceSod = _settings.EnforceSeparationOfDuties;
                     _strictVisibility = _settings.StrictVisibility;
-                    _githubAppId = _settings.GitHubAppId;
-                    _githubCheckName = _settings.GitHubCheckName;
-                    _githubEnabled = _settings.GitHubChecksEnabled;
                     _mcpEnabled = _settings.McpEnabled;
                     _agentPolicyAuthoring = _settings.AgentPolicyAuthoring;
                     // When the deployment config locks enforcement, show the
@@ -1160,9 +1140,6 @@ else
                         _enforcementEnforcing = _settings.EnforcementMode == EnforcementMode.Enforcing;
                         _enforcementLocked = _settings.EnforcementLocked;
                     }
-                    // Never populated. A field that is sometimes the real key
-                    // and sometimes a placeholder is how one gets logged.
-                    _githubAppKey = null;
                     break;
 
                 case SystemPanels.Authentication:
@@ -1351,25 +1328,12 @@ else
             SmtpFrom = _settings.SmtpFrom,
             EnforceSeparationOfDuties = _enforceSod,
             StrictVisibility = _strictVisibility,
-            GitHubAppId = _githubAppId,
-            // Non-nullable on the entity: an empty check name would make branch
-            // protection rules match nothing.
-            GitHubCheckName = string.IsNullOrWhiteSpace(_githubCheckName)
-                ? "tamp.findings"
-                : _githubCheckName.Trim(),
-            GitHubChecksEnabled = _githubEnabled,
             McpEnabled = _mcpEnabled,
             // Closing the surface closes authoring with it: an operator reaching
             // for the kill switch does not want writes surviving it.
             AgentPolicyAuthoring = _mcpEnabled && _agentPolicyAuthoring,
             EnforcementMode = _enforcementEnforcing ? EnforcementMode.Enforcing : EnforcementMode.Advisory,
             EnforcementLocked = _enforcementLocked,
-            // Protected here rather than in the service, so the plaintext never
-            // travels further than the form that collected it. A blank field
-            // keeps whatever is stored.
-            GitHubAppPrivateKeyProtected = string.IsNullOrWhiteSpace(_githubAppKey)
-                ? _settings.GitHubAppPrivateKeyProtected
-                : Protector.Protect(ProviderSecretProtector.GitHubAppPurpose, _githubAppKey.Trim()),
         };
 
         var result = await Admin.SaveSettingsAsync(actor, proposed);
@@ -1385,12 +1349,13 @@ else
         _audit = await Admin.AuditAsync(@class);
     }
 
-    private string GitHubKeyHelp => _settings.GitHubAppPrivateKeyProtected is { Length: > 0 }
-        ? "A key is stored. Leave blank to keep it; paste a new one to rotate."
-        : "The .pem GitHub generated when the App was created. Encrypted at rest and never shown again.";
-
     private static string KindLabel(IdentityProviderKind kind) =>
         kind == IdentityProviderKind.GitHubOAuth ? "GitHub OAuth" : "OIDC";
+
+    private static string KindLabel(ProviderRow provider) =>
+        provider is { Kind: IdentityProviderKind.GitHubOAuth, GitHubBaseUrl: { } ghe }
+            ? $"GitHub OAuth ({new Uri(ghe).Host})"
+            : KindLabel(provider.Kind);
 
     private string SecretHelp => _providerId is null
         ? "Encrypted at rest and never shown again — not even back to this form."
@@ -1408,7 +1373,7 @@ else
     {
         _providerId = null;
         _draftKind = IdentityProviderKind.Oidc;
-        _draftName = _draftScheme = _draftClientId = _draftSecret = _draftAuthority = _draftScopes = null;
+        _draftName = _draftScheme = _draftClientId = _draftSecret = _draftAuthority = _draftScopes = _draftGitHubBase = null;
         _draftEnabled = true;
         _draftRequireMfa = false;
         _providerError = null;
@@ -1423,6 +1388,7 @@ else
         _draftScheme = provider.Scheme;
         _draftClientId = provider.ClientId;
         _draftAuthority = provider.Authority;
+        _draftGitHubBase = provider.GitHubBaseUrl;
         _draftScopes = provider.Scopes;
         _draftEnabled = provider.Enabled;
         _draftRequireMfa = provider.RequireMfa;
@@ -1442,7 +1408,8 @@ else
 
         var draft = new ProviderDraft(
             _draftKind, _draftScheme ?? "", _draftName ?? "", _draftClientId ?? "",
-            _draftSecret, _draftAuthority, _draftScopes, _draftEnabled, _draftRequireMfa);
+            _draftSecret, _draftAuthority, _draftScopes, _draftEnabled, _draftRequireMfa,
+            _draftKind == IdentityProviderKind.GitHubOAuth ? _draftGitHubBase : null);
 
         var result = await Providers.SaveAsync(actor, _providerId, draft);
         if (!result.Success) { _providerError = result.Error; return; }

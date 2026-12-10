@@ -129,6 +129,27 @@ internal static class ExternalSignIn
             return SignInOutcome.Refused("domain_not_allowed");
         }
 
+        // A login is unique on this instance, and it is what every audit row, approval and role
+        // assignment names. Since TFND-308 two GitHub servers can sign people in, and the same login on
+        // github.com and on an Enterprise Server — or an OIDC preferred_username — is not the same
+        // person. A new identity whose login is already held is REFUSED, never attached to the existing
+        // account: attaching would hand one person another's roles, and inserting would trip the unique
+        // index and fail the callback with a 500.
+        //
+        // Deliberately the conservative answer: an Enterprise user whose login is already taken cannot
+        // register. Qualifying the login (e.g. "scott@ghe.example.com") would let both in, but it changes
+        // how a person is named everywhere a login is shown, which is a product decision, not a default.
+        if (user is null && await db.Users.AnyAsync(u => u.Login == profile.Login, ct))
+        {
+            http.RequestServices.GetRequiredService<ILoggerFactory>()
+                .CreateLogger("Tamp.Findings.Setup")
+                .LogWarning(
+                    "Refused a new account for {Login} via {Scheme}: that login already belongs to a "
+                    + "different identity. No account created.",
+                    profile.Login, profile.Scheme);
+            return SignInOutcome.Refused("login_taken");
+        }
+
         var isFirstUser = isUnclaimed;
 
         if (user is null)
@@ -149,7 +170,11 @@ internal static class ExternalSignIn
         }
         else
         {
-            user.Login = profile.Login;
+            // A rename upstream onto a login another account holds keeps the stored one rather than
+            // failing the sign-in on the unique index.
+            if (user.Login != profile.Login
+                && !await db.Users.AnyAsync(u => u.Login == profile.Login && u.Id != user.Id, ct))
+                user.Login = profile.Login;
             user.DisplayName = profile.DisplayName;
             user.Email = profile.Email ?? user.Email;
             user.AvatarUrl = profile.AvatarUrl ?? user.AvatarUrl;
