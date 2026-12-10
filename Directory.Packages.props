@@ -5,6 +5,17 @@
     <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
   </PropertyGroup>
 
+  <ItemGroup Label="Transitive security pins (TFND-312)">
+    <!-- CVE-2026-128145 (GHSA-jhxf-6qff-p2jg) and CVE-2026-136568
+         (GHSA-rqwp-67g9-2w53), both .NET DoS, fixed in 10.0.16. Restore runs
+         with NU1903 as an error, so they stopped every build on 2026-12-10.
+         Bcl.Cryptography arrives through Microsoft.IdentityModel.Tokens (OIDC);
+         Extensions.Validation through bunit's Components.Forms. Remove a pin
+         once its parent package carries 10.0.16 or later itself. -->
+    <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.Extensions.Validation" Version="10.0.16" />
+  </ItemGroup>
+
   <ItemGroup Label="ASP.NET Core / OpenAPI">
     <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="10.0.11" />
   </ItemGroup>
