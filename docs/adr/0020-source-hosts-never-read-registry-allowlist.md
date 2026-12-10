@@ -1,9 +1,9 @@
 # ADR 0020: Source hosts — findings never reads source control, and the registry is the allowlist
 
-* Status: Accepted (2026-12-10)
+* Status: Accepted (2026-12-10); amended 2026-12-10 for write-back (TFND-308, TFND-309)
 * Date: 2026-12-10
 * Deciders: scott
-* Tracking: TFND-307 (phase 1 of epic TFND-306, source hosts)
+* Tracking: TFND-307 (phase 1 of epic TFND-306, source hosts); amended by TFND-308 and TFND-309
 * Related: [0002](0002-blazor-hosting-and-the-authorization-boundary.md) (one authorization boundary),
   [0014](0014-raw-report-ingestion-and-server-side-parsing.md) (the producer sends; findings does not fetch)
 
@@ -46,9 +46,10 @@ A registered source host is used for:
 1. **Browser links** — URLs findings *renders* for the reader's browser to follow: a file at a
    commit and line, a commit, a compare between two commits, the repository home. Findings itself
    never requests them.
-2. **Optional status write-back** — posting a verdict *to* the host (today a GitHub check run on
-   github.com only; other kinds are TFND-308). Write-only, opt-in per instance, and the only
-   outbound call a host can ever cause.
+2. **Optional status write-back** — posting a verdict *to* the host: a GitHub check run on
+   github.com and GitHub Enterprise Server (TFND-308), a commit status on Forgejo/Gitea, GitLab,
+   Azure DevOps and Bitbucket Data Center (TFND-309). Write-only, opt-in **per host**
+   (`StatusEnabled`), and the only outbound call a host can ever cause. See *Write-back*, below.
 
 Nothing else is a reason to register a host, and no feature may use the registry for anything
 else without amending this ADR.
@@ -85,8 +86,83 @@ is GitHubEnterprise). Every project that had a `GitHubRepository` was mapped to 
   them repository-relative (`/home/runner/work/*/*/` on GitHub, `/workspace/*/*/` on Forgejo
   Runner, `/builds/{repo}/` on GitLab, and so on), editable per host because self-hosted runners
   are configured differently.
-* No credentials are stored for any host in this phase, and none are needed. When write-back is
-  generalised (TFND-308), credentials are scoped to writing a status, never to reading.
-* A host's API base URL is not modelled yet; it belongs to write-back and arrives with it.
+* Links need no credentials. The only credentials a host holds are the write-back ones described
+  under *Write-back*, and they are scoped to writing a status, never to reading.
 * A reader who follows a link to a private server needs their own access to it. Findings does not
   proxy, and does not know whether they have it.
+
+## Write-back (amendment, 2026-12-10: TFND-308, TFND-309)
+
+The original decision left write-back to github.com only and modelled no API address and no
+credentials. Phases 2 and 3 of the epic added them. Rule 1 (never read) and rule 3 (the registry
+is the allowlist) are unchanged; this section records how write-back stays inside them.
+
+### The API address is part of the registry entry
+
+`SourceHost.ApiBaseUrl` is where write-back calls go. Each kind has a default derived from the web
+address:
+
+| Kind | Default API address |
+|---|---|
+| github.com | `https://api.github.com/` (fixed) |
+| GitHub Enterprise Server | `{web}/api/v3/` |
+| Forgejo/Gitea | `{web}/api/v1/` |
+| GitLab | `{web}/api/v4/` |
+| Azure DevOps | `{web}/` |
+| Bitbucket Data Center | `{web}/rest/` |
+
+An administrator may override the address. It may be http, and it may be on a different origin
+from the web address; GitHub Enterprise Cloud's separate `api.` host needs that. This is still
+inside rule 3: the address is set by an instance administrator, audited, and part of the
+registered host. Nothing outside the registry can name a write-back target.
+
+The cost of allowing http: a host configured with an http API address sends its token in clear
+text. OPERATIONS.md says so (the admin dialog does not yet), and the choice is left to the
+operator, whose network it is.
+
+### Credentials: write-only, per host, encrypted
+
+| Kinds | Credential | Stored as |
+|---|---|---|
+| GitHub, GitHub Enterprise Server | a GitHub App: id + private key | `GitHubAppId`, `GitHubAppPrivateKeyProtected` |
+| Forgejo/Gitea, GitLab, Azure DevOps, Bitbucket DC | a token | `StatusCredentialProtected` |
+
+* Secrets are encrypted with the instance key ring, each under its own purpose
+  (`tamp.findings.github-app-key.v1`, `tamp.findings.source-host-status-token.v1`).
+* No API or page ever returns a secret. A host row says only whether one is stored.
+* Setting, rotating and removing a secret is audited as `AuditClass.Access`.
+* A kind can hold only its own credential type. Changing a host's kind drops the stored one and
+  switches publishing off.
+* Publishing cannot be switched on without a credential.
+
+The token scope operators are told to grant is the narrowest each server offers for writing a
+status: Forgejo `write:repository`, GitLab `api` with the Developer role, Azure DevOps Code
+(status), Bitbucket REPO_READ. The scope is the server's to enforce, so findings cannot hold an
+operator to it.
+
+### Write-back never reads, even to address the repository
+
+Each publisher builds its request from the project's `RepoPath` alone.
+
+**Azure DevOps** addresses the repository by name, not by its GUID, because looking up the GUID
+would be a read.
+
+**GitHub** check runs already worked this way. TFND-308 changed only which App and API address are
+used. github.com check runs are byte-identical to before the amendment.
+
+### Failure never reaches ingest
+
+Publishing runs off the existing check-publish queue, after ingest has committed. A refusal, an
+unreachable server or a timeout is logged and audited (`commit_status.failed`) and never retried
+by itself; the next ingest of that commit posts again.
+
+**A build findings could not measure posts a failing state on every kind.** A vendor's
+neutral-looking state ("skipped", "unknown") can satisfy a merge check, and the gate must never
+read as passed when it was not measured.
+
+### Sign-in is not a host purpose
+
+GitHub Enterprise Server sign-in (TFND-308) is configured on the identity provider
+(`IdentityProvider.GitHubBaseUrl`), not on the source host. It is authentication, not source
+control. Keeping it off the registry keeps rule 2 true: a host still exists for links and
+write-back only.
