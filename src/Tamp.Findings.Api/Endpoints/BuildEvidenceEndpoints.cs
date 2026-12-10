@@ -176,6 +176,8 @@ public static class BuildEvidenceEndpoints
             .OrderByDescending(r => r.IngestedAt)
             .Select(r => new QualityGateEvidence(r.Status, r.Source, r.AnalysisId, r.ObservedAt, r.IngestedAt))
             .FirstOrDefaultAsync(ct);
+        // TFND-311: rows stored blank before ingest normalised (not backfilled) read back as null, never "".
+        if (gate is not null) gate = gate with { Source = QualityGateResult.StatedSource(gate.Source) };
 
         var image = await db.ContainerImages.AsNoTracking().Where(i => i.ComponentVersionId == id)
             .OrderByDescending(i => i.InspectedAt)

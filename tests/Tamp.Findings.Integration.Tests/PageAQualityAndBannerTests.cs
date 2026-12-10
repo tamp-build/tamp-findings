@@ -13,7 +13,7 @@ public class PageAQualityAndBannerTests
     private readonly DatabaseFixture _fx;
     public PageAQualityAndBannerTests(DatabaseFixture fx) => _fx = fx;
 
-    private static QualityOverview Overview(bool failing, bool withCoverage, bool withGate, bool withFindings) => new(
+    private static QualityOverview Overview(bool failing, bool withCoverage, bool withGate, bool withFindings, string? source = "sonarqube") => new(
         Ran: true,
         Findings: withFindings
             ?
@@ -33,7 +33,7 @@ public class PageAQualityAndBannerTests
                 failing
                     ? [new("coverage", "LT", "80", "61.2", true), new("bugs", "GT", "0", "0", false), new("custom", null, null, null, false)]
                     : [new("coverage", "LT", "80", "91.0", false)],
-                [new("ncloc", "1200"), new("bugs", "0")], "sonarqube", "AX1", DateTimeOffset.UtcNow)
+                [new("ncloc", "1200"), new("bugs", "0")], source, "AX1", DateTimeOffset.UtcNow)
             : null,
         Coverage: withCoverage
             ? new AnalysisCoverageView(
@@ -79,6 +79,37 @@ public class PageAQualityAndBannerTests
         (await Open(Overview(failing: false, withCoverage: false, withGate: false, withFindings: false))).Expect("No gate verdict");
         (await Open(null)).Expect("No code-quality analysis");
         (await Open(QualityOverview.Empty)).Expect("No code-quality analysis");
+    }
+
+    // TFND-311: the source names the server that attested the verdict. When the producer
+    // stated none (126 of 167 lab results, TAM-305) the panel says so, in the unknown tone,
+    // instead of a generic label that reads as though a source were given.
+    [SkippableTheory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task Quality_panel_shows_source_not_stated_for_a_blank_gate_source(string? source)
+    {
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
+        var w = await PageAWorld.SeedAsync(_fx);
+        await using var h = await PageAHost.ForAsync(_fx, w.Admin, "/");
+        var panel = await h.OpenAsync<QualityPanel>(("Overview", Overview(failing: false, withCoverage: false, withGate: true, withFindings: false, source)));
+
+        panel.Expect("source not stated · analysis AX1 · observed");
+        Assert.False(panel.Has("quality gate ·"), "the old generic label must not stand in for a source");
+    }
+
+    [SkippableFact]
+    public async Task Quality_panel_shows_a_stated_gate_source_unchanged()
+    {
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
+        var w = await PageAWorld.SeedAsync(_fx);
+        await using var h = await PageAHost.ForAsync(_fx, w.Admin, "/");
+        var panel = await h.OpenAsync<QualityPanel>(("Overview",
+            Overview(failing: false, withCoverage: false, withGate: true, withFindings: false, "sonarcloud:tamp-build_tamp-findings")));
+
+        panel.Expect("sonarcloud:tamp-build_tamp-findings · analysis AX1 · observed");
+        Assert.False(panel.Has("source not stated"));
     }
 
     [SkippableFact]
