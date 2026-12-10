@@ -1,6 +1,7 @@
 # Source hosts: implementation plan
 
-**Status:** proposed, 2026-12-10. Nothing is built yet.
+**Status:** delivered, 2026-12-10. All four phases are merged and deployed to the lab; see *Delivery record* at the end for what shipped, what deviated from this plan, and which "done when" conditions are still open.
+This document is the plan as approved. The decisions themselves are recorded in [ADR 0020](../adr/0020-source-hosts-never-read-registry-allowlist.md).
 **Goal:** tamp-findings works with any source-control server, including private and fully air-gapped ones: GitHub, GitHub Enterprise Server, Forgejo/Gitea, GitLab, Azure DevOps Server, Bitbucket Data Center, and anything else through operator-supplied templates.
 
 ## Rule the design rests on
@@ -55,10 +56,20 @@ One `ISourceHostLinks` implementation per kind; pure functions with table-driven
 | GitHub / Enterprise | `{base}/{repo}/blob/{sha}/{path}#L10-L20` | `{base}/{repo}/compare/{from}...{to}` |
 | Forgejo / Gitea | `{base}/{repo}/src/commit/{sha}/{path}#L10-L20` | `{base}/{repo}/compare/{from}...{to}` |
 | GitLab | `{base}/{repo}/-/blob/{sha}/{path}#L10-20` | `{base}/{repo}/-/compare/{from}...{to}` |
-| Azure DevOps Server | `{base}/{coll}/{proj}/_git/{repo}?path=/{path}&version=GC{sha}&line=10&lineEnd=20` | to be confirmed |
-| Bitbucket Data Center | `{base}/projects/{key}/repos/{repo}/browse/{path}?at={sha}#10-20` | to be confirmed |
+| Azure DevOps Server | `{base}/{coll}/{proj}/_git/{repo}?path=/{path}&version=GC{sha}&line=10&lineEnd=21` (end is the line *after* the range, as the web UI spells it) | `{repoUrl}/branchCompare?baseVersion=GC{from}&targetVersion=GC{to}` |
+| Bitbucket Data Center | `{base}/projects/{key}/repos/{repo}/browse/{path}?at={sha}#10-20` | `{repoUrl}/compare/commits?sourceBranch={to}&targetBranch={from}` |
 
-**These formats are not yet verified against live servers.** Each phase-1 builder must be checked against a real instance or the vendor's documentation before it merges. Forgejo can be checked on the lab (`git.home.local`).
+**Verification as shipped** (details in the doc comments of `Domain/SourceHosts/SourceHostLinks.cs`):
+
+| Kind | Checked against | Result |
+|---|---|---|
+| GitHub / Enterprise | github.com public repo; byte-identity tests against the pre-307 function | verified; Enterprise assumed to share the web routes |
+| Forgejo / Gitea | code.forgejo.org, then the lab Forgejo | verified, including a live PocketParlour finding |
+| GitLab | gitlab.com, project two groups deep | verified |
+| Bitbucket Data Center | a public 8.19 instance | file and commit verified; compare route exists, but raw commit ids could not be confirmed without an account |
+| Azure DevOps Server | **nothing live** (no public repository reachable) | follows the GitLens provider's forms; **unverified** |
+
+The plan required every builder to be verified before merge. Azure DevOps and the Bitbucket compare link fell short of that and shipped anyway: neither is used on the lab, and an operator who finds one wrong can register the host as Generic with templates.
 
 ## Phases
 
@@ -107,3 +118,18 @@ No credentials and no outbound calls. Fixes PocketParlour.
 - **Link formats differ by server version.** The Generic kind is the escape hatch; an operator can override any kind with templates.
 - **Azure DevOps paths have three parts and optional collections.** `RepoPath` parsing needs its own tests.
 - **Migration touches every project with a repo set.** Covered by an integration test and a before/after comparison on the lab.
+
+## Delivery record
+
+| Phase | Ticket | PR | Notes |
+|---|---|---|---|
+| 1 | TFND-307 | #180 | ADR 0020. `GitHubRepository` renamed to `RepoPath`, with existing rows mapped to github.com. Lab Forgejo registered and all 20 PocketParlour projects mapped. |
+| 2 | TFND-308 | #182 | `ApiBaseUrl` arrived here, not in phase 3. The instance GitHub App moved onto the github.com host. Enterprise users are keyed `{server}#{id}`, and a login already taken by another account is refused (`login_taken`). |
+| 3 | TFND-309 | #183 | Forgejo, GitLab, Azure DevOps, Bitbucket DC statuses. Token encrypted per host. "Could not measure" posts a failing state on every kind. |
+| 4 | TFND-310 | #179 | KEV, malicious-package, NuGet and npm feeds configurable, switchable and importable offline. A disabled or stale feed turns a pass into Unknown. |
+| — | TFND-311, 312, 313 | #178, #177, #181 | Found on the way: unstated quality-gate source, the .NET 10.0.16 restore pins, host-neutral link labels. |
+
+**Done-when conditions still open:**
+- **Phase 2:** never exercised against a live Enterprise Server; stubbed only, as planned.
+- **Phase 3:** no status posted to the lab Forgejo yet. It needs a `write:repository` token and the instance URL set.
+- **Phase 4:** "starts and scores with all outbound internet blocked" is covered by tests and configuration, not by a run with egress actually blocked.
