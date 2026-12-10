@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Tamp.Findings.Application.Risk;
 using Tamp.Findings.Application.Authorization;
 using Tamp.Findings.Data;
@@ -25,18 +26,26 @@ public sealed class PortfolioQuery
     /// </summary>
     public static readonly TimeSpan StaleAfter = TimeSpan.FromDays(30);
 
-    private readonly FindingsDbContext _db;
-    private readonly RiskInputsBuilder _inputs;
-    private readonly Risk.ScoringPolicyResolver _scoring;
-    private readonly ProjectTrendQuery _trends;
+    /// <summary>
+    /// How many projects are scored at once (TFND-303). Each project is a chain of sequential
+    /// round trips (latest build, policy, ids, risk inputs, trend), so the screen is
+    /// latency-bound: 68 projects × ~50 ms ran 3.3 s serially. Eight puts that near 0.4 s,
+    /// comfortably under the 1 s target, while one page view holds at most nine pooled
+    /// connections (eight workers plus the caller's) — so a handful of people opening the
+    /// portfolio at once stay well inside Postgres's default max_connections of 100, which the
+    /// Npgsql pool shares with ingest and the background workers. Sixteen was faster again on
+    /// a local database (60 projects: 210 ms at 8, 143 ms at 16) but doubles that footprint
+    /// for a gain the target does not need. The lasting fix is not scoring on read (TFND-304).
+    /// </summary>
+    public const int MaxParallelism = 8;
 
-    public PortfolioQuery(FindingsDbContext db, RiskInputsBuilder inputs, Risk.ScoringPolicyResolver scoring,
-        ProjectTrendQuery trends)
+    private readonly FindingsDbContext _db;
+    private readonly IServiceScopeFactory _scopes;
+
+    public PortfolioQuery(FindingsDbContext db, IServiceScopeFactory scopes)
     {
         _db = db;
-        _inputs = inputs;
-        _scoring = scoring;
-        _trends = trends;
+        _scopes = scopes;
     }
 
     /// <summary>
@@ -55,66 +64,31 @@ public sealed class PortfolioQuery
             from p in _db.Projects.AsNoTracking()
             join c in _db.Clients.AsNoTracking() on p.ClientId equals c.Id
             orderby c.Name, p.Name
-            select new
-            {
-                p.Id, p.Name, ClientName = c.Name, p.ClientId, p.RiskPolicyId, p.GatesConfig,
-            })
+            select new ProjectCandidate(p.Id, p.Name, c.Name, p.ClientId, p.GatesConfig))
             .ToArrayAsync(ct);
 
         var projects = candidates
             .Where(p => visible.CanSeeProject(p.ClientId, p.Id))
             .ToArray();
 
-
-        var rows = new List<PortfolioRow>(projects.Length);
         var now = DateTimeOffset.UtcNow;
 
-        foreach (var project in projects)
-        {
-            // Latest build per project. One query per project is honest about
-            // what this screen costs — it scores every project in the estate —
-            // and the alternative, one giant join, would still do the same
-            // scoring work while being far harder to read.
-            // A build that counts (TFND-299): telemetry alone is not a build.
-            var latest = await _db.ComponentVersions.AsNoTracking()
-                .Evidenced()
-                .Where(cv => cv.ProjectId == project.Id)
-                .OrderByDescending(cv => cv.CreatedAt)
-                .FirstOrDefaultAsync(ct);
-
-            if (latest is null)
+        // Scored concurrently (TFND-303), each project in its OWN DI scope: a DbContext — and
+        // every scoped service built on one (the policy resolver, the inputs builder, the
+        // trend query and its snapshot backfill) — is not safe to share between concurrent
+        // operations, so a worker never touches _db or the caller's scope. Each result lands
+        // in the slot of the project it scored, so the rows reach the sort below in exactly
+        // the client/project order the serial loop produced, and the (stable) sort returns
+        // the same ordering it always did.
+        var rows = new PortfolioRow[projects.Length];
+        await Parallel.ForEachAsync(
+            Enumerable.Range(0, projects.Length),
+            new ParallelOptions { MaxDegreeOfParallelism = MaxParallelism, CancellationToken = ct },
+            async (i, token) =>
             {
-                // Never scanned at all. Not a zero score — an absence.
-                rows.Add(new PortfolioRow(
-                    project.Id, project.Name, project.ClientName,
-                    Score: null, Band: null, Gates: null, LastBuild: null,
-                    Blocking: ["never ingested a build"], Trend: null));
-                continue;
-            }
-
-            // Config AND name: the trend reuses only snapshots scored under this policy's name.
-            var resolved = await _scoring.ForProjectAsync(project.Id, ct);
-            var config = resolved.Config;
-
-            var ids = await _db.ComponentVersions.AsNoTracking()
-                .Where(cv => cv.CommitSha == latest.CommitSha
-                             && cv.ProjectId == project.Id)
-                .Select(cv => cv.Id)
-                .ToArrayAsync(ct);
-
-            var inputs = await _inputs.BuildAsync(ids, config, project.Id, ct);
-            var result = RiskScorer.Compute(config, inputs);
-            var gates = GateEvaluator.Evaluate(
-                project.GatesConfig ?? new ProjectGatesConfig(), inputs, result.Score, prior: null, priorScore: null);
-
-            // The same dated, time-windowed trend the hub draws (TFND-269).
-            var trend = await _trends.LoadAsync(project.Id, coverage: false, policyName: resolved.Name, ct: ct);
-
-            rows.Add(new PortfolioRow(
-                project.Id, project.Name, project.ClientName,
-                result.Score, result.Band, gates, latest.CreatedAt,
-                BlockingReasons(gates, latest.CreatedAt, now), trend));
-        }
+                await using var scope = _scopes.CreateAsyncScope();
+                rows[i] = await ScoreAsync(scope.ServiceProvider, projects[i], now, token);
+            });
 
         // Worst first. Never-scanned outranks everything with a score, because
         // an unmeasured project is not a healthy one — it is an unanswered
@@ -124,6 +98,60 @@ public sealed class PortfolioQuery
             .ThenByDescending(r => r.Ship == ShipState.Blocked)
             .ThenByDescending(r => r.Score ?? 0)
             .ToArray();
+    }
+
+    private sealed record ProjectCandidate(Guid Id, string Name, string ClientName, Guid ClientId,
+        ProjectGatesConfig? GatesConfig);
+
+    /// <summary>One project's row, using only services resolved from <paramref name="sp"/>.</summary>
+    private static async Task<PortfolioRow> ScoreAsync(
+        IServiceProvider sp, ProjectCandidate project, DateTimeOffset now, CancellationToken ct)
+    {
+        var db = sp.GetRequiredService<FindingsDbContext>();
+
+        // Latest build per project. One query per project is honest about
+        // what this screen costs — it scores every project in the estate —
+        // and the alternative, one giant join, would still do the same
+        // scoring work while being far harder to read.
+        // A build that counts (TFND-299): telemetry alone is not a build.
+        var latest = await db.ComponentVersions.AsNoTracking()
+            .Evidenced()
+            .Where(cv => cv.ProjectId == project.Id)
+            .OrderByDescending(cv => cv.CreatedAt)
+            .FirstOrDefaultAsync(ct);
+
+        if (latest is null)
+        {
+            // Never scanned at all. Not a zero score — an absence.
+            return new PortfolioRow(
+                project.Id, project.Name, project.ClientName,
+                Score: null, Band: null, Gates: null, LastBuild: null,
+                Blocking: ["never ingested a build"], Trend: null);
+        }
+
+        // Config AND name: the trend reuses only snapshots scored under this policy's name.
+        var resolved = await sp.GetRequiredService<Risk.ScoringPolicyResolver>().ForProjectAsync(project.Id, ct);
+        var config = resolved.Config;
+
+        var ids = await db.ComponentVersions.AsNoTracking()
+            .Where(cv => cv.CommitSha == latest.CommitSha
+                         && cv.ProjectId == project.Id)
+            .Select(cv => cv.Id)
+            .ToArrayAsync(ct);
+
+        var inputs = await sp.GetRequiredService<RiskInputsBuilder>().BuildAsync(ids, config, project.Id, ct);
+        var result = RiskScorer.Compute(config, inputs);
+        var gates = GateEvaluator.Evaluate(
+            project.GatesConfig ?? new ProjectGatesConfig(), inputs, result.Score, prior: null, priorScore: null);
+
+        // The same dated, time-windowed trend the hub draws (TFND-269).
+        var trend = await sp.GetRequiredService<ProjectTrendQuery>()
+            .LoadAsync(project.Id, coverage: false, policyName: resolved.Name, ct: ct);
+
+        return new PortfolioRow(
+            project.Id, project.Name, project.ClientName,
+            result.Score, result.Band, gates, latest.CreatedAt,
+            BlockingReasons(gates, latest.CreatedAt, now), trend);
     }
 
     /// <summary>
