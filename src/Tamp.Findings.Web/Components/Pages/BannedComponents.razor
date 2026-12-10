@@ -7,6 +7,7 @@
 @using Tamp.Findings.Application.Authorization
 @using Tamp.Findings.Application.Risk
 @using Tamp.Findings.Domain.Entities
+@using Tamp.Findings.Application.Feeds
 @using Microsoft.Extensions.DependencyInjection
 @inject CurrentUser Me
 @* Every DB touch runs in a scope of its own (InOwnScopeAsync, TFND-286). *@
@@ -32,6 +33,17 @@
             <Stat Label="Feed entries" Value="@_feed" />
             <div><div class="field__label">Feed last synced</div><div class="mono">@(_lastSynced?.ToString("yyyy-MM-dd HH:mm") ?? "not yet")</div></div>
         </div>
+        @* TFND-310: where the feed comes from and whether the gate may trust it. *@
+        @if (_feedStatus is { } fs)
+        {
+            <p class="field__help" data-feed-state>
+                Feed: @(fs.Enabled ? (fs.AutoSync ? "synced daily from " + string.Join(", ", fs.Sources.Select(x => x.Url)) : "offline import only (no URL configured)") : "turned off on this instance").
+                @if (fs.Reading is { Current: false } r)
+                {
+                    <span style="color: var(--color-high)"> The gate reads Unknown on a clean SBOM: @r.Reason.</span>
+                }
+            </p>
+        }
     </Card>
 
     <Card>
@@ -103,6 +115,7 @@
     private IReadOnlyList<BannedComponent> _rows = [];
     private int _manual, _feed;
     private DateTimeOffset? _lastSynced;
+    private FeedStatus? _feedStatus;
     private string _purl = "", _versions = "", _reason = "", _search = "";
     private string? _error;
     private bool _busy;
@@ -126,6 +139,8 @@
     protected override async Task OnInitializedAsync()
     {
         _can = await InOwnScopeAsync((_, me) => me.CanAsync(Capability.EditPolicyWeights, ScopeTarget.Instance));
+        await using (var scope = Scopes.CreateAsyncScope())
+            _feedStatus = await scope.ServiceProvider.GetRequiredService<FeedStatusService>().MaliciousStatusAsync();
         await Reload();
     }
 

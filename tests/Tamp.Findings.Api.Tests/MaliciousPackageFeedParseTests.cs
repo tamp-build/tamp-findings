@@ -1,5 +1,5 @@
 using System.Text.Json;
-using Tamp.Findings.Api.Services;
+using Tamp.Findings.Application.Feeds;
 
 namespace Tamp.Findings.Api.Tests;
 

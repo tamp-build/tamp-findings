@@ -88,6 +88,17 @@ public static class ApplicationServiceCollectionExtensions
         // unlocked. TryAdd, so a configured registration always wins.
         services.TryAddSingleton(new Risk.InstanceEnforcementPolicy(
             configLocked: false, Tamp.Findings.Domain.Values.EnforcementMode.Enforcing));
+        // TFND-310: the outbound advisory feeds and their offline import. The API host registers the
+        // options bound from the "Feeds" configuration section (Program.cs, before this call); any
+        // other host gets the defaults — the public URLs, every feed on. TryAdd, so the configured
+        // registration always wins.
+        services.TryAddSingleton(new Feeds.FeedOptions());
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddSingleton<Feeds.FeedReadingsCache>();
+        services.AddScoped<Feeds.FeedStatusService>();
+        services.AddScoped<Feeds.KevFeedSyncService>();
+        services.AddScoped<Feeds.MaliciousPackageFeedSyncService>();
+        services.AddHttpClient(Feeds.FeedHttp.ClientName);
         services.AddScoped<Projects.HierarchyService>();
         services.AddScoped<Explorer.FindingsExplorerQuery>();
         services.AddScoped<Explorer.DastExplorerQuery>();
