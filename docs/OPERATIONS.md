@@ -1,6 +1,6 @@
 # Operating tamp.findings
 
-Health probes, backup and restore, retention, and what shows up in the logs.
+Health probes, backup and restore, retention, air-gapped installs, the build's OpenGrep rule packs, and what shows up in the logs.
 
 Storage is **bring-your-own Postgres**. The image does not own your backup story — it cannot, since it does not own the database — but it does depend on you having one, and this page says what that needs to cover.
 
@@ -261,6 +261,92 @@ Feeds__Enrichment__Enabled=false
 The same panel shows each feed's configured URL, whether it is on, when it last updated successfully, and whether the gates are currently trusting it. The unauthorized-components page shows the malicious-package feed's state too.
 
 To turn a feed off entirely instead, set `Feeds__Kev__Enabled=false` / `Feeds__MaliciousPackages__Enabled=false` — and accept that the matching gate cannot pass.
+
+---
+
+## OpenGrep rule packs
+
+This section is about **this repository's own build**, the SAST leg of `ScanAll`. It does not affect the app.
+
+The OpenGrep scan runs a fixed set of rule packs from semgrep.dev's registry (TFND-316). `build/opengrep-rules.lock.json` pins each pack by URL, fetch time and SHA-256. That file is also the scan's list of packs, with a line on why each is there.
+
+The scan reads the packs from a local directory and **refuses any file that does not match the lock**. OpenGrep is never pointed at the registry, so the scan itself makes no network call.
+
+### Why only the lock is in git
+
+The registry's rules are under the [Semgrep Rules License v1.0](https://semgrep.dev/legal/rules-license):
+
+> You may use the rules only for your own internal business purposes. This license does not allow you to distribute the rules, or to make them available to others as a service.
+
+This repository is public, so committing the packs would distribute them.
+
+- **Never commit the pack files**, here or in any public repository.
+- **Never upload them as a CI artifact.** Anyone can download a public repository's artifacts.
+- **Never edit them.** The hash would stop matching, and the licence requires that the licensor's notices (each rule's `metadata.license`) survive in every copy.
+
+### Where the packs live
+
+| | Directory |
+|---|---|
+| **Default** | `<LocalApplicationData>/tamp-findings/opengrep-rules`: `%LOCALAPPDATA%\tamp-findings\opengrep-rules` on Windows, `~/.local/share/tamp-findings/opengrep-rules` on Linux |
+| **Override** | `TAMP_FINDINGS_OPENGREP_RULES_DIR` |
+| **Dogfood CI** | `$RUNNER_TEMP/opengrep-rules`, held in an `actions/cache` entry keyed on the lock's hash |
+
+The default is outside the checkout on purpose. TruffleHog walks every top-level directory of the repository and Trivy's filesystem scan reads the tree. Rule files full of secret-shaped regexes would be scanned as though they were our code.
+
+### What a scan does
+
+1. **Packs present and matching the lock:** used as they are, with no network call at all.
+2. **A pack missing locally:** fetched from the URL in the lock. It is written to the directory **only if it hashes to the pinned value**.
+3. **semgrep.dev has changed the pack since it was pinned:** the leg fails. The error names the pack, the new and pinned hashes and their rule counts, and both ways out.
+
+The scan also logs how many rules OpenGrep loaded against the count the lock recorded, and warns if it loaded fewer. It warns too when the OpenGrep on PATH is not the version that validated the packs.
+
+The dogfood job pins OpenGrep itself, and every other scanner binary, by version in `.github/workflows/dogfood.yml`.
+
+### Refreshing the packs (deliberate)
+
+```
+dotnet run --project build -- OpenGrepRulesRefresh
+```
+
+Run this on purpose, never as part of a scan. It:
+
+1. re-downloads every pack in the lock;
+2. validates each one alone, then all together, by running OpenGrep against an empty directory, so a pack OpenGrep rejects is named;
+3. rewrites the pack directory and the lock's `url`, `file`, `sha256`, `bytes` and `rules` fields, plus `validatedWith` and `totalRules`. `fetched` changes only for a pack whose bytes changed, so it records when the current bytes were pinned.
+
+If any pack fails, **nothing changes**.
+
+Review the lock diff, chiefly the rule counts, and commit it. That diff is the review of what the build's SAST now runs.
+
+To add or drop a pack, edit `packs` in the lock (a `name` and a `why`) and refresh.
+
+`p/xss` is out until an OpenGrep release includes opengrep#959. When one does:
+
+1. bump `OPENGREP_VERSION` in `dogfood.yml`;
+2. add `p/xss` back to the lock;
+3. refresh with that OpenGrep on PATH.
+
+When the dogfood leg fails because the registry has moved on, the fix is the same refresh, committed.
+
+### On an air-gapped machine
+
+Each organisation fetches the packs itself under the licence. They cannot come from this repository.
+
+1. **On a machine that can reach semgrep.dev**, at the same commit, fill a directory with the packs the lock pins. `OpenGrepRulesRestore` needs no OpenGrep; it fetches only what is missing and verifies everything:
+
+   ```
+   TAMP_FINDINGS_OPENGREP_RULES_DIR=/path/to/opengrep-rules dotnet run --project build -- OpenGrepRulesRestore
+   ```
+
+   If it reports that the registry has changed a pack, you cannot get the pinned bytes any more. Run `OpenGrepRulesRefresh` there instead, and carry the updated `build/opengrep-rules.lock.json` across with the directory.
+
+2. **Carry the directory across**, keeping the file names as they are (`p-default.yaml`, ...). Keep it within your organisation.
+
+3. **On the air-gapped machine**, set `TAMP_FINDINGS_OPENGREP_RULES_DIR` to it and run `ScanAll`, or `SecurityScanOpenGrep` on its own. Every file is checked against the lock, and nothing is fetched.
+
+   A missing or altered file fails the leg with the pack's name. Nothing falls back to the network.
 
 ---
 

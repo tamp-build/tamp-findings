@@ -291,9 +291,17 @@ class Build : SecurityPipelineBuild
     // SecurityScanOpenGrep run — it builds the CommandPlan via Tool.FromPath
     // and ProcessRunner.Execute. The override is kept defensive in case the
     // binary disappears: if Tool.TryFromPath returns null, no-op like before.
+    //
+    // TFND-316: the rule packs are no longer registry names fetched at scan
+    // time. They are local files pinned by build/opengrep-rules.lock.json and
+    // verified against it before OpenGrep starts, so the scan itself makes no
+    // network call at all. The pack list, and why each pack is in it, lives in
+    // the lock. See OpenGrepRulePacks for the licence reasoning that keeps the
+    // packs themselves out of git, and docs/OPERATIONS.md for refreshing them
+    // and for air-gapped machines.
     protected override Target SecurityScanOpenGrep => _ => _
-        .Description("OpenGrep SAST scan (SARIF). Skipped only when opengrep.exe is not on PATH.")
-        .Executes(() =>
+        .Description("OpenGrep SAST scan (SARIF) using the hash-locked rule packs in build/opengrep-rules.lock.json, read from TAMP_FINDINGS_OPENGREP_RULES_DIR (TFND-316). Fetches only a pinned pack that is missing locally. Skipped only when opengrep is not on PATH.")
+        .Executes(async () =>
         {
             var resolved = Tool.TryFromPath("opengrep", RootDirectory.Value);
             if (resolved is null)
@@ -302,45 +310,30 @@ class Build : SecurityPipelineBuild
                 return;
             }
             SecurityArtifactsDir.CreateDirectory();
-            // Policy packs: `auto` is the language-detection baseline, then we
-            // stack security-focused packs to broaden coverage for the langs
-            // we actually ship. p/csharp + p/dotnet for the API/Data/Domain
-            // tree; p/typescript + p/javascript for the SPA; the cross-cutters
-            // (security-audit, owasp-top-ten, cwe-top-25, secrets, sql-
-            // injection, jwt) catch patterns that aren't language-specific.
-            var plan = OpenGrepCli.Scan(s => s
-                .AddTarget((RootDirectory / "src").Value)
+
+            // TODO(TAM-306): Tamp.OpenGrep has no notion of a pinned local rules
+            // directory, so the lock is verified here and each pack is passed to
+            // --config as a plain file path.
+            var lockFile = await RestoreOpenGrepRulesAsync();
+            WarnOnOpenGrepVersionDrift(lockFile);
+
+            var plan = OpenGrepCli.Scan(s =>
+            {
                 // web/ was retired with the SPA (TFND-128). The target stayed
                 // behind pointing at a directory that no longer exists — which
                 // OpenGrep tolerates silently, so nothing said so.
-                .AddConfig("auto")
-                .AddConfig("p/security-audit")
-                .AddConfig("p/owasp-top-ten")
-                .AddConfig("p/cwe-top-25")
-                .AddConfig("p/csharp")
-                // p/dotnet is a 404 on semgrep.dev — p/csharp is the closest peer.
-                .AddConfig("p/typescript")
-                .AddConfig("p/javascript")
-                // React-specific (dangerouslySetInnerHTML, untrusted JSX
-                // href/src, refs) + cross-cutting XSS rules. Both stay
-                // quiet on clean React code; cheap insurance for when
-                // someone reaches for innerHTML or a templated URL.
-                .AddConfig("p/react")
-                // p/xss removed 2026-12-10. semgrep.dev now serves it with a
-                // top-level "missed" key ({"rules":[...],"missed":52}), which
-                // OpenGrep 2.1.0 rejects as invalid config: exit 7 before any
-                // scanning. That aborted ScanAll and skipped the secrets leg.
-                // It had no C# rules (JS/TS only, so one interop.js here).
-                // TODO(TAM-306): surface the SARIF toolExecutionNotifications
-                // on failure, and support vendored, pinned rule packs.
-                .AddConfig("p/secrets")
-                .AddConfig("p/sql-injection")
-                .AddConfig("p/jwt")
-                .SetSarif(true)
-                .SetOutputFile(SecuritySarifOpenGrepFile.Value)
-                .SetQuiet(true)
-                .SetDisableVersionCheck(true)
-                .SetWorkingDirectory(RootDirectory.Value));
+                s.AddTarget((RootDirectory / "src").Value);
+                foreach (var pack in lockFile.Packs)
+                    s.AddConfig(Path.Combine(OpenGrepRulesDir.Value, pack.FileName));
+                s.SetSarif(true)
+                    .SetOutputFile(SecuritySarifOpenGrepFile.Value)
+                    .SetQuiet(true)
+                    .SetDisableVersionCheck(true)
+                    .SetWorkingDirectory(RootDirectory.Value);
+            });
+            plan = WithRegistryRuleIds(plan);
+            // A previous run's SARIF must not be read below as this run's.
+            File.Delete(SecuritySarifOpenGrepFile.Value);
             var rc = ProcessRunner.Execute(plan, Console.Out, Console.Error);
 
             // A clean scan still has to leave evidence it happened.
@@ -361,8 +354,230 @@ class Build : SecurityPipelineBuild
                 File.WriteAllText(SecuritySarifNucleiFile.Value, EmptySarif("nuclei"));
             }
             // opengrep exits 0 = clean, 1 = findings reported, both fine for ingest.
-            if (rc != 0 && rc != 1) throw new Exception($"opengrep exited with {rc}");
+            // TODO(TAM-306): with --quiet, OpenGrep's reason for a failure (exit 7
+            // names the config it rejected) is only in the SARIF, and the wrapper
+            // never reads it. Read it here so the failure says why.
+            if (rc != 0 && rc != 1)
+            {
+                var why = File.Exists(SecuritySarifOpenGrepFile.Value)
+                    ? OpenGrepRulePacks.ReadSarif(SecuritySarifOpenGrepFile.Value).Errors
+                    : [];
+                throw new Exception($"opengrep exited with {rc}{(why.Count > 0 ? ": " + string.Join(" | ", why) : "")}");
+            }
+
+            // The rule count is the evidence that pinning lost nothing: the
+            // refresh records how many distinct rules the packs load together,
+            // and a scan that loads fewer is not the scan the lock describes.
+            if (File.Exists(SecuritySarifOpenGrepFile.Value))
+            {
+                var (rules, _) = OpenGrepRulePacks.ReadSarif(SecuritySarifOpenGrepFile.Value);
+                Console.WriteLine($"[security] OpenGrep loaded {rules} rules from {lockFile.Packs.Count} pinned packs (the lock recorded {lockFile.TotalRules?.ToString() ?? "?"} at its last refresh).");
+                if (lockFile.TotalRules is { } expected && rules < expected)
+                    Console.WriteLine($"::warning::[security] OpenGrep loaded {rules} rules, fewer than the {expected} the lock recorded. Some pinned rules did not load; check the SARIF's toolExecutionNotifications.");
+            }
         });
+
+    // ----- OpenGrep rule packs (TFND-316) ----------------------------------
+
+    AbsolutePath OpenGrepRulesLockFile => RootDirectory / "build" / "opengrep-rules.lock.json";
+
+    // Where the pinned packs live on THIS machine. Deliberately outside the
+    // repository by default:
+    //  - the packs are under the Semgrep Rules License and must not be
+    //    committed or published (see OpenGrepRulePacks), and the dogfood job
+    //    uploads artifacts/security/ as a downloadable artifact;
+    //  - TruffleHog walks every top-level directory of the checkout
+    //    (SecretScanPaths) and Trivy's fs scan reads the tree, so rule files
+    //    full of secret-shaped regexes inside the repo would be scanned as
+    //    though they were our code.
+    // CI points this at a directory it caches, keyed on the lock's hash. An
+    // air-gapped machine points it at the directory it was handed.
+#pragma warning disable CS0649
+    [Parameter("Directory holding the hash-locked OpenGrep rule packs (default: <LocalApplicationData>/tamp-findings/opengrep-rules)",
+        EnvironmentVariable = "TAMP_FINDINGS_OPENGREP_RULES_DIR")]
+    readonly string? OpenGrepRulesDirOverride;
+#pragma warning restore CS0649
+
+    AbsolutePath OpenGrepRulesDir
+    {
+        get
+        {
+            if (!string.IsNullOrWhiteSpace(OpenGrepRulesDirOverride))
+                return AbsolutePath.Create(Path.GetFullPath(OpenGrepRulesDirOverride));
+            var appData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            if (string.IsNullOrEmpty(appData)) appData = Path.GetTempPath();
+            return AbsolutePath.Create(Path.Combine(appData, "tamp-findings", "opengrep-rules"));
+        }
+    }
+
+    Target OpenGrepRulesRestore => _ => _
+        .Description("Fill TAMP_FINDINGS_OPENGREP_RULES_DIR with the packs build/opengrep-rules.lock.json pins, fetching only what is missing, and verify every file against the lock. Needs no OpenGrep. Use it to prepare a directory to carry to an air-gapped machine (TFND-316).")
+        .Executes(async () => { await RestoreOpenGrepRulesAsync(); });
+
+    // Deliberately NOT a dependency of any scan. A refresh changes which rules
+    // the build runs, so it is something a person does on purpose and then
+    // reviews as a diff of the lock, never something a scan does on its own.
+    Target OpenGrepRulesRefresh => _ => _
+        .Description("DELIBERATE, never part of a scan: re-download every pack listed in build/opengrep-rules.lock.json, validate each by running OpenGrep against an empty directory, then rewrite the lock and the local pack directory. Review and commit the lock diff (TFND-316).")
+        .Executes(async () =>
+        {
+            var opengrep = Tool.TryFromPath("opengrep", RootDirectory.Value)
+                ?? throw new Exception("OpenGrepRulesRefresh validates every pack with OpenGrep, and opengrep is not on PATH.");
+            var version = OpenGrepVersion(opengrep)
+                ?? throw new Exception("could not read `opengrep --version`; the lock records which version validated the packs.");
+            var lockFile = OpenGrepRulePacks.Load(OpenGrepRulesLockFile.Value);
+
+            var scratch = Path.Combine(Path.GetTempPath(), $"tamp-findings-opengrep-refresh-{Guid.NewGuid():N}");
+            var staging = Directory.CreateDirectory(Path.Combine(scratch, "packs")).FullName;
+            var empty = Directory.CreateDirectory(Path.Combine(scratch, "empty")).FullName;
+            try
+            {
+                using var http = OpenGrepRulesHttpClient();
+                var now = DateTimeOffset.UtcNow;
+                var fetched = new DateTimeOffset(now.Year, now.Month, now.Day, now.Hour, now.Minute, now.Second, TimeSpan.Zero);
+                var staged = new List<(OpenGrepRulePacks.Pack Pack, byte[] Bytes, int Rules)>();
+                var failures = new List<string>();
+
+                foreach (var pack in lockFile.Packs)
+                {
+                    byte[] bytes;
+                    try { bytes = await OpenGrepRulePacks.DownloadAsync(http, pack.SourceUrl); }
+                    catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException)
+                    {
+                        failures.Add($"{pack.Name}: fetching {pack.SourceUrl} failed: {ex.Message}");
+                        continue;
+                    }
+                    var path = Path.Combine(staging, pack.FileName);
+                    File.WriteAllBytes(path, bytes);
+
+                    // Validate each pack ALONE, so a pack OpenGrep rejects is
+                    // named — the p/xss failure was a bare "exited with 7".
+                    var (rc, rules, errors) = ValidateOpenGrepConfigs([path], empty, Path.Combine(scratch, pack.FileName + ".sarif"));
+                    if (rc != 0 || errors.Count > 0)
+                    {
+                        failures.Add($"{pack.Name}: OpenGrep {version} rejects it (exit {rc}){(errors.Count > 0 ? ": " + string.Join(" | ", errors) : "")}");
+                        continue;
+                    }
+                    staged.Add((pack, bytes, rules));
+                }
+
+                if (failures.Count > 0)
+                    throw new Exception(
+                        "OpenGrepRulesRefresh changed nothing: the lock and the pack directory are as they were.\n  - "
+                        + string.Join("\n  - ", failures)
+                        + "\nDrop or fix the failing pack in build/opengrep-rules.lock.json and run the refresh again.");
+
+                // Then all together: duplicate rule ids across packs are only
+                // warnings, but the combined count is the number the scan's own
+                // log is compared against.
+                var (allRc, totalRules, allErrors) = ValidateOpenGrepConfigs(
+                    staged.Select(s => Path.Combine(staging, s.Pack.FileName)).ToList(), empty, Path.Combine(scratch, "all.sarif"));
+                if (allRc != 0 || allErrors.Count > 0)
+                    throw new Exception($"OpenGrepRulesRefresh changed nothing: every pack loads alone, but OpenGrep {version} rejects them together (exit {allRc}): {string.Join(" | ", allErrors)}");
+
+                Directory.CreateDirectory(OpenGrepRulesDir.Value);
+                Console.WriteLine($"[opengrep-rules] validated with OpenGrep {version}; {totalRules} distinct rules in total (was {lockFile.TotalRules?.ToString() ?? "unrecorded"}).");
+                foreach (var (pack, bytes, rules) in staged)
+                {
+                    var sha = OpenGrepRulePacks.Sha256Hex(bytes);
+                    var change = sha == pack.Sha256 ? "unchanged" : $"{pack.Rules?.ToString() ?? "new"} → {rules} rules";
+                    Console.WriteLine($"[opengrep-rules]   {pack.Name,-20} {change}");
+                    OpenGrepRulePacks.WriteAtomically(Path.Combine(OpenGrepRulesDir.Value, pack.FileName), bytes);
+                    pack.Url = pack.SourceUrl;
+                    pack.File = pack.FileName;
+                    // `fetched` is when THESE bytes were pinned, so an unchanged
+                    // pack keeps its date and the diff shows only real changes.
+                    if (sha != pack.Sha256 || pack.Fetched is null) pack.Fetched = fetched;
+                    pack.Sha256 = sha;
+                    pack.Bytes = bytes.Length;
+                    pack.Rules = rules;
+                }
+                lockFile.ValidatedWith = version;
+                lockFile.TotalRules = totalRules;
+                OpenGrepRulePacks.Save(OpenGrepRulesLockFile.Value, lockFile);
+                Console.WriteLine($"[opengrep-rules] wrote {OpenGrepRulesLockFile} and {OpenGrepRulesDir}. Review the lock diff and commit it.");
+            }
+            finally
+            {
+                try { Directory.Delete(scratch, recursive: true); } catch (IOException) { /* temp; the OS will reap it */ }
+            }
+        });
+
+    /// <summary>
+    /// Verify the pack directory against the lock, fetching only a pinned pack
+    /// that is missing. Throws, naming every problem and both ways out, when
+    /// the directory cannot be made to match.
+    /// </summary>
+    async Task<OpenGrepRulePacks.LockFile> RestoreOpenGrepRulesAsync()
+    {
+        var lockFile = OpenGrepRulePacks.Load(OpenGrepRulesLockFile.Value);
+        using var http = OpenGrepRulesHttpClient();
+        var problems = await OpenGrepRulePacks.RestoreAsync(lockFile, OpenGrepRulesDir.Value, http, Console.Out);
+        if (problems.Count > 0)
+            throw new Exception(
+                $"OpenGrep rule packs in {OpenGrepRulesDir} do not match build/opengrep-rules.lock.json:\n  - "
+                + string.Join("\n  - ", problems)
+                + "\nThe scan runs only packs that match the lock. Either:"
+                + "\n  (1) on a machine that can reach semgrep.dev, run `dotnet run --project build -- OpenGrepRulesRefresh`, review the lock diff and commit it; or"
+                + $"\n  (2) copy pack files that match the lock into {OpenGrepRulesDir} (TAMP_FINDINGS_OPENGREP_RULES_DIR)."
+                + "\nSee docs/OPERATIONS.md, \"OpenGrep rule packs\".");
+        Console.WriteLine($"[opengrep-rules] {lockFile.Packs.Count} packs in {OpenGrepRulesDir} match the lock.");
+        return lockFile;
+    }
+
+    static HttpClient OpenGrepRulesHttpClient()
+    {
+        var http = new HttpClient { Timeout = TimeSpan.FromMinutes(2) };
+        http.DefaultRequestHeaders.UserAgent.ParseAdd("tamp-findings-build/1.0");
+        return http;
+    }
+
+    // TODO(TAM-307): Tamp.OpenGrep has no setter for --no-rewrite-rule-ids.
+    // Without it OpenGrep prefixes every rule id from a LOCAL config file with
+    // that file's directory, dot-joined: `go.jwt-go...` became
+    // `Temp.x.y.go.jwt-go...`. Every finding's ruleId would change when we moved
+    // off the registry, and again whenever the pack directory moved, which
+    // breaks finding identity and every suppression keyed on a rule id. With
+    // the flag the ids are exactly the ones the registry run produced.
+    static CommandPlan WithRegistryRuleIds(CommandPlan plan) =>
+        plan with { Arguments = [.. plan.Arguments, "--no-rewrite-rule-ids"] };
+
+    (int ExitCode, int Rules, List<string> Errors) ValidateOpenGrepConfigs(IReadOnlyList<string> configs, string emptyTarget, string sarif)
+    {
+        var plan = WithRegistryRuleIds(OpenGrepCli.Scan(s =>
+        {
+            s.AddTarget(emptyTarget);
+            foreach (var config in configs) s.AddConfig(config);
+            s.SetSarif(true).SetOutputFile(sarif).SetQuiet(true).SetWorkingDirectory(emptyTarget);
+        }));
+        var rc = ProcessRunner.Execute(plan, TextWriter.Null, Console.Error);
+        if (!File.Exists(sarif)) return (rc == 0 ? -1 : rc, 0, ["OpenGrep wrote no SARIF"]);
+        var (rules, errors) = OpenGrepRulePacks.ReadSarif(sarif);
+        return (rc, rules, errors);
+    }
+
+    static string? OpenGrepVersion(Tool opengrep)
+    {
+        try
+        {
+            // `opengrep --version` prints the bare version, e.g. "2.1.0".
+            return ProcessRunner.Capture(opengrep.Plan("--version")).Lines
+                .Select(l => l.Text.Trim())
+                .LastOrDefault(t => System.Text.RegularExpressions.Regex.IsMatch(t, @"^\d+\.\d+\.\d+"));
+        }
+        catch (System.ComponentModel.Win32Exception) { return null; }
+    }
+
+    // The lock records which OpenGrep validated its packs. A different binary
+    // may parse them differently (2.1.0 rejected what 1.22.0 accepted), so say
+    // so, without failing: the scan's own exit code is the hard check.
+    void WarnOnOpenGrepVersionDrift(OpenGrepRulePacks.LockFile lockFile)
+    {
+        var opengrep = Tool.TryFromPath("opengrep", RootDirectory.Value);
+        var version = opengrep is null ? null : OpenGrepVersion(opengrep);
+        if (version is not null && lockFile.ValidatedWith is not null && version != lockFile.ValidatedWith)
+            Console.WriteLine($"::warning::[opengrep-rules] the pinned packs were validated with OpenGrep {lockFile.ValidatedWith}; this is OpenGrep {version}. Run OpenGrepRulesRefresh with this version to re-validate them.");
+    }
 
     // JetBrains InspectCode — runs the same ~2200-rule ReSharper inspection
     // engine the IDE uses. SARIF output. Excludes test projects (their bugs

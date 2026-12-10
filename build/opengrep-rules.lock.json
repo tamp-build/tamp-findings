@@ -1,0 +1,123 @@
+{
+  "$comment": [
+    "TFND-316. The OpenGrep rule packs the SAST scan runs, pinned by SHA-256. The scan reads them from TAMP_FINDINGS_OPENGREP_RULES_DIR and refuses any file that does not match; it never fetches from semgrep.dev while scanning.",
+    "The packs themselves are NOT in this repository, on purpose: they are under the Semgrep Rules License v1.0 (https://semgrep.dev/legal/rules-license), which permits internal use only and does not allow distributing them. Do not commit them, and do not upload them as a CI artifact.",
+    "This list is the scan's config list. To add, drop or update a pack, edit `packs` (name + why) and run `dotnet run --project build -- OpenGrepRulesRefresh`: it re-downloads every pack, validates each with OpenGrep against an empty directory, and rewrites the url/file/fetched/sha256/bytes/rules fields. Review the diff, then commit it. See docs/OPERATIONS.md, \"OpenGrep rule packs\".",
+    "p/xss is deliberately absent. On 2026-12-10 semgrep.dev served it with an extra top-level \"missed\" key, which OpenGrep 2.1.0 rejects (exit 7). Upstream fixed the parser in opengrep#952 / opengrep#959; add p/xss back once an OpenGrep release includes #959 and the pinned binary in .github/workflows/dogfood.yml is bumped to it."
+  ],
+  "licence": "Semgrep Rules License v1.0 - https://semgrep.dev/legal/rules-license - internal use only, no redistribution",
+  "validatedWith": "2.1.0",
+  "totalRules": 1158,
+  "packs": [
+    {
+      "name": "p/default",
+      "why": "Replaces `auto`, which is not a fixed pack. OpenGrep 2.1.0 resolves `--config auto` to exactly https://semgrep.dev/c/p/default (its --debug log: 'trying to download from https://semgrep.dev/c/p/default'), so pinning p/default keeps every rule `auto` ran.",
+      "url": "https://semgrep.dev/c/p/default",
+      "file": "p-default.yaml",
+      "fetched": "2026-12-10T18:24:05+00:00",
+      "sha256": "43b45d8719a2f40ca83a0b88750ca4bd3583baa9b48380ef9d28d4c51bae966e",
+      "bytes": 2520189,
+      "rules": 1074
+    },
+    {
+      "name": "p/security-audit",
+      "why": "Cross-language security audit patterns.",
+      "url": "https://semgrep.dev/c/p/security-audit",
+      "file": "p-security-audit.yaml",
+      "fetched": "2026-12-10T18:24:05+00:00",
+      "sha256": "6d2f9a77b0372395072aa859ffd47f57b5851e1511da72a6c1b7ff9898ee1313",
+      "bytes": 492566,
+      "rules": 225
+    },
+    {
+      "name": "p/owasp-top-ten",
+      "why": "Cross-language OWASP Top 10 coverage.",
+      "url": "https://semgrep.dev/c/p/owasp-top-ten",
+      "file": "p-owasp-top-ten.yaml",
+      "fetched": "2026-12-10T18:24:05+00:00",
+      "sha256": "983513761ad687c438843c13974af3694036898db19170dd50e838e42b017649",
+      "bytes": 1499313,
+      "rules": 560
+    },
+    {
+      "name": "p/cwe-top-25",
+      "why": "Cross-language CWE Top 25 coverage.",
+      "url": "https://semgrep.dev/c/p/cwe-top-25",
+      "file": "p-cwe-top-25.yaml",
+      "fetched": "2026-12-10T18:24:05+00:00",
+      "sha256": "725e296a8b75b951619af243ec4ca47d06a56587ce19cc8bbf94a21135b0791d",
+      "bytes": 713967,
+      "rules": 216
+    },
+    {
+      "name": "p/csharp",
+      "why": "C#: the API, Application, Data, Domain and Web trees under src/ (574 .cs files). p/dotnet is a 404 on semgrep.dev; p/csharp is the closest peer. Razor (.razor) has no OpenGrep parser.",
+      "url": "https://semgrep.dev/c/p/csharp",
+      "file": "p-csharp.yaml",
+      "fetched": "2026-12-10T18:24:05+00:00",
+      "sha256": "112d3c3fd64f58b3cff14e4863e900dca6cfa43784f92411d1c93a25f7b62c93",
+      "bytes": 56002,
+      "rules": 27
+    },
+    {
+      "name": "p/typescript",
+      "why": "No TypeScript ships under src/ since the SPA was retired (TFND-128). Kept so the rule set loses nothing in the move to pinned packs; a candidate to drop at a deliberate refresh.",
+      "url": "https://semgrep.dev/c/p/typescript",
+      "file": "p-typescript.yaml",
+      "fetched": "2026-12-10T18:24:05+00:00",
+      "sha256": "745b13761f38588a36695be1da76b251369d4f6f61c22122a21e4386eae46b90",
+      "bytes": 221296,
+      "rules": 74
+    },
+    {
+      "name": "p/javascript",
+      "why": "JavaScript: src/Tamp.Findings.Web/wwwroot/interop.js, the browser-side glue.",
+      "url": "https://semgrep.dev/c/p/javascript",
+      "file": "p-javascript.yaml",
+      "fetched": "2026-12-10T18:24:05+00:00",
+      "sha256": "745b13761f38588a36695be1da76b251369d4f6f61c22122a21e4386eae46b90",
+      "bytes": 221296,
+      "rules": 74
+    },
+    {
+      "name": "p/react",
+      "why": "React-specific (dangerouslySetInnerHTML, untrusted JSX href/src, refs). No React ships since TFND-128; kept so the rule set loses nothing in the move to pinned packs.",
+      "url": "https://semgrep.dev/c/p/react",
+      "file": "p-react.yaml",
+      "fetched": "2026-12-10T18:24:05+00:00",
+      "sha256": "ebc16f6f53cd125bda719a03375f713fe7b310e52b9a1c4ac0086c29b5104621",
+      "bytes": 17090,
+      "rules": 4
+    },
+    {
+      "name": "p/secrets",
+      "why": "Hardcoded credentials, alongside TruffleHog and Trivy's secret scanner.",
+      "url": "https://semgrep.dev/c/p/secrets",
+      "file": "p-secrets.yaml",
+      "fetched": "2026-12-10T18:24:05+00:00",
+      "sha256": "64bc763d47a751a9950705cad60c4d840e598409700b2f01ab0fb249f51a880c",
+      "bytes": 94643,
+      "rules": 52
+    },
+    {
+      "name": "p/sql-injection",
+      "why": "Cross-language SQL injection.",
+      "url": "https://semgrep.dev/c/p/sql-injection",
+      "file": "p-sql-injection.yaml",
+      "fetched": "2026-12-10T18:24:05+00:00",
+      "sha256": "4920096af6872d4c11a95b200871ac9ef9cfd4c0a58abeb782f3faf77c1ded43",
+      "bytes": 160764,
+      "rules": 47
+    },
+    {
+      "name": "p/jwt",
+      "why": "JWT misuse (none algorithm, unverified decode, hardcoded secrets).",
+      "url": "https://semgrep.dev/c/p/jwt",
+      "file": "p-jwt.yaml",
+      "fetched": "2026-12-10T18:24:05+00:00",
+      "sha256": "be6498787574c75572c7e472f8c84ff20c59c65fe6482d7b3439950b914f7f39",
+      "bytes": 35843,
+      "rules": 16
+    }
+  ]
+}
