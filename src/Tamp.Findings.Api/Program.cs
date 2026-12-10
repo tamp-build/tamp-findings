@@ -106,8 +106,14 @@ builder.Services.AddHostedService<Tamp.Findings.Api.Services.PoamReminderWorker>
 // IHttpClientFactory powers the SBOM registry enrichment service. A
 // single named client is registered so the factory can pool sockets
 // across enrichment calls.
-builder.Services.AddHttpClient("registries");
+builder.Services.AddHttpClient(Tamp.Findings.Application.Feeds.FeedHttp.ClientName);
 builder.Services.AddScoped<SbomEnrichmentService>();
+// TFND-310 (air-gap): every outbound feed URL, and whether each feed is used at all, from the "Feeds"
+// configuration section (Feeds__Kev__Url etc.). Unset keys keep today's public URLs. Registered before
+// AddFindingsApplication, whose TryAdd default is the unconfigured one.
+builder.Services.AddSingleton(
+    builder.Configuration.GetSection(Tamp.Findings.Application.Feeds.FeedOptions.Section)
+        .Get<Tamp.Findings.Application.Feeds.FeedOptions>() ?? new Tamp.Findings.Application.Feeds.FeedOptions());
 // Builds RiskInputs for an explicit CV-id set — drives the per-build
 // evaluator. /aggregates still computes its own inline against the
 // latest-canonical set; a future refactor can consolidate.
@@ -130,9 +136,9 @@ builder.Services.AddHostedService<Tamp.Findings.Api.Services.SuppressionExpiryWo
 // TFND-13 (F12.4): the retention window is enforced, not just recorded.
 builder.Services.AddHostedService<Tamp.Findings.Api.Services.RetentionWorker>();
 
-builder.Services.AddScoped<Tamp.Findings.Api.Services.KevFeedSyncService>();
+// The feed services themselves are registered by AddFindingsApplication (TFND-310: the admin's
+// offline import in the UI shares them); only the timers live in the API host.
 builder.Services.AddHostedService<Tamp.Findings.Api.Services.KevFeedSyncWorker>();
-builder.Services.AddScoped<Tamp.Findings.Api.Services.MaliciousPackageFeedSyncService>();
 builder.Services.AddHostedService<Tamp.Findings.Api.Services.MaliciousPackageFeedSyncWorker>();   // TFND-211
 // TFND-304: re-derives the stored project statuses — hourly for the verdicts that move with the
 // clock (SBOM age, POA&M due dates), and on demand for writers whose change reaches many projects.

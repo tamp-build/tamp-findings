@@ -211,6 +211,59 @@ It does not run at startup — a destructive job should not fire on every restar
 
 ---
 
+## Advisory feeds and air-gapped installs
+
+Three things reach out to the internet by default (TFND-310):
+
+| Feed | Default source | What reads it |
+|---|---|---|
+| **KEV** — CISA Known Exploited Vulnerabilities | `https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json`, daily | the **kevExposure** gate |
+| **Malicious packages** — OSV / OpenSSF `MAL-*` advisories, NuGet and npm | `https://osv-vulnerabilities.storage.googleapis.com/{NuGet,npm}/all.zip`, daily | the **unauthorizedComponent** gate |
+| **Registry enrichment** — latest version and licence of SBOM components | `azuresearch-usnc.nuget.org`, `api.nuget.org`, `registry.npmjs.org`, when a build calls `/sbom-components/enrich-versions` | nothing gated; the SBOM "outdated" share and licence fill-in |
+
+Each is configured in the `Feeds` section of `appsettings.json`, or by environment variable with `__` for `:`. Unset keys keep the defaults above, so an instance that sets nothing behaves as it always has.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `Feeds:Kev:Enabled` | `true` | `false` = the instance does not use KEV: no sync, imports refused, and kevExposure reads **Unknown** on any build without a KEV match. |
+| `Feeds:Kev:Url` | the CISA URL | Where the daily sync downloads the catalog — the public file or an internal mirror of it. **Empty = no sync at all**; the catalog changes only by an admin's import. |
+| `Feeds:Kev:MaxAgeDays` | `30` | How old the last successful sync or import may be before kevExposure stops trusting "no matches". `0` turns the age rule off. |
+| `Feeds:Kev:MaxFileMegabytes` | `64` | Largest catalog the sync will download or an admin may upload (the real one is ~1.5 MB). |
+| `Feeds:MaliciousPackages:Enabled` | `true` | As for KEV, for the unauthorizedComponent gate. |
+| `Feeds:MaliciousPackages:BaseUrl` | `https://osv-vulnerabilities.storage.googleapis.com` | The root of an OSV bucket layout; the sync fetches `{BaseUrl}/NuGet/all.zip` and `{BaseUrl}/npm/all.zip`. **Empty = no sync at all.** |
+| `Feeds:MaliciousPackages:MaxAgeDays` | `30` | As for KEV. Applied per ecosystem: the feed is only as current as its oldest one. |
+| `Feeds:MaliciousPackages:MaxFileMegabytes` | `512` | Largest archive the sync will download or an admin may upload. npm's is ~200 MB; it is staged in the temp directory (a 1 GiB emptyDir on k8s), one sync or import at a time. |
+| `Feeds:Enrichment:Enabled` | `true` | `false` = enrichment makes no calls and reports every component skipped. |
+| `Feeds:Enrichment:NuGetSearchUrl` | `https://azuresearch-usnc.nuget.org/query` | A NuGet v3 `SearchQueryService` endpoint (from the mirror's `index.json`). Empty skips NuGet. |
+| `Feeds:Enrichment:NuGetRegistrationUrl` | `https://api.nuget.org/v3/registration5-semver1` | A NuGet v3 `RegistrationsBaseUrl` (the **uncompressed** one). Leaf URLs are `{this}/{id}/{version}.json`. Empty skips the licence/release-date follow-ups. |
+| `Feeds:Enrichment:NpmRegistryUrl` | `https://registry.npmjs.org` | An npm registry root (Verdaccio, Artifactory, Nexus). Empty skips npm. |
+
+### When a gate trusts a feed
+
+A gate that matches against a feed only **passes** when the feed is current: enabled, updated successfully at least once, and no older than `MaxAgeDays`. Otherwise a build with no matches reads **Unknown** ("0 KEV-listed CVEs · feed not current") and the reason names the feed and why — turned off, never synced, or N days old. A build that *does* match still fails, whatever the feed's age. On an instance whose feeds sync normally nothing changes.
+
+**Unknown blocks a build on an enforcing instance.** So an instance that turns a feed off, or lets it go stale, should expect kevExposure / unauthorizedComponent to block until it imports, or should disable those gates deliberately in policy.
+
+A successful update is: a sync that downloaded and loaded the file (or got `304 Not Modified` for an archive), or an admin's import. KEV's is read from the catalog rows themselves; the malicious-package feed's from `feed.synced` / `feed.imported` entries in the audit log, one per ecosystem.
+
+### Fully air-gapped
+
+Set, for no outbound call at all:
+
+```
+Feeds__Kev__Url=
+Feeds__MaliciousPackages__BaseUrl=
+Feeds__Enrichment__Enabled=false
+```
+
+(or, instead of empty URLs, point them at internal mirrors that are reachable). Then, on a connected machine, download CISA's `known_exploited_vulnerabilities.json` and OSV's `NuGet/all.zip` and `npm/all.zip`, carry them across, and import each under **System > Scanners & ingest > Advisory feeds** as an instance administrator. Repeat inside `MaxAgeDays` (30 by default), or the two gates go to Unknown. Each import is audited (`feed.imported`, Risk class) with the file name, size and SHA-256.
+
+The same panel shows each feed's configured URL, whether it is on, when it last updated successfully, and whether the gates are currently trusting it. The unauthorized-components page shows the malicious-package feed's state too.
+
+To turn a feed off entirely instead, set `Feeds__Kev__Enabled=false` / `Feeds__MaliciousPackages__Enabled=false` — and accept that the matching gate cannot pass.
+
+---
+
 ## Logs
 
 Structured throughout, via `ILogger` with named properties rather than interpolated strings, so a log aggregator can filter on them.
@@ -229,6 +282,7 @@ Lines worth alerting on:
 | `The GitHub App private key cannot be decrypted` | Key ring lost — checks have silently stopped appearing on pull requests |
 | `The retention sweep threw` | Data is being kept beyond its window; a data-handling commitment is quietly going unmet |
 | `Could not read whether the MCP endpoint is enabled` | The agent surface is failing closed, which is correct, but something is wrong underneath |
+| `KEV feed fetch failed` / `malicious-package sync failed for` | The feed is not updating; after `MaxAgeDays` its gate reads Unknown on every clean build |
 | `Reopened N finding(s) whose suppression expired` | Not a problem — this is the line that explains a score moving overnight |
 
-**Telemetry is off and there is no switch.** Self-hosted means self-hosted; a compliance tool that phoned home would be reporting its customers' security posture to a third party. Nothing leaves the instance except what you configure: GitHub check runs, and outbound SMTP if you set it.
+**Telemetry is off and there is no switch.** Self-hosted means self-hosted; a compliance tool that phoned home would be reporting its customers' security posture to a third party. Nothing leaves the instance except what you configure: GitHub check runs, outbound SMTP if you set it, and the advisory feeds and registry lookups above — each of which can be pointed at a mirror or turned off.

@@ -343,7 +343,8 @@ public static class GateEvaluator
             + "threshold. The first build on a project has nothing to compare against and passes.",
         GateKeys.KevExposure =>
             "Blocks when any dependency carries a CVE on the CISA Known Exploited Vulnerabilities "
-            + "list. Unanswerable without a dependency (SCA) scan.",
+            + "list. Unanswerable without a dependency (SCA) scan, or while the KEV feed is off, has never "
+            + "synced, or is older than its limit.",
         GateKeys.AnyCves => "Blocks on any open CVE at all. Unanswerable without a dependency (SCA) scan.",
         GateKeys.CriticalCves => "Blocks on critical CVEs above the threshold. Needs a dependency (SCA) scan.",
         GateKeys.HighCves => "Blocks on high CVEs above the threshold. Needs a dependency (SCA) scan.",
@@ -374,7 +375,8 @@ public static class GateEvaluator
                 : "A producer-reported posture check.",
         GateKeys.UnauthorizedComponent =>
             "Blocks when the SBOM contains a component on the banned / known-malicious list (CM-8(3)). "
-            + "Needs an SBOM; the list is the org's own entries plus the synced OSV malicious-package feed.",
+            + "Needs an SBOM; the list is the org's own entries plus the synced OSV malicious-package feed, "
+            + "and a clean result is Unknown while that feed is off, has never synced, or is older than its limit.",
         GateKeys.BaseImageAge =>
             "Blocks when the base image was older than the threshold on the day this was built. "
             + "Needs a container-image inspect, AND the base image to be identifiable.",
@@ -435,7 +437,7 @@ public static class GateEvaluator
             // being there.
             // CVE/KEV gates read RanSca (an OSV/Grype scan ran), NOT RanSbom (TFND-216): an SBOM is an
             // inventory; zero CVEs from an inventory that was never scanned is unassessed, not clean.
-            GateKeys.KevExposure         => Threshold(key, cfg, current.KevListedCves, 0, "KEV-listed CVEs", current.RanSca, "dependency (SCA) scan"),
+            GateKeys.KevExposure         => WithFeed(Threshold(key, cfg, current.KevListedCves, 0, "KEV-listed CVEs", current.RanSca, "dependency (SCA) scan"), current.KevFeed, "KEV-listed CVEs"),
             GateKeys.AnyCves             => Threshold(key, cfg, current.CveCritical + current.CveHigh + current.CveMedium + current.CveLow, 0, "open CVEs", current.RanSca, "dependency (SCA) scan"),
             GateKeys.CriticalCves        => Threshold(key, cfg, current.CveCritical, 0, "critical CVEs", current.RanSca, "dependency (SCA) scan"),
             GateKeys.HighCves            => Threshold(key, cfg, current.CveHigh, 0, "high CVEs", current.RanSca, "dependency (SCA) scan"),
@@ -443,7 +445,7 @@ public static class GateEvaluator
             GateKeys.DeniedLicenses      => Threshold(key, cfg, current.LicenseDenied, 0, "denied licenses", current.RanSbom, "SBOM"),
             GateKeys.BranchProtection or GateKeys.PrReviewsRequired or GateKeys.SignedCommits
                 or GateKeys.OrgTwoFactor or GateKeys.Codeowners => EvaluatePosture(key, cfg, current),
-            GateKeys.UnauthorizedComponent => Threshold(key, cfg, current.UnauthorizedComponents, 0, "unauthorized components", current.RanSbom, "SBOM"),
+            GateKeys.UnauthorizedComponent => WithFeed(Threshold(key, cfg, current.UnauthorizedComponents, 0, "unauthorized components", current.RanSbom, "SBOM"), current.MaliciousPackageFeed, "unauthorized components"),
 
             // TFND-134. Not a Threshold() call, because this gate has THREE
             // ways of not knowing rather than one, and collapsing them would
@@ -580,6 +582,21 @@ public static class GateEvaluator
     private static GateResult WithDismissed(GateResult result, int dismissed) =>
         dismissed > 0 && result.Verdict is GateVerdict.Pass or GateVerdict.Fail
             ? result with { Observed = $"{result.Observed} · {dismissed} dismissed" }
+            : result;
+
+    // TFND-310: a gate that matches against an advisory FEED can only pass when that feed is current.
+    // "0 KEV-listed CVEs" against a KEV table that is empty, switched off or months old is nobody having
+    // checked — the same rule as `ran`, one level further out. Only a Pass is touched: a Fail found real
+    // matches whatever the feed's age, and an Unknown already says nobody looked. A current feed (or a
+    // caller that did not say) leaves the verdict exactly as it was.
+    private static GateResult WithFeed(GateResult result, FeedReading? feed, string label) =>
+        result.Verdict == GateVerdict.Pass && feed is { Current: false }
+            ? result with
+            {
+                Verdict = GateVerdict.Unknown,
+                Observed = $"{result.Observed} · feed not current",
+                Reason = $"cannot rule out {label}: {feed.Reason}, so a count of zero means nothing was checked against it",
+            }
             : result;
 
     private static GateResult Threshold(

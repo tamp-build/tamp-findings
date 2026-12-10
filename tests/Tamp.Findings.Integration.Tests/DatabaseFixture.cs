@@ -84,10 +84,37 @@ public sealed class DatabaseFixture : IAsyncLifetime
         // rather than inside the first test that touches it — and so the startup seeding
         // has run before any test reads it.
         using var scope = Factory.Services.CreateScope();
-        _ = scope.ServiceProvider.GetRequiredService<FindingsDbContext>();
+        var db = scope.ServiceProvider.GetRequiredService<FindingsDbContext>();
+        SeedCurrentFeeds(scope.ServiceProvider, db);
 
         return Task.CompletedTask;
     }
+
+    /// <summary>
+    /// TFND-310: make this a NORMALLY SYNCING instance, as far as the gates can tell.
+    ///
+    /// The kevExposure and unauthorizedComponent gates only pass when their feed is current, and in
+    /// this host the feeds never sync — their URLs are blanked (below) so no test run downloads the
+    /// real KEV catalog or a 200 MB npm archive, which they used to, into a shared database, making
+    /// the KEV table whatever cisa.gov said that day. So record one successful update of each, the
+    /// way a real sync does: a KEV row (the feed's state is its newest LastSyncedAt; the id is not a
+    /// CVE, so it matches nothing) and a feed.synced audit entry per malicious-package ecosystem.
+    /// Tests of the not-current paths use a host of their own with the feed turned off, or the pure
+    /// rule in FeedStatusService.Evaluate.
+    /// </summary>
+    private static void SeedCurrentFeeds(IServiceProvider sp, FindingsDbContext db)
+    {
+        db.KevAdvisories.Add(new Tamp.Findings.Domain.Entities.KevAdvisory { CveId = FixtureKevId, Product = "fixture" });
+        var audit = sp.GetRequiredService<Tamp.Findings.Application.Auditing.AuditLog>();
+        foreach (var eco in Tamp.Findings.Application.Feeds.FeedKeys.MaliciousEcosystems)
+            audit.RecordSystem(Tamp.Findings.Application.Feeds.FeedAudit.Synced, Tamp.Findings.Domain.Values.AuditClass.Other,
+                subjectKind: Tamp.Findings.Application.Feeds.FeedAudit.Subject(Tamp.Findings.Application.Feeds.FeedKeys.MaliciousPackages, eco),
+                detail: "integration fixture: a normally syncing instance");
+        db.SaveChanges();
+    }
+
+    /// <summary>The KEV row <see cref="SeedCurrentFeeds"/> writes. Not a CVE id, so it never matches a finding.</summary>
+    public const string FixtureKevId = "TAMP-FIXTURE-KEV";
 
     /// <summary>
     /// Empty the database once per assembly run, after migrating.
@@ -157,6 +184,10 @@ public sealed class DatabaseFixture : IAsyncLifetime
             // SuppressionExpiryWorker taught us), so it is off here; ProjectStatusRefreshTests
             // drives ProjectStatusSweeper directly instead.
             builder.UseSetting("ProjectStatus:Refresh:Enabled", "false");
+            // TFND-310: offline mode for both advisory feeds — enabled, no URL, so the sync workers do
+            // not run and nothing here reaches the internet. SeedCurrentFeeds stands in for a sync.
+            builder.UseSetting("Feeds:Kev:Url", "");
+            builder.UseSetting("Feeds:MaliciousPackages:BaseUrl", "");
         }
     }
 }

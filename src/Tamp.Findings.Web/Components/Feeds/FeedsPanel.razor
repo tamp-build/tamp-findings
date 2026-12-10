@@ -1,0 +1,222 @@
+@* Advisory and registry feeds (TFND-310, air-gap phase 4 of TFND-306).
+
+   Shows, for each outbound feed, where it is configured to come from, whether it is used at all,
+   when it last updated successfully and whether the gates may trust it — and lets an instance
+   admin import a feed file by hand, for an instance that cannot reach the internet. The import
+   goes through the very service the daily sync uses, so an imported file and a downloaded one
+   reach the database the same way.
+
+   Its own component so the System page only includes it. Every DB touch runs in a scope of its
+   own (TFND-286): an import can run for minutes and must not hold the circuit's DbContext. *@
+@using Microsoft.Extensions.DependencyInjection
+@using Tamp.Findings.Application.Feeds
+@inject CurrentUser Me
+@inject IServiceScopeFactory Scopes
+@inject FeedOptions Options
+
+<Card Padded="false">
+    <div class="card-body">
+        <h2>Advisory feeds</h2>
+        <p class="field__help">
+            The KEV catalog and the malicious-package list are what the <strong>KEV exposure</strong> and
+            <strong>Unauthorized components</strong> gates match against. A feed that is turned off, has never
+            synced, or is older than its limit cannot vouch for "no matches", so those gates read
+            <strong>Unknown</strong> rather than pass. URLs and switches are deployment configuration
+            (<code class="mono">Feeds:*</code>, see docs/OPERATIONS.md); a feed with no URL is fed only by the
+            import below.
+        </p>
+    </div>
+
+    @if (_loadError is not null)
+    {
+        <div class="card-body"><p style="color: var(--color-critical)">Could not read feed state: @_loadError</p></div>
+    }
+
+    <ScrollBox Label="Advisory feeds">
+        <table class="table">
+            <thead>
+                <tr><th>Feed</th><th>State</th><th>Source</th><th>Last successful update</th><th>Notes</th></tr>
+            </thead>
+            <tbody>
+                @foreach (var f in _feeds)
+                {
+                    var (label, tone) = State(f);
+                    <tr data-feed="@f.Key">
+                        <td>@f.Title</td>
+                        <td><Chip Label="@label" Tone="@tone" Style="Chip.ChipStyle.Outlined" /></td>
+                        <td>
+                            @foreach (var s in f.Sources)
+                            {
+                                <div><span class="muted">@s.Label:</span> <span class="mono">@(s.Url ?? "not configured")</span></div>
+                            }
+                        </td>
+                        <td class="mono">
+                            @if (f.Parts.Count > 0)
+                            {
+                                @foreach (var p in f.Parts)
+                                {
+                                    <div>@p.Name: @When(p.LastSuccessAt)</div>
+                                }
+                            }
+                            else
+                            {
+                                @When(f.LastSuccessAt)
+                            }
+                        </td>
+                        <td>
+                            @if (f.Reading is { Current: false } r)
+                            {
+                                <div style="color: var(--color-high)">Gates read Unknown: @r.Reason.</div>
+                            }
+                            @if (f.Reading is not null && f.Enabled)
+                            {
+                                <div class="muted">@(f.MaxAgeDays > 0 ? $"Stale after {f.MaxAgeDays} days." : "No age limit.")</div>
+                            }
+                            @if (f.Detail is not null)
+                            {
+                                <div class="muted">@f.Detail</div>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </ScrollBox>
+
+    <div class="card-body">
+        <h2>Import a feed file</h2>
+        <p class="field__help">
+            For an instance that cannot reach the feeds: upload the same file the sync downloads — CISA's
+            <code class="mono">known_exploited_vulnerabilities.json</code>, or OSV's
+            <code class="mono">NuGet/all.zip</code> / <code class="mono">npm/all.zip</code> — fetched on a connected
+            machine. It counts as a successful update. Instance administrators only; every import is audited.
+        </p>
+        <label class="field">
+            <span class="field__label">Feed file</span>
+            <select class="field__input" @bind="_kind" disabled="@(!_isAdmin || _busy)">
+                <option value="@KindKev">KEV catalog (JSON, up to @Options.Kev.MaxFileMegabytes MB)</option>
+                @foreach (var eco in MaliciousPackageFeedSyncService.Ecosystems)
+                {
+                    <option value="@eco">OSV @eco all.zip (up to @Options.MaliciousPackages.MaxFileMegabytes MB)</option>
+                }
+            </select>
+        </label>
+        <label class="field">
+            <span class="field__label">File</span>
+            <InputFile class="field__input" accept="@(_kind == KindKev ? ".json,application/json" : ".zip,application/zip")"
+                       disabled="@(!_isAdmin || _busy)" OnChange="e => _file = e.File" />
+        </label>
+        @if (_error is not null)
+        {
+            <p style="color: var(--color-critical)">@_error</p>
+        }
+        @if (_result is not null)
+        {
+            <p style="color: var(--color-pass)">@_result</p>
+        }
+        <div class="row" style="margin-top: var(--space-3)">
+            <Button Variant="Button.ButtonVariant.Primary"
+                    Disabled="@(!_isAdmin || _busy || _file is null)"
+                    DisabledReason="@(_isAdmin ? (_busy ? "An import is running." : "Choose a file first.") : "Only an instance administrator can import a feed file.")"
+                    OnClick="Import">@(_busy ? "Importing…" : "Import")</Button>
+        </div>
+    </div>
+</Card>
+
+@code {
+    private const string KindKev = "kev";
+
+    private IReadOnlyList<FeedStatus> _feeds = [];
+    private bool _isAdmin;
+    private string _kind = KindKev;
+    private IBrowserFile? _file;
+    private bool _busy;
+    private string? _error, _result, _loadError;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await using var scope = Scopes.CreateAsyncScope();
+        var me = await Me.InAsync(scope.ServiceProvider);
+        _isAdmin = await me.AtAsync(ScopeTarget.Instance) is { } p && p.Actors.Contains(Actor.Admin);
+        await Reload(scope.ServiceProvider);
+    }
+
+    private async Task Reload(IServiceProvider sp)
+    {
+        try
+        {
+            _feeds = await sp.GetRequiredService<FeedStatusService>().StatusAsync();
+            _loadError = null;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _loadError = ex.GetType().Name;
+        }
+    }
+
+    private async Task Import()
+    {
+        if (_busy || _file is null) return;
+        _busy = true;
+        _error = null;
+        _result = null;
+        try
+        {
+            var kev = _kind == KindKev;
+            var limit = (kev ? Options.Kev.MaxFileMegabytes : Options.MaliciousPackages.MaxFileMegabytes) * 1024L * 1024L;
+            if (_file.Size > limit)
+            {
+                _error = $"That file is larger than the {limit / (1024 * 1024)} MB limit.";
+                return;
+            }
+
+            await using var scope = Scopes.CreateAsyncScope();
+            var sp = scope.ServiceProvider;
+            var actor = await (await Me.InAsync(sp)).AtAsync(ScopeTarget.Instance);
+            if (actor is null) { _error = "You are not signed in."; return; }
+
+            // One more than the limit, so the service's own cap is what refuses an oversized stream.
+            await using var content = _file.OpenReadStream(limit + 1);
+            if (kev)
+            {
+                var r = await sp.GetRequiredService<KevFeedSyncService>().ImportAsync(actor, content, _file.Name);
+                if (!r.Success) { _error = r.Error; return; }
+                _result = $"Imported {_file.Name}: {r.Value!.Inserted} new and {r.Value.Updated} updated KEV entries.";
+            }
+            else
+            {
+                var r = await sp.GetRequiredService<MaliciousPackageFeedSyncService>().ImportAsync(actor, _kind, content, _file.Name);
+                if (!r.Success) { _error = r.Error; return; }
+                _result = $"Imported {_file.Name}: {r.Value!.Found} {r.Value.Ecosystem} advisories, {r.Value.Inserted} new, {r.Value.Updated} updated.";
+            }
+            _file = null;
+            await Reload(sp);
+        }
+        catch (IOException ex)
+        {
+            // The browser stream ended or exceeded the size it announced.
+            _error = "The upload did not complete: " + ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private static string When(DateTimeOffset? at) =>
+        at is { } t ? $"{t:yyyy-MM-dd HH:mm} UTC ({Age(t)})" : "never";
+
+    private static string Age(DateTimeOffset t)
+    {
+        var days = (int)Math.Floor((DateTimeOffset.UtcNow - t).TotalDays);
+        return days <= 0 ? "today" : days == 1 ? "1 day ago" : $"{days} days ago";
+    }
+
+    private static (string Label, string Tone) State(FeedStatus f) =>
+        !f.Enabled ? ("OFF", "var(--color-neutral-500)")
+        // Registry enrichment: no gate reads it, so it is simply on or has nowhere to go.
+        : f.Reading is null ? (f.AutoSync ? ("ON", "var(--color-pass)") : ("NO SOURCE", "var(--color-neutral-500)"))
+        : f.Reading is { Current: false } ? ("NOT CURRENT", "var(--color-high)")
+        : !f.AutoSync ? ("IMPORT ONLY", "var(--color-accent)")
+        : ("SYNCING", "var(--color-pass)");
+}

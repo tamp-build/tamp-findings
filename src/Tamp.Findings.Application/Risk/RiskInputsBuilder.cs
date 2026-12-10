@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Tamp.Findings.Application.Feeds;
 using Tamp.Findings.Data;
 using Tamp.Findings.Domain.Entities;
 using Tamp.Findings.Domain.Risk;
@@ -11,8 +12,13 @@ namespace Tamp.Findings.Application.Risk;
 // project's "latest canonical" CV set; this service is for the
 // per-build evaluator path where we need to score a specific commit's
 // CV set OR an arbitrary prior CV set.
-public sealed class RiskInputsBuilder(FindingsDbContext db, VexResolver vexResolver, Licensing.LicenseResolutionService licenses)
+public sealed class RiskInputsBuilder(FindingsDbContext db, VexResolver vexResolver, Licensing.LicenseResolutionService licenses,
+    Feeds.FeedStatusService feeds)
 {
+    // TFND-310: whether the KEV and malicious-package feeds are current. Read once per builder (a hub
+    // render builds inputs for every build in its history) — the feeds do not move inside a request.
+    private FeedReadings? _feeds;
+
     // Canonical groupings live in Domain — the same sets decide which hash a
     // finding gets at ingest and which browse surface renders it, and those
     // three must not drift apart.
@@ -396,6 +402,8 @@ public sealed class RiskInputsBuilder(FindingsDbContext db, VexResolver vexResol
 
         // TFND-278: project-wide, not filtered to this CV set — a block holds every build
         // until rotation is attested, including builds where the finding no longer appears.
+        var feedReadings = _feeds ??= await feeds.ReadingsAsync(ct);
+
         var secretBlocks = projectId is { } blockPid
             ? await Triage.TriageCoverage.SecretBlocksAsync(db, blockPid, ct)
             : null;
@@ -441,7 +449,9 @@ public sealed class RiskInputsBuilder(FindingsDbContext db, VexResolver vexResol
             SecretBlocks: secretBlocks,
             SastCriticalDismissed: dismissedSast.Where(x => x.Severity == Severity.Critical).Sum(x => x.Count),
             SastHighDismissed: dismissedSast.Where(x => x.Severity == Severity.High).Sum(x => x.Count),
-            BuildRuns: buildRuns);
+            BuildRuns: buildRuns,
+            KevFeed: feedReadings.Kev,
+            MaliciousPackageFeed: feedReadings.MaliciousPackages);
     }
 
     // Per-policy severity ceiling. Default (no override) returns the
