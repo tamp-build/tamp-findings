@@ -110,7 +110,8 @@ public sealed record ScanRunEvidence(
     DateTimeOffset CompletedAt,
     DateTimeOffset IngestedAt);
 
-/// <summary>The attested quality-gate verdict.</summary>
+/// <summary>The attested quality-gate verdict. <c>Source</c> is null when the producer did not
+/// say which server attested it — never <c>""</c> (TFND-311).</summary>
 public sealed record QualityGateEvidence(
     string Status,
     string? Source,

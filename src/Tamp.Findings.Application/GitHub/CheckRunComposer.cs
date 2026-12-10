@@ -1,4 +1,5 @@
 using System.Text;
+using Tamp.Findings.Application.WriteBack;
 using Tamp.Findings.Domain.Risk;
 
 namespace Tamp.Findings.Application.GitHub;
@@ -49,12 +50,24 @@ public static class CheckRunComposer
     /// merge through, which is precisely the defect the four-valued model was
     /// introduced to remove. Reporting "we did not look" as a green check would
     /// be this product lying on somebody else's screen.
+    ///
+    /// TFND-309: the three-way decision itself now lives in <see cref="StatusVerdicts.From(IReadOnlyCollection{GateResult})"/>,
+    /// shared with every other kind's commit status; this only spells it in GitHub's words, unchanged.
     /// </summary>
-    public static string Conclusion(IReadOnlyCollection<GateResult> blocking)
+    public static string Conclusion(IReadOnlyCollection<GateResult> blocking) => StatusVerdicts.From(blocking) switch
     {
-        if (blocking.Count == 0) return "success";
-        return blocking.Any(r => r.Verdict == GateVerdict.Fail) ? "failure" : "action_required";
-    }
+        StatusVerdict.Success => "success",
+        StatusVerdict.Failure => "failure",
+        _ => "action_required",
+    };
+
+    /// <summary>
+    /// The one-line headline for an evaluation — the check run's title, and (TFND-309) the core of every
+    /// other kind's commit-status description, so a status on Forgejo and a check on GitHub say the same
+    /// thing about the same build.
+    /// </summary>
+    public static string Title(GateEvaluation gates) =>
+        Title(gates.Results.Where(r => r.Blocks).ToArray(), gates);
 
     private static string Title(IReadOnlyCollection<GateResult> blocking, GateEvaluation gates)
     {

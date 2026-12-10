@@ -88,6 +88,17 @@ public static class ApplicationServiceCollectionExtensions
         // unlocked. TryAdd, so a configured registration always wins.
         services.TryAddSingleton(new Risk.InstanceEnforcementPolicy(
             configLocked: false, Tamp.Findings.Domain.Values.EnforcementMode.Enforcing));
+        // TFND-310: the outbound advisory feeds and their offline import. The API host registers the
+        // options bound from the "Feeds" configuration section (Program.cs, before this call); any
+        // other host gets the defaults — the public URLs, every feed on. TryAdd, so the configured
+        // registration always wins.
+        services.TryAddSingleton(new Feeds.FeedOptions());
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddSingleton<Feeds.FeedReadingsCache>();
+        services.AddScoped<Feeds.FeedStatusService>();
+        services.AddScoped<Feeds.KevFeedSyncService>();
+        services.AddScoped<Feeds.MaliciousPackageFeedSyncService>();
+        services.AddHttpClient(Feeds.FeedHttp.ClientName);
         services.AddScoped<Projects.HierarchyService>();
         services.AddScoped<Explorer.FindingsExplorerQuery>();
         services.AddScoped<Explorer.DastExplorerQuery>();
@@ -157,6 +168,7 @@ public static class ApplicationServiceCollectionExtensions
         services.AddScoped<Projects.ProjectSettingsService>();
         services.AddScoped<SystemAdmin.SystemAdminService>();
         services.AddScoped<SystemAdmin.IdentityProviderService>();
+        services.AddScoped<SourceHosts.SourceHostService>();   // TFND-307 / ADR 0020: the source-host registry
         // Singleton: it owns a key ring, and building one per request would
         // re-read the key table on every provider save.
         services.AddSingleton<SystemAdmin.ProviderSecretProtector>();
@@ -165,16 +177,26 @@ public static class ApplicationServiceCollectionExtensions
         services.AddScoped<Ingest.IngestTokenService>();
         services.AddScoped<Ingest.CveReconciler>();
 
-        // TFND-23: the GitHub App client. A NAMED client with the API base
-        // address pinned here, so no call site can accidentally point the
-        // App's credentials at a different host.
+        // TFND-23: the GitHub App client. TFND-308 took the base address off
+        // it: the API root is now per source host (api.github.com for the
+        // built-in github.com, {web}/api/v3/ for an Enterprise Server), and the
+        // publisher builds every request as an absolute URI from the SAME host
+        // row that holds the App's key — which is what keeps one server's
+        // credentials from being sent to another.
         services.AddHttpClient<GitHub.GitHubCheckPublisher>(http =>
         {
-            http.BaseAddress = new Uri("https://api.github.com/");
             // GitHub is a dependency, not a partner: a slow response must not
             // hold an ingest open.
             http.Timeout = TimeSpan.FromSeconds(20);
         });
+
+        // TFND-309: commit statuses for Forgejo/Gitea, GitLab, Azure DevOps and Bitbucket Data Center,
+        // and the dispatcher the check queue calls to pick between them and the GitHub check run. Same
+        // shape as the GitHub client: no base address (every request is absolute, from the host row that
+        // holds the token), the same 20 s ceiling, and the platform's default handler — so a private CA
+        // is trusted through the container trust store, and there is no way to switch verification off.
+        services.AddHttpClient<WriteBack.CommitStatusService>(http => http.Timeout = TimeSpan.FromSeconds(20));
+        services.AddScoped<WriteBack.StatusPublishDispatcher>();
         services.AddScoped<Projects.ProjectKeyService>();
 
         // TFND-12: the agent surface.

@@ -66,7 +66,11 @@
 
         // KEV exposure.
         var kevGate = Gate(GateKeys.KevExposure);
-        tiles.Add(i.KevListedCves == 0
+        // TFND-310: "none exposed" against a KEV feed that is off, never synced or stale is nobody
+        // having checked — the gate says Unknown, and the tile must not say ✓.
+        tiles.Add(i.KevListedCves == 0 && i.KevFeed is { Current: false }
+            ? Make(EvidenceKeys.Kev, "KEV exposure", Missing, "KEV feed not current", kevGate)
+            : i.KevListedCves == 0
             ? Make(EvidenceKeys.Kev, "KEV exposure", Ok, "None exposed", kevGate)
             : Make(EvidenceKeys.Kev, "KEV exposure", ForGate(kevGate), $"{i.KevListedCves} KEV-listed CVE{Plural(i.KevListedCves)}", kevGate));
 

@@ -177,16 +177,30 @@ else
         @if (Current == TabKeys)
         {
             <Card>
-                <h2>GitHub repository</h2>
+                <h2>Source repository</h2>
                 <p class="field__help">
-                    When set, each ingest posts a check run to the scanned commit, so branch
-                    protection can block a merge on a failing gate. The instance also needs a GitHub
-                    App configured under System &gt; Authentication.
+                    Where this project's code lives. Findings links each flagged line to the file at the
+                    scanned commit there, and history rows to the change that fixed them. Findings never
+                    reads the repository — your browser opens the links — so a private or air-gapped
+                    server works. For a github.com repository, each ingest can also post a check run to
+                    the scanned commit, so branch protection can block a merge on a failing gate; that
+                    needs a GitHub App configured under System &gt; Authentication.
                 </p>
 
                 <TextField Label="Repository" Mono="true" @bind-Value="_repository"
                            Disabled="@(!_canManageKeys.Allowed)"
-                           Help="owner/name — not a URL. Blank means no checks are published for this project, which is the default: a commit sha says nothing about which repository it came from, and guessing would eventually post to somebody else's." />
+                           Help="Paste the repository's web address, e.g. https://github.com/owner/name. Its server must be registered under System > Source hosts. Blank means no links and no checks for this project, which is the default: a commit sha says nothing about which repository it came from, and guessing would eventually point at somebody else's." />
+
+                @if (_repoHost is { } mapped)
+                {
+                    <p class="field__help">
+                        On <strong>@mapped.HostName</strong> (@mapped.Kind) as <code class="mono">@mapped.RepoPath</code>
+                        @if (!mapped.HostEnabled)
+                        {
+                            <span> — that host is disabled, so no links are shown.</span>
+                        }
+                    </p>
+                }
 
                 @if (_repoError is not null)
                 {
@@ -730,6 +744,7 @@ else
 
     private string? _vdpPolicy, _vdpContact, _vdpForm, _vdpError;
     private string? _repository, _repoError;
+    private ProjectRepository? _repoHost;   // TFND-307: the resolved host and path, as saved
     private bool _repoSaved;
     private bool _vdpSaved;
     private VdpEffect _effect = VdpEffect.No;
@@ -765,7 +780,8 @@ else
             _canDelete = (await Me.AtAsync(ScopeTarget.Instance))?.Actors.Contains(Actor.Admin) == true
                 ? AuthorizationDecision.Allow()
                 : AuthorizationDecision.Deny("Deleting a project requires an administrator.");
-            _repository = await Settings.RepositoryAsync(_project.ProjectId);
+            _repoHost = await Settings.RepositoryAsync(_project.ProjectId);
+            _repository = _repoHost?.Url;
 
             (_reportEnabled, _reportKey) = await Settings.PublicReportAsync(_project.ProjectId);
 
@@ -884,6 +900,8 @@ else
         var result = await Settings.SaveRepositoryAsync(actor, Here, _project.ProjectId, _repository);
         if (!result.Success) { _repoError = result.Error; return; }
 
+        _repoHost = await Settings.RepositoryAsync(_project.ProjectId);
+        _repository = _repoHost?.Url;
         _repoSaved = true;
     }
 

@@ -66,6 +66,7 @@ public sealed class FindingsDbContext(DbContextOptions<FindingsDbContext> option
     public DbSet<AttestationSnapshot> AttestationSnapshots => Set<AttestationSnapshot>();
     public DbSet<PendingApproval> PendingApprovals => Set<PendingApproval>();
     public DbSet<IdentityProvider> IdentityProviders => Set<IdentityProvider>();
+    public DbSet<SourceHost> SourceHosts => Set<SourceHost>();   // TFND-307 / ADR 0020
     public DbSet<McpToken> McpTokens => Set<McpToken>();
 
     // tamp-EOProvenance (ADR 0011): the EO/memo mandate registry. DirectiveStatusChange
@@ -122,7 +123,10 @@ public sealed class FindingsDbContext(DbContextOptions<FindingsDbContext> option
         {
             e.HasKey(x => x.Id);
             e.Property(x => x.Name).HasMaxLength(256).IsRequired();
-            e.Property(x => x.GitHubRepository).HasMaxLength(256);
+            // TFND-307: the project's repository on a registered source host. Restrict, not SetNull:
+            // deleting a host must not silently unmap projects (the service refuses while any use it).
+            e.HasOne(x => x.SourceHost).WithMany().HasForeignKey(x => x.SourceHostId).OnDelete(DeleteBehavior.Restrict);
+            e.Property(x => x.RepoPath).HasMaxLength(256);
             e.HasOne(x => x.Client).WithMany(c => c.Projects).HasForeignKey(x => x.ClientId).OnDelete(DeleteBehavior.Cascade);
             e.HasIndex(x => new { x.ClientId, x.Name }).IsUnique();
             e.Property(x => x.BadgeKey).HasMaxLength(64);
@@ -294,9 +298,6 @@ public sealed class FindingsDbContext(DbContextOptions<FindingsDbContext> option
             e.Property(x => x.InstanceUrl).HasMaxLength(512);
             e.Property(x => x.SmtpHost).HasMaxLength(256);
             e.Property(x => x.SmtpFrom).HasMaxLength(256);
-            e.Property(x => x.GitHubAppId).HasMaxLength(32);
-            e.Property(x => x.GitHubAppPrivateKeyProtected).HasColumnType("text");
-            e.Property(x => x.GitHubCheckName).HasMaxLength(128);
             // Native text[]: the list is short, read whole, and never queried
             // by element, so a join table would be three tables of ceremony
             // for no gain.
@@ -400,11 +401,35 @@ public sealed class FindingsDbContext(DbContextOptions<FindingsDbContext> option
             e.Property(x => x.ClientId).HasMaxLength(512).IsRequired();
             e.Property(x => x.ProtectedClientSecret).HasColumnType("text");
             e.Property(x => x.Authority).HasMaxLength(512);
+            e.Property(x => x.GitHubBaseUrl).HasMaxLength(512);   // TFND-308
             e.Property(x => x.Scopes).HasMaxLength(512);
             // The scheme IS the identity. Two providers sharing one would make
             // /auth/login/{scheme} ambiguous and the second registration would
             // silently win.
             e.HasIndex(x => x.Scheme).IsUnique();
+        });
+
+        // TFND-307 (ADR 0020): the source-host registry. The web address is the identity — two rows
+        // for one server would make "which host does this pasted URL belong to" ambiguous.
+        b.Entity<SourceHost>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Name).HasMaxLength(128).IsRequired();
+            e.Property(x => x.Kind).HasConversion<string>().HasMaxLength(32);
+            e.Property(x => x.WebBaseUrl).HasMaxLength(512).IsRequired();
+            e.HasIndex(x => x.WebBaseUrl).IsUnique();
+            e.HasIndex(x => x.Name).IsUnique();
+            e.Property(x => x.RunnerRoots).HasColumnType("text[]");
+            e.Property(x => x.FileTemplate).HasMaxLength(1024);
+            e.Property(x => x.CommitTemplate).HasMaxLength(1024);
+            e.Property(x => x.CompareTemplate).HasMaxLength(1024);
+            // TFND-308: write-back, and the GitHub App that moved here from InstanceSettings.
+            e.Property(x => x.ApiBaseUrl).HasMaxLength(512);
+            e.Property(x => x.StatusName).HasMaxLength(128).IsRequired();
+            e.Property(x => x.GitHubAppId).HasMaxLength(32);
+            e.Property(x => x.GitHubAppPrivateKeyProtected).HasColumnType("text");
+            // TFND-309: the commit-status token, ciphertext only.
+            e.Property(x => x.StatusCredentialProtected).HasColumnType("text");
         });
 
         b.Entity<PendingApproval>(e =>

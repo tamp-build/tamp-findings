@@ -5,6 +5,8 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Tamp.Findings.Application.Ingest;
+using Tamp.Findings.Application.Risk;
+using Tamp.Findings.Domain.Entities;
 
 namespace Tamp.Findings.Integration.Tests;
 
@@ -93,6 +95,88 @@ public class BuildEvidenceIntegrationTests
         Assert.Equal("pass", full.GetProperty("builds")[0].GetProperty("qualityGate").GetProperty("status").GetString());
         // Nothing else was posted, so the other sections read as absent rather than empty-but-present.
         Assert.Equal(JsonValueKind.Null, full.GetProperty("builds")[0].GetProperty("coverage").ValueKind);
+    }
+
+    // ---- TFND-311: a quality-gate verdict with no stated source -------------------------------------------------
+
+    private async Task<QualityGateResult> StoredGateAsync(Guid projectId, string sha)
+    {
+        using var scope = _fx.Scope();
+        return await _fx.Db(scope).QualityGateResults.AsNoTracking()
+            .SingleAsync(r => r.ComponentVersion!.ProjectId == projectId && r.ComponentVersion.CommitSha == sha);
+    }
+
+    [SkippableTheory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("\t\n")]
+    public async Task A_verdict_without_a_source_is_accepted_and_stored_as_not_stated(string? source)
+    {
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
+        var w = await PageAWorld.SeedAsync(_fx);
+        var sha = NewSha();
+        var http = Http(await PageAIngest.MintTokenAsync(_fx, w.Project.Id, w.Admin.Id));
+
+        // Not rejected: every current satellite poster omits the source (TAM-305).
+        var post = await http.PostAsJsonAsync("/ingest/quality-gate",
+            new { client = w.Client.Name, project = w.Project.Name, version = "1.0.0", commitSha = sha, status = "fail", source });
+        Assert.Equal(HttpStatusCode.OK, post.StatusCode);
+        Assert.True((await post.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("blocks").GetBoolean(), "the verdict still gates");
+
+        Assert.Null((await StoredGateAsync(w.Project.Id, sha)).Source);
+        var gate = (await http.GetFromJsonAsync<JsonElement>($"/ingest/builds/{sha}")).GetProperty("builds")[0].GetProperty("qualityGate");
+        Assert.Equal("fail", gate.GetProperty("status").GetString());
+        Assert.Equal(JsonValueKind.Null, gate.GetProperty("source").ValueKind);
+    }
+
+    [SkippableFact]
+    public async Task A_stated_source_is_stored_and_read_back_verbatim()
+    {
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
+        var w = await PageAWorld.SeedAsync(_fx);
+        var sha = NewSha();
+        var http = Http(await PageAIngest.MintTokenAsync(_fx, w.Project.Id, w.Admin.Id));
+        const string source = "sonarcloud:tamp-build_tamp-findings";
+
+        var post = await http.PostAsJsonAsync("/ingest/quality-gate",
+            new { client = w.Client.Name, project = w.Project.Name, version = "1.0.0", commitSha = sha, status = "pass", source });
+        Assert.Equal(HttpStatusCode.OK, post.StatusCode);
+
+        Assert.Equal(source, (await StoredGateAsync(w.Project.Id, sha)).Source);
+        var gate = (await http.GetFromJsonAsync<JsonElement>($"/ingest/builds/{sha}")).GetProperty("builds")[0].GetProperty("qualityGate");
+        Assert.Equal(source, gate.GetProperty("source").GetString());
+    }
+
+    // Rows ingested before TFND-311 still hold "" — deliberately not backfilled, since writing a source in would be an
+    // attestation the producer never made. So the READ paths must normalise too: the API and the panel query both.
+    [SkippableFact]
+    public async Task A_blank_source_stored_before_normalisation_reads_back_as_null_everywhere()
+    {
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
+        var w = await PageAWorld.SeedAsync(_fx);
+        var sha = NewSha();
+        var http = Http(await PageAIngest.MintTokenAsync(_fx, w.Project.Id, w.Admin.Id));
+        await http.PostAsJsonAsync("/ingest/quality-gate",
+            new { client = w.Client.Name, project = w.Project.Name, version = "1.0.0", commitSha = sha, status = "pass", source = "sonarcloud" });
+        using (var scope = _fx.Scope())
+        {
+            var db = _fx.Db(scope);
+            var row = await db.QualityGateResults.SingleAsync(r => r.ComponentVersion!.ProjectId == w.Project.Id && r.ComponentVersion.CommitSha == sha);
+            row.Source = "";   // the legacy shape
+            await db.SaveChangesAsync();
+        }
+
+        var raw = await (await http.GetAsync($"/ingest/builds/{sha}")).Content.ReadAsStringAsync();
+        var gate = JsonDocument.Parse(raw).RootElement.GetProperty("builds")[0].GetProperty("qualityGate");
+        Assert.Equal(JsonValueKind.Null, gate.GetProperty("source").ValueKind);
+        Assert.DoesNotContain("\"source\":\"\"", raw);
+
+        using var readScope = _fx.Scope();
+        var overview = await readScope.ServiceProvider.GetRequiredService<CategoryFindingsQuery>()
+            .QualityOverviewAsync(w.Project.Id, sha);
+        Assert.Null(overview.Gate!.Source);
+        Assert.Equal("pass", overview.Gate.Status);
     }
 
     [SkippableFact]

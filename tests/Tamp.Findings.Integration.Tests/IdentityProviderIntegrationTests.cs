@@ -419,6 +419,111 @@ public class IdentityProviderIntegrationTests
         Assert.True(result.WasDenied);
     }
 
+    // ---- GitHub Enterprise Server (TFND-308) --------------------------------
+
+    private static ProviderDraft GitHub(string suffix, string? enterprise) => new(
+        IdentityProviderKind.GitHubOAuth, $"gh-{suffix}", "Corp GitHub", "gh-client", "gh-secret",
+        null, null, Enabled: true, RequireMfa: false, GitHubBaseUrl: enterprise);
+
+    [SkippableFact]
+    public async Task A_github_provider_can_sign_in_against_an_enterprise_server()
+    {
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
+        var world = await SeedAsync();
+        using var scope = _fx.Scope();
+        var providers = scope.ServiceProvider.GetRequiredService<IdentityProviderService>();
+        var db = _fx.Db(scope);
+
+        var saved = await providers.SaveAsync(world.Admin, null, GitHub(world.Suffix, " https://GHE.corp.test/ "));
+        Assert.True(saved.Success, saved.Error);
+
+        var row = (await providers.ListAsync()).Single(p => p.Scheme == $"gh-{world.Suffix}");
+        Assert.Equal("https://ghe.corp.test", row.GitHubBaseUrl);
+        var configured = (await providers.ConfigurationsAsync()).Single(p => p.Scheme == $"gh-{world.Suffix}");
+        Assert.Equal("https://ghe.corp.test", configured.GitHubBaseUrl);
+        Assert.False(configured.GitHub.IsGitHubCom);
+        Assert.Equal("https://ghe.corp.test/api/v3/user", configured.GitHub.UserEndpoint);
+
+        var audit = await db.AuditEntries.AsNoTracking()
+            .Where(a => a.SubjectId == saved.Value).Select(a => a.Detail).SingleAsync();
+        Assert.Contains("GitHub Enterprise Server https://ghe.corp.test", audit);
+
+        // Its users are counted per provider, not as github.com users.
+        db.Users.Add(new User { Login = $"ghe-user-{world.Suffix}", DisplayName = "g", ExternalScheme = $"gh-{world.Suffix}", ExternalSubject = "https://ghe.corp.test#1" });
+        await db.SaveChangesAsync();
+        Assert.Equal(1, (await providers.ListAsync()).Single(p => p.Scheme == $"gh-{world.Suffix}").UserCount);
+    }
+
+    [SkippableFact]
+    public async Task A_blank_enterprise_address_is_github_com_exactly_as_before()
+    {
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
+        var world = await SeedAsync();
+        using var scope = _fx.Scope();
+        var providers = scope.ServiceProvider.GetRequiredService<IdentityProviderService>();
+
+        Assert.True((await providers.SaveAsync(world.Admin, null, GitHub(world.Suffix, "  "))).Success);
+        var configured = (await providers.ConfigurationsAsync()).Single(p => p.Scheme == $"gh-{world.Suffix}");
+        Assert.Null(configured.GitHubBaseUrl);
+        Assert.Same(Tamp.Findings.Domain.SourceHosts.GitHubServer.GitHubCom, configured.GitHub);
+    }
+
+    [SkippableTheory]
+    [InlineData("http://ghe.corp.test", "https")]
+    [InlineData("https://github.com", "blank for github.com")]
+    [InlineData("https://api.github.com/", "blank for github.com")]
+    [InlineData("ghe.corp.test", "absolute")]
+    [InlineData("https://ghe.corp.test/?x=1", "query")]
+    public async Task A_bad_enterprise_address_is_refused(string address, string error)
+    {
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
+        var world = await SeedAsync();
+        using var scope = _fx.Scope();
+        var providers = scope.ServiceProvider.GetRequiredService<IdentityProviderService>();
+
+        var result = await providers.SaveAsync(world.Admin, null, GitHub(world.Suffix, address));
+        Assert.False(result.Success);
+        Assert.Contains(error, result.Error, StringComparison.Ordinal);
+    }
+
+    [SkippableFact]
+    public async Task An_enterprise_address_is_only_for_a_github_provider()
+    {
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
+        var world = await SeedAsync();
+        using var scope = _fx.Scope();
+        var providers = scope.ServiceProvider.GetRequiredService<IdentityProviderService>();
+
+        var result = await providers.SaveAsync(world.Admin, null, Oidc(world.Suffix) with { GitHubBaseUrl = "https://ghe.corp.test" });
+        Assert.Contains("GitHub OAuth provider", result.Error);
+    }
+
+    [SkippableFact]
+    public async Task A_github_providers_server_cannot_change_on_an_edit()
+    {
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
+        // Accounts are keyed on the server they came from: re-pointing a provider would lock out
+        // everyone behind it, so it is refused in every direction.
+        var world = await SeedAsync();
+        using var scope = _fx.Scope();
+        var providers = scope.ServiceProvider.GetRequiredService<IdentityProviderService>();
+
+        var dotcom = (await providers.SaveAsync(world.Admin, null, GitHub(world.Suffix, null))).Value;
+        Assert.Contains("server cannot change",
+            (await providers.SaveAsync(world.Admin, dotcom, GitHub(world.Suffix, "https://ghe.corp.test") with { ClientSecret = null })).Error);
+
+        var ghe = (await providers.SaveAsync(world.Admin, null, GitHub(world.Suffix + "e", "https://ghe-a.corp.test"))).Value;
+        Assert.Contains("server cannot change",
+            (await providers.SaveAsync(world.Admin, ghe, GitHub(world.Suffix + "e", "https://ghe-b.corp.test") with { ClientSecret = null })).Error);
+        Assert.Contains("server cannot change",
+            (await providers.SaveAsync(world.Admin, ghe, GitHub(world.Suffix + "e", null) with { ClientSecret = null })).Error);
+
+        // Same server, spelled differently, is the same server; other edits go through.
+        var renamed = await providers.SaveAsync(world.Admin, ghe,
+            GitHub(world.Suffix + "e", "https://GHE-A.corp.test/") with { ClientSecret = null, DisplayName = "Renamed" });
+        Assert.True(renamed.Success, renamed.Error);
+    }
+
     // ---- Sign-in policy -----------------------------------------------------
 
     [Theory]

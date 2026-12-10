@@ -20,7 +20,7 @@ public static class BuildRunIngestEndpoints
         app.MapPost("/ingest/build-run", IngestAsync)
            .WithName("IngestBuildRun")
            .WithIngestContract<BuildRunIngestResponse>(
-               "Ingest a tamp build run: POST Tamp's raw NDJSON event stream (the --events / TAMP_EVENTS file, unmodified; several runs may be concatenated into one body). The server keeps each run's outcome, timing and per-target results. A run is keyed by its tamp runId: posting the same runId again replaces that run, a new runId adds one, so re-runs of a commit build up a history. A stream with no build.finished is stored as 'incomplete', never as success. Hierarchy comes from the query string (client, project, version required; commitSha, branch, buildId, pullRequestRef, flavor optional). Optional ciRunUrl links the run(s) in this body to the CI run that produced them: an absolute https URL of at most 512 characters with no whitespace, otherwise 400. A re-post of a runId replaces the whole run, its ciRunUrl included: re-posting without one clears it. Requires Authorization: Bearer cli_… or prj_… ingest token.")
+               "Ingest a tamp build run: POST Tamp's raw NDJSON event stream (the --events / TAMP_EVENTS file, unmodified; several runs may be concatenated into one body). The server keeps each run's outcome, timing and per-target results. A run is keyed by its tamp runId: posting the same runId again replaces that run, a new runId adds one, so re-runs of a commit build up a history. A stream with no build.finished is stored as 'incomplete', never as success. Hierarchy comes from the query string (client, project, version required; commitSha, branch, buildId, pullRequestRef, flavor optional). Optional ciRunUrl links the run(s) in this body to the CI run that produced them: an absolute https URL (or http, when its origin is a source host registered and enabled on this instance) of at most 512 characters with no whitespace, otherwise 400. A re-post of a runId replaces the whole run, its ciRunUrl included: re-posting without one clears it. Requires Authorization: Bearer cli_… or prj_… ingest token.")
            .Accepts<string>("application/x-ndjson", "application/jsonl", "text/plain", "application/octet-stream")
            .AllowAnonymous()
            .AddEndpointFilter<IngestAuthFilter>();
@@ -38,7 +38,8 @@ public static class BuildRunIngestEndpoints
         if (string.IsNullOrWhiteSpace(project)) return Results.BadRequest("project required (query string)");
         if (string.IsNullOrWhiteSpace(version)) return Results.BadRequest("version required (query string)");
         // TFND-297: checked before anything is read or stored, so a refused URL stores nothing.
-        if (CiRunUrlValidator.Validate(ciRunUrl) is { } urlErr) return Results.BadRequest(urlErr);
+        // TFND-307: plain http only to an enabled registered source host's origin.
+        if (await CiRunUrlValidator.ValidateAsync(ciRunUrl, db, ct) is { } urlErr) return Results.BadRequest(urlErr);
 
         string text;
         try { text = await ReadBodyAsync(ctx.Request.Body, ct); }

@@ -202,8 +202,11 @@ public static class SystemPanels
     /// <summary>The paid-component registry (TFND-8 / F7.2).</summary>
     public const string PaidComponents = "paid-components";
 
+    /// <summary>The source-host registry (TFND-307 / ADR 0020).</summary>
+    public const string SourceHosts = "source-hosts";
+
     public static readonly IReadOnlyList<string> All =
-        [Users, Authentication, Scanners, PaidComponents, Settings, Audit];
+        [Users, Authentication, Scanners, PaidComponents, SourceHosts, Settings, Audit];
 
     public static bool IsValid(string? panel) => panel is not null && All.Contains(panel);
 }

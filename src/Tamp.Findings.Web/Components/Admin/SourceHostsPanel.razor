@@ -1,0 +1,422 @@
+@* The source-host registry (TFND-307, ADR 0020), as a System admin panel.
+
+   Its own component so SystemAdmin.razor gains only a tab and one line — other panels are being
+   added there in parallel (TFND-310). It loads its own data in its own DI scope, per the Blazor
+   Server DbContext rule (TFND-243): never the circuit-shared context.
+
+   Nothing here contacts a host. There is no "test connection" button on purpose: findings never
+   reads from source control, so a reachability check would be the first outbound call the design
+   says does not exist, and its answer would be about this server's network, not the viewer's.
+
+   TFND-308: the GitHub App that posts check runs moved here from System > Instance settings. An App
+   belongs to one GitHub server, so github.com and each GitHub Enterprise Server carry their own App
+   id, private key, check name and on/off switch, beside the API address the checks go to. The key is
+   write-only: the field is never populated, and the row only says whether one is stored.
+
+   TFND-309: Forgejo/Gitea, GitLab, Azure DevOps and Bitbucket Data Center hosts get the same section for
+   a plain commit status: API address, a write-only status token, the status name and the switch. The
+   help under the token field names the scope that kind's token needs (docs/OPERATIONS.md has the steps). *@
+@using Microsoft.Extensions.DependencyInjection
+@using Tamp.Findings.Application.SourceHosts
+@using Tamp.Findings.Domain.SourceHosts
+@inject IServiceScopeFactory Scopes
+@inject CurrentUser Me
+
+<Card Padded="false">
+    <div class="card-body row row--between">
+        <div>
+            <h2>Source hosts</h2>
+            <p class="field__help">
+                The source-control servers this instance links to. A project's repository must be on one
+                of them. Findings never reads from these servers — code on a finding comes from the
+                build — so a private or air-gapped server works: links open in the viewer's browser.
+                This list is also the outbound allowlist: findings links only to enabled hosts here, and
+                a CI run link may use plain http only to one of them.
+            </p>
+        </div>
+        <Button Variant="Button.ButtonVariant.Primary"
+                Disabled="@(!_can.Allowed)" DisabledReason="@_can.Reason"
+                OnClick="StartAdd">Add a host</Button>
+    </div>
+
+    @if (_loadError is not null)
+    {
+        <div class="card-body"><p style="color: var(--color-critical)">Could not load the source hosts. @_loadError</p></div>
+    }
+
+    <ScrollBox Label="Source hosts">
+        <table class="table table--rows">
+            <thead>
+                <tr>
+                    <th>Name</th><th>Kind</th><th>Web address</th><th>Runner roots</th>
+                    <th>Checks / status</th><th class="align-end">Projects</th><th>State</th><th></th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var h in _hosts)
+                {
+                    <tr class="@(h.Enabled ? null : "is-retired")">
+                        <td>@h.Name</td>
+                        <td>@KindLabel(h.Kind)</td>
+                        <td class="mono">@h.WebBaseUrl</td>
+                        <td class="mono">
+                            @if (h.RunnerRoots.Count == 0) { <span class="muted">none</span> }
+                            @foreach (var r in h.RunnerRoots) { <div>@r</div> }
+                        </td>
+                        <td>
+                            @if (SourceHostApi.PublishesCommitStatus(h.Kind))
+                            {
+                                if (h.StatusEnabled)
+                                {
+                                    <div>on, as <span class="mono">@h.StatusName</span></div>
+                                    <div class="mono muted" style="font-size: var(--text-secondary)">status → @h.ApiBaseUrl</div>
+                                }
+                                else
+                                {
+                                    <span class="muted">off@(h.HasStatusToken ? " (token stored)" : "")</span>
+                                }
+                            }
+                            else if (!SourceHostApi.PublishesGitHubChecks(h.Kind))
+                            {
+                                <span class="muted">—</span>
+                            }
+                            else if (h.StatusEnabled)
+                            {
+                                <div>on, as <span class="mono">@h.StatusName</span></div>
+                                <div class="mono muted" style="font-size: var(--text-secondary)">App @h.GitHubAppId → @h.ApiBaseUrl</div>
+                            }
+                            else
+                            {
+                                <span class="muted">off@(h.GitHubAppId is null ? "" : $" (App {h.GitHubAppId} configured)")</span>
+                            }
+                        </td>
+                        <td class="num align-end">@h.ProjectCount</td>
+                        <td>
+                            @if (!h.Enabled)
+                            {
+                                <Chip Label="DISABLED" Tone="var(--color-neutral-500)" Style="Chip.ChipStyle.Outlined" />
+                            }
+                            else if (h.IsBuiltIn)
+                            {
+                                <Chip Label="BUILT IN" Tone="var(--color-accent)" Style="Chip.ChipStyle.Outlined" />
+                            }
+                            else
+                            {
+                                <Chip Label="ADDED HERE" Tone="var(--color-pass)" Style="Chip.ChipStyle.Outlined" />
+                            }
+                        </td>
+                        <td>
+                            <Button Variant="Button.ButtonVariant.Text"
+                                    Disabled="@(!_can.Allowed)" DisabledReason="@_can.Reason"
+                                    OnClick="() => StartEdit(h)">edit</Button>
+                            @if (!h.IsBuiltIn)
+                            {
+                                <Button Variant="Button.ButtonVariant.Text"
+                                        Disabled="@(!_can.Allowed)" DisabledReason="@_can.Reason"
+                                        OnClick="() => Delete(h)">delete</Button>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </ScrollBox>
+
+    @if (_listError is not null)
+    {
+        <div class="card-body"><p style="color: var(--color-critical)">@_listError</p></div>
+    }
+</Card>
+
+<Dialog Open="_editing" OpenChanged="v => _editing = v"
+        Title="@(_editId is null ? "Add source host" : "Edit source host")" Width="760">
+    <ChildContent>
+        <div class="field">
+            <span class="field__label">Kind</span>
+            <div class="row" style="gap: var(--space-2); flex-wrap: wrap">
+                @foreach (var kind in Enum.GetValues<SourceHostKind>())
+                {
+                    @* The GitHub kind is github.com itself, which is built in. *@
+                    if (kind == SourceHostKind.GitHub && _draftKind != SourceHostKind.GitHub) continue;
+                    var k = kind;
+                    <span @onclick="() => SetKind(k)" style="cursor: pointer">
+                        <Chip Label="@KindLabel(k)" Tone="var(--color-accent)"
+                              Style="@(_draftKind == k ? Chip.ChipStyle.Solid : Chip.ChipStyle.Outlined)" />
+                    </span>
+                }
+            </div>
+            <span class="field__help">
+                Decides how links are spelled. Gitea is the Forgejo kind. For a server none of these
+                fits — or one whose links these get wrong — choose Generic and supply templates.
+            </span>
+        </div>
+
+        <TextField Label="Name" @bind-Value="_draftName" Disabled="@_builtIn"
+                   Help="What project settings show, e.g. &quot;Lab Forgejo&quot;." />
+        <TextField Label="Web address" Mono="true" @bind-Value="_draftBase" Disabled="@_builtIn"
+                   Help="The server's browser root, e.g. https://git.example.com — or https://server/tfs for Azure DevOps Server. http is accepted for a server only reachable inside your network." />
+        <CheckField Label="Enabled" @bind-Checked="_draftEnabled" />
+
+        <TextField Label="Runner roots" Mono="true" Multiline="true" Rows="3" @bind-Value="_draftRoots"
+                   Help="One per line. Where your CI checks the repository out, so an absolute path from a scanner can be linked: * is any one directory, {repo} is the project's repository path. A new host starts with its kind's defaults." />
+
+        @if (_draftKind == SourceHostKind.Generic)
+        {
+            <TextField Label="File template" Mono="true" @bind-Value="_draftFile"
+                       Help="Required. Placeholders: {repo} {sha} {path} {line} {endLine}, e.g. https://git.example.com/{repo}/blob/{sha}/{path}#L{line}" />
+            <TextField Label="Commit template" Mono="true" @bind-Value="_draftCommit"
+                       Help="Optional. Placeholders: {repo} {sha}." />
+            <TextField Label="Compare template" Mono="true" @bind-Value="_draftCompare"
+                       Help="Optional. Placeholders: {repo} {from} {to}. Every template must stay on this host's address." />
+        }
+
+        @if (SourceHostApi.PublishesGitHubChecks(_draftKind))
+        {
+            <div class="field">
+                <span class="field__label">Check runs (GitHub App)</span>
+                <span class="field__help">
+                    Writes a check run back to the commit each ingest scans, so branch protection can block
+                    a merge on a failing gate. Findings acts as ITSELF here, through a GitHub App installed
+                    on this server — a different identity from the sign-in providers, with a different
+                    credential. Write-only: findings posts the check and reads nothing.
+                </span>
+            </div>
+
+            @if (_draftKind == SourceHostKind.GitHub)
+            {
+                <p class="field__help mono">API address: @SourceHostApi.GitHubComApiBase</p>
+            }
+            else
+            {
+                <TextField Label="API address" Mono="true" @bind-Value="_draftApi"
+                           Help="Where the checks are posted. Blank = the web address + /api/v3/, which is where GitHub Enterprise Server serves its REST API. Change it only for an unusual proxy." />
+            }
+
+            <TextField Label="App id" Mono="true" @bind-Value="_draftAppId"
+                       Help="The numeric id from the App's settings page on this server. Public — it is in the App's own URL." />
+            <TextField Label="App private key (PEM)" Multiline="true" Rows="3" Mono="true" @bind-Value="_draftAppKey"
+                       Help="@KeyHelp" />
+            <TextField Label="Check name" Mono="true" @bind-Value="_draftStatusName"
+                       Help="What the check is called on the commit. Branch protection rules are written against this name." />
+            <CheckField Label="Publish check runs" @bind-Checked="_draftStatusEnabled" />
+            <p class="field__help">
+                Separate from having credentials, so an operator rotating a key or chasing a noisy check can
+                stop publishing without destroying the configuration. A project only gets checks once its
+                repository on this host is set on its own settings.
+            </p>
+        }
+
+        @if (SourceHostApi.PublishesCommitStatus(_draftKind))
+        {
+            <div class="field">
+                <span class="field__label">Commit status</span>
+                <span class="field__help">
+                    Writes a status — pass or fail, one line, and a link to the build here — to the commit
+                    each ingest scans, so a merge check can block on a failing gate. Write-only: findings
+                    posts the status with the token below and reads nothing from this server.
+                </span>
+            </div>
+            <TextField Label="API address" Mono="true" @bind-Value="_draftApi"
+                       Help="@ApiHelp" />
+            <TextField Label="Status token" Mono="true" Type="password" @bind-Value="_draftToken"
+                       Help="@TokenHelp" />
+            @if (_hasToken)
+            {
+                <CheckField Label="Remove the stored token" @bind-Checked="_draftClearToken" />
+            }
+            <TextField Label="Status name" Mono="true" @bind-Value="_draftStatusName"
+                       Help="What the status is called on the commit. Branch protection and merge checks are written against this name." />
+            <CheckField Label="Publish commit statuses" @bind-Checked="_draftStatusEnabled" />
+            <p class="field__help">
+                Separate from the token, so an operator rotating it or chasing a noisy status can stop
+                publishing without destroying the configuration. A project only gets statuses once its
+                repository on this host is set on its own settings. A server behind a private CA is
+                trusted through the container's trust store; there is no option to skip verification.
+            </p>
+        }
+
+        @if (_draftError is not null)
+        {
+            <p style="color: var(--color-critical)">@_draftError</p>
+        }
+    </ChildContent>
+    <Footer>
+        <Button Variant="Button.ButtonVariant.Primary" OnClick="Save">Save host</Button>
+        <Button OnClick="() => _editing = false">Cancel</Button>
+        <span class="field__help">Writes an access-class audit entry.</span>
+    </Footer>
+</Dialog>
+
+@code {
+    private IReadOnlyList<SourceHostRow> _hosts = [];
+    private AuthorizationDecision _can = AuthorizationDecision.Deny("Loading…");
+    private string? _loadError, _listError;
+
+    private bool _editing, _builtIn, _draftEnabled = true;
+    private Guid? _editId;
+    private SourceHostKind _draftKind = SourceHostKind.Forgejo;
+    private string? _draftName, _draftBase, _draftRoots, _draftFile, _draftCommit, _draftCompare, _draftError;
+
+    // TFND-308: write-back. _loadedApi is what the row held, so an untouched field is sent as "unchanged"
+    // and the service can keep following the web address while it is still the derived default.
+    private string? _draftApi, _loadedApi, _draftAppId, _draftAppKey, _draftStatusName;
+    private bool _draftStatusEnabled, _hasKey;
+
+    // TFND-309: the commit-status token. Write-only, like the App key: never populated.
+    private string? _draftToken;
+    private bool _hasToken, _draftClearToken;
+
+    private string TokenHelp => (_hasToken
+            ? "A token is stored. Leave blank to keep it; paste a new one to rotate. "
+            : "Encrypted at rest and never shown again. ")
+        + TokenScope(_draftKind);
+
+    // The least a token needs on each kind; docs/OPERATIONS.md has the steps and the sources.
+    internal static string TokenScope(SourceHostKind kind) => kind switch
+    {
+        SourceHostKind.Forgejo => "A Forgejo/Gitea access token with the write:repository scope, from an account with write access to the repositories.",
+        SourceHostKind.GitLab => "A GitLab project, group or personal access token with the api scope and at least the Developer role.",
+        SourceHostKind.AzureDevOps => "An Azure DevOps personal access token with the Code (status) scope.",
+        SourceHostKind.BitbucketDataCenter => "A Bitbucket Data Center HTTP access token with repository read permission.",
+        _ => "",
+    };
+
+    private string ApiHelp => _draftKind switch
+    {
+        SourceHostKind.Forgejo => "Where statuses are posted. Blank = the web address + /api/v1/.",
+        SourceHostKind.GitLab => "Where statuses are posted. Blank = the web address + /api/v4/.",
+        SourceHostKind.AzureDevOps => "Where statuses are posted. Blank = the web address itself: the collection is the first part of each repository path.",
+        SourceHostKind.BitbucketDataCenter => "Where statuses are posted. Blank = the web address + /rest/.",
+        _ => "",
+    };
+
+    private string KeyHelp => _hasKey
+        ? "A key is stored. Leave blank to keep it; paste a new one to rotate."
+        : "The .pem GitHub generated when the App was created. Encrypted at rest and never shown again.";
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Instance administrators only, like every registry on this screen.
+        _can = await Me.CanAsync(Capability.AssignRoles, ScopeTarget.Instance);
+        await Reload();
+    }
+
+    private async Task Reload()
+    {
+        try
+        {
+            using var scope = Scopes.CreateScope();
+            _hosts = await scope.ServiceProvider.GetRequiredService<SourceHostService>().ListAsync();
+            _loadError = null;
+        }
+        catch (Exception ex)
+        {
+            _loadError = ex.GetType().Name;
+        }
+    }
+
+    internal static string KindLabel(SourceHostKind k) => k switch
+    {
+        SourceHostKind.GitHub => "GitHub (github.com)",
+        SourceHostKind.GitHubEnterprise => "GitHub Enterprise Server",
+        SourceHostKind.Forgejo => "Forgejo / Gitea",
+        SourceHostKind.GitLab => "GitLab",
+        SourceHostKind.AzureDevOps => "Azure DevOps",
+        SourceHostKind.BitbucketDataCenter => "Bitbucket Data Center",
+        _ => "Generic (templates)",
+    };
+
+    private void StartAdd()
+    {
+        _editId = null;
+        _builtIn = false;
+        _draftKind = SourceHostKind.Forgejo;
+        _draftName = _draftBase = _draftFile = _draftCommit = _draftCompare = _draftError = null;
+        _draftEnabled = true;
+        _draftRoots = string.Join('\n', RunnerRoots.Defaults(_draftKind));
+        _draftApi = _loadedApi = _draftAppId = _draftAppKey = null;
+        _draftStatusName = Tamp.Findings.Domain.Entities.SourceHost.DefaultStatusName;
+        _draftStatusEnabled = _hasKey = false;
+        _draftToken = null;
+        _hasToken = _draftClearToken = false;
+        _editing = true;
+    }
+
+    private void StartEdit(SourceHostRow h)
+    {
+        _editId = h.Id;
+        _builtIn = h.IsBuiltIn;
+        _draftKind = h.Kind;
+        _draftName = h.Name;
+        _draftBase = h.WebBaseUrl;
+        _draftEnabled = h.Enabled;
+        _draftRoots = string.Join('\n', h.RunnerRoots);
+        _draftFile = h.FileTemplate;
+        _draftCommit = h.CommitTemplate;
+        _draftCompare = h.CompareTemplate;
+        _draftApi = _loadedApi = h.ApiBaseUrl;
+        _draftAppId = h.GitHubAppId;
+        // Never populated. A field that is sometimes the real key and sometimes a placeholder is how
+        // one gets logged.
+        _draftAppKey = null;
+        _hasKey = h.HasGitHubAppKey;
+        _draftStatusName = h.StatusName;
+        _draftStatusEnabled = h.StatusEnabled;
+        _draftToken = null;
+        _hasToken = h.HasStatusToken;
+        _draftClearToken = false;
+        _draftError = null;
+        _editing = true;
+    }
+
+    private void SetKind(SourceHostKind kind)
+    {
+        if (_builtIn) return;
+        // A new host follows its kind's default roots until someone edits them.
+        if (_editId is null && _draftRoots == string.Join('\n', RunnerRoots.Defaults(_draftKind)))
+            _draftRoots = string.Join('\n', RunnerRoots.Defaults(kind));
+        _draftKind = kind;
+    }
+
+    private async Task Save()
+    {
+        _draftError = null;
+        var actor = await Me.AtAsync(ScopeTarget.Instance);
+        if (actor is null) { _draftError = "You are not signed in."; return; }
+
+        var roots = (_draftRoots ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var github = SourceHostApi.PublishesGitHubChecks(_draftKind);
+        var status = SourceHostApi.PublishesCommitStatus(_draftKind);
+        var draft = new SourceHostDraft(_draftName ?? "", _draftKind, _draftBase ?? "", _draftEnabled, roots,
+            _draftKind == SourceHostKind.Generic ? _draftFile : null,
+            _draftKind == SourceHostKind.Generic ? _draftCommit : null,
+            _draftKind == SourceHostKind.Generic ? _draftCompare : null,
+            ApiBaseUrl: _draftKind == SourceHostKind.GitHub || _draftApi == _loadedApi ? null : _draftApi ?? "",
+            StatusEnabled: github || status ? _draftStatusEnabled : null,
+            StatusName: github || status ? _draftStatusName ?? "" : null,
+            GitHubAppId: github ? _draftAppId ?? "" : null,
+            GitHubAppPrivateKey: github ? _draftAppKey : null,
+            StatusToken: status ? _draftToken : null,
+            ClearStatusToken: status && _hasToken && _draftClearToken);
+
+        using var scope = Scopes.CreateScope();
+        var result = await scope.ServiceProvider.GetRequiredService<SourceHostService>().SaveAsync(actor, _editId, draft);
+        if (!result.Success) { _draftError = result.Error; return; }
+
+        _editing = false;
+        _draftAppKey = _draftToken = null;
+        await Reload();
+    }
+
+    private async Task Delete(SourceHostRow h)
+    {
+        _listError = null;
+        var actor = await Me.AtAsync(ScopeTarget.Instance);
+        if (actor is null) { _listError = "You are not signed in."; return; }
+
+        using var scope = Scopes.CreateScope();
+        var result = await scope.ServiceProvider.GetRequiredService<SourceHostService>().DeleteAsync(actor, h.Id);
+        if (!result.Success) { _listError = result.Error; return; }
+        await Reload();
+    }
+}

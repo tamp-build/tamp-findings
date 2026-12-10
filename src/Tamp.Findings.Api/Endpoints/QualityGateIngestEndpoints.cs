@@ -61,7 +61,9 @@ public static class QualityGateIngestEndpoints
         existing.ConditionsJson = req.Conditions is { Count: > 0 } ? JsonSerializer.Serialize(req.Conditions) : null;
         existing.MeasuresJson = req.Measures is { } m ? m.GetRawText() : null;
         existing.AnalysisId = req.AnalysisId;
-        existing.Source = req.Source;
+        // TFND-311: a blank source is stored as null — "not stated" — never as "". The post is
+        // still accepted without one: every current satellite poster omits it (TAM-305).
+        existing.Source = QualityGateResult.StatedSource(req.Source);
         existing.ObservedAt = req.ObservedAt ?? DateTimeOffset.UtcNow;
         existing.IngestedAt = DateTimeOffset.UtcNow;
 

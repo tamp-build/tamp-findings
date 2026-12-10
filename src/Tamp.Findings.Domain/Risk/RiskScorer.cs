@@ -125,7 +125,28 @@ public sealed record RiskInputs(
     // build, by start time, falling back to upload time). Null or empty = no run was posted,
     // which the buildRunSucceeded gate reads as Unknown. The scorer ignores it — whether the
     // build finished is a release decision, not a risk magnitude.
-    IReadOnlyList<BuildRunOutcome>? BuildRuns = null);
+    IReadOnlyList<BuildRunOutcome>? BuildRuns = null,
+    // TFND-310: whether the advisory feeds the kevExposure and unauthorizedComponent gates match
+    // against are CURRENT on this instance. A feed that is turned off, has never synced (or been
+    // imported), or is older than its configured limit leaves "0 matches" meaning nothing was
+    // checked, so those gates read Unknown rather than Pass. A match is still a Fail either way.
+    //
+    // Null means the caller did not say, and is treated as current: RiskInputs is a pure value
+    // built in many places (tests, the component gallery), and the one production builder
+    // (RiskInputsBuilder) always supplies both — an integration test holds it to that.
+    // The scorer ignores both.
+    FeedReading? KevFeed = null,
+    FeedReading? MaliciousPackageFeed = null);
+
+/// <summary>
+/// The state of one advisory feed as a gate needs it (TFND-310). <paramref name="Reason"/> is a short,
+/// host-free phrase ("the KEV feed has never synced or been imported") — it is rendered into gate
+/// verdicts, which the public report shows verbatim, so it must never carry a mirror URL.
+/// </summary>
+public sealed record FeedReading(bool Current, string Reason)
+{
+    public static readonly FeedReading Ok = new(true, "current");
+}
 
 /// <summary>
 /// The outcome of one build's latest tamp build run (TFND-293), as the buildRunSucceeded gate

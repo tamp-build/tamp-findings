@@ -225,8 +225,19 @@ public static class AuditActions
     public const string TokenCreated = "token.created";
     public const string TokenRevoked = "token.revoked";
     public const string ProviderChanged = "auth_provider.changed";
+    // The source-host registry (TFND-307, ADR 0020): the outbound allowlist.
+    public const string SourceHostAdded = "source_host.added";
+    public const string SourceHostUpdated = "source_host.updated";
+    public const string SourceHostRemoved = "source_host.removed";
+    // Where a project's source lives — and where findings may write about it. Replaces
+    // "project.github_repository_changed" (TFND-23) for new entries; old entries keep their name.
+    public const string ProjectSourceRepositoryChanged = "project.source_repository_changed";
 
     // Other.
+    // TFND-309: a commit status written to a Forgejo, GitLab, Azure DevOps or Bitbucket Data Center host,
+    // or the attempt that failed. Something leaving the building, like "github.check_published".
+    public const string CommitStatusPublished = "commit_status.published";
+    public const string CommitStatusFailed = "commit_status.failed";
     public const string AttestationExported = "attestation.exported";
     public const string AttestationSigned = "attestation.signed";
 

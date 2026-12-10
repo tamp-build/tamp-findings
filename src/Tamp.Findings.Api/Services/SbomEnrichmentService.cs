@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Tamp.Findings.Application.Feeds;
 using Tamp.Findings.Data;
 
 namespace Tamp.Findings.Api.Services;
@@ -18,19 +19,34 @@ namespace Tamp.Findings.Api.Services;
 // Per-call HTTP concurrency is bounded so the public registries aren't
 // hammered. Failures are logged and counted but don't fail the batch —
 // individual transient errors are the norm at this scale.
+//
+// TFND-310 (air-gap): every registry URL comes from configuration
+// (Feeds:Enrichment:*), so an instance can point at an internal NuGet or npm
+// mirror, leave one ecosystem's URL empty to skip it, or turn enrichment off.
+// No gate reads what this fills, so off only means more unknown licences and
+// no "outdated" signal — never a gate that passes on missing data.
 public sealed class SbomEnrichmentService(
     FindingsDbContext db,
     IHttpClientFactory httpFactory,
+    FeedOptions feeds,
     ILogger<SbomEnrichmentService> log)
 {
-    public sealed record Result(int Checked, int Updated, int Cleared, int Skipped, int Errors, int LicensesFilled);
+    public sealed record Result(int Checked, int Updated, int Cleared, int Skipped, int Errors, int LicensesFilled, bool Disabled = false);
+
+    private RegistryEnrichmentOptions Options => feeds.Enrichment;
 
     // Internal envelope so each lookup can return up to three signals.
     private sealed record Lookup(string? Latest, DateTimeOffset? LatestAt, string? License);
 
     public async Task<Result> EnrichAsync(Guid? snapshotId, CancellationToken ct)
     {
-        var http = httpFactory.CreateClient("registries");
+        if (!Options.Enabled)
+        {
+            var count = await (snapshotId is { } sid ? db.SbomComponents.CountAsync(c => c.SbomSnapshotId == sid, ct) : db.SbomComponents.CountAsync(ct));
+            return new Result(0, 0, 0, count, 0, 0, Disabled: true);
+        }
+
+        var http = httpFactory.CreateClient(FeedHttp.ClientName);
         http.Timeout = TimeSpan.FromSeconds(8);
         http.DefaultRequestHeaders.UserAgent.ParseAdd("tamp.findings/0.1 (+local)");
 
@@ -52,7 +68,7 @@ public sealed class SbomEnrichmentService(
             try
             {
                 var ecosystem = GetEcosystem(c.Purl);
-                if (ecosystem is null)
+                if (ecosystem is null || !Configured(ecosystem))
                 {
                     Interlocked.Increment(ref skipped);
                     return;
@@ -114,6 +130,16 @@ public sealed class SbomEnrichmentService(
 
     // ----- ecosystem detection ------------------------------------------------
 
+    // An ecosystem whose registry URL is left empty is skipped, the same as one we have no lookup for.
+    private bool Configured(string ecosystem) => ecosystem switch
+    {
+        "nuget" => !string.IsNullOrWhiteSpace(Options.NuGetSearchUrl),
+        "npm" => !string.IsNullOrWhiteSpace(Options.NpmRegistryUrl),
+        _ => false,
+    };
+
+    private static string Root(string url) => url.Trim().TrimEnd('/');
+
     private static string? GetEcosystem(string purl)
     {
         if (purl.StartsWith("pkg:nuget/", StringComparison.Ordinal)) return "nuget";
@@ -151,7 +177,7 @@ public sealed class SbomEnrichmentService(
         // azuresearch returns both the latest stable version AND the
         // license info in one call — cheaper than flatcontainer + a
         // second registration5-semver1 round-trip for license.
-        var url = $"https://azuresearch-usnc.nuget.org/query?q=PackageId:{Uri.EscapeDataString(name)}&take=1&semVerLevel=2.0.0";
+        var url = $"{Root(Options.NuGetSearchUrl!)}?q=PackageId:{Uri.EscapeDataString(name)}&take=1&semVerLevel=2.0.0";
         using var resp = await http.GetAsync(url, ct);
         if (!resp.IsSuccessStatusCode) return null;
         using var stream = await resp.Content.ReadAsStreamAsync(ct);
@@ -186,20 +212,21 @@ public sealed class SbomEnrichmentService(
         // a known latest version.
         if (license is null && latest is not null)
         {
-            license = await TryFetchNuGetLicenseFromCatalogAsync(http, name, latest, ct);
+            license = await TryFetchNuGetLicenseFromCatalogAsync(http, Options.NuGetRegistrationUrl, name, latest, ct);
         }
 
-        DateTimeOffset? releasedAt = latest is null ? null : await TryFetchNuGetPublishedAsync(http, name, latest, ct);
+        DateTimeOffset? releasedAt = latest is null ? null : await TryFetchNuGetPublishedAsync(http, Options.NuGetRegistrationUrl, name, latest, ct);
         return new Lookup(latest, releasedAt, license);
     }
 
     // The registration leaf carries `published`; nuget uses 1900-01-01 for unlisted packages, which says nothing about age.
     private static async Task<DateTimeOffset?> TryFetchNuGetPublishedAsync(
-        HttpClient http, string name, string version, CancellationToken ct)
+        HttpClient http, string? registrationUrl, string name, string version, CancellationToken ct)
     {
+        if (string.IsNullOrWhiteSpace(registrationUrl)) return null;
         try
         {
-            var regUrl = $"https://api.nuget.org/v3/registration5-semver1/{name.ToLowerInvariant()}/{version.ToLowerInvariant()}.json";
+            var regUrl = $"{Root(registrationUrl)}/{name.ToLowerInvariant()}/{version.ToLowerInvariant()}.json";
             using var resp = await http.GetAsync(regUrl, ct);
             if (!resp.IsSuccessStatusCode) return null;
             using var stream = await resp.Content.ReadAsStreamAsync(ct);
@@ -215,12 +242,13 @@ public sealed class SbomEnrichmentService(
         }
     }
 
-    private async Task<string?> TryFetchNuGetLicenseFromCatalogAsync(
-        HttpClient http, string name, string version, CancellationToken ct)
+    private static async Task<string?> TryFetchNuGetLicenseFromCatalogAsync(
+        HttpClient http, string? registrationUrl, string name, string version, CancellationToken ct)
     {
+        if (string.IsNullOrWhiteSpace(registrationUrl)) return null;
         try
         {
-            var regUrl = $"https://api.nuget.org/v3/registration5-semver1/{name.ToLowerInvariant()}/{version.ToLowerInvariant()}.json";
+            var regUrl = $"{Root(registrationUrl)}/{name.ToLowerInvariant()}/{version.ToLowerInvariant()}.json";
             using var regResp = await http.GetAsync(regUrl, ct);
             if (!regResp.IsSuccessStatusCode) return null;
             using var regStream = await regResp.Content.ReadAsStreamAsync(ct);
@@ -271,7 +299,7 @@ public sealed class SbomEnrichmentService(
             ? name.Replace("@", "%40").Replace("/", "%2F")
             : Uri.EscapeDataString(name);
 
-        var url = $"https://registry.npmjs.org/{encoded}";
+        var url = $"{Root(Options.NpmRegistryUrl!)}/{encoded}";
         using var resp = await http.GetAsync(url, ct);
         if (!resp.IsSuccessStatusCode) return null;
         using var stream = await resp.Content.ReadAsStreamAsync(ct);

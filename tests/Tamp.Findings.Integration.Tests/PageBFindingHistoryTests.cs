@@ -28,7 +28,8 @@ public sealed class PageBFindingHistoryTests(DatabaseFixture fx)
         using (var scope = w.Host.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<FindingsDbContext>();
-            (await db.Projects.SingleAsync(p => p.Id == id)).GitHubRepository = "acme/shop";
+            var mapped = await db.Projects.SingleAsync(p => p.Id == id);
+            (mapped.SourceHostId, mapped.RepoPath) = (SourceHost.GitHubComId, "acme/shop");   // TFND-307
             var now = DateTimeOffset.UtcNow;
             var cvA = new ComponentVersion { ProjectId = id, VersionString = "1.0.0", CommitSha = a, BranchName = "main", CreatedAt = now.AddDays(-3) };
             var cvB = new ComponentVersion { ProjectId = id, VersionString = "1.0.1", CommitSha = b, BranchName = "main", CreatedAt = now.AddDays(-1) };

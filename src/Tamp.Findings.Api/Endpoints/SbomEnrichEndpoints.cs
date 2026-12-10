@@ -12,7 +12,7 @@ public static class SbomEnrichEndpoints
     {
         app.MapPost("/sbom-components/enrich-versions", EnrichAsync)
            .WithName("EnrichSbomVersions")
-           .WithSummary("Look up the latest published version for each component of ONE SBOM snapshot against nuget.org / registry.npmjs.org and update LatestVersion / license. ?snapshotId= is required and the snapshot must belong to the token's own scope (a project token: its project; a client token: any project under that client). Returns a count summary. Requires Authorization: Bearer cli_… or prj_…")
+           .WithSummary("Look up the latest published version for each component of ONE SBOM snapshot against the configured NuGet / npm registries (Feeds:Enrichment:*, default nuget.org / registry.npmjs.org; disabled = everything skipped and Disabled=true) and update LatestVersion / license. ?snapshotId= is required and the snapshot must belong to the token's own scope (a project token: its project; a client token: any project under that client). Returns a count summary. Requires Authorization: Bearer cli_… or prj_…")
            // AllowAnonymous opts out of the cookie FallbackPolicy; the bearer filter is what actually guards
            // the route. The build already sends the token (IngestClient), so this is a no-op for the pipeline.
            .AllowAnonymous()

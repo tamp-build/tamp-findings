@@ -101,7 +101,7 @@ Then start the instance. It runs any pending migrations on boot, so restoring an
 
 ### Two things that do not survive a naive restore
 
-**1. The Data Protection key ring.** It lives in the database, so a full restore brings it back. But if you restore *selectively*, or move to a fresh database, and skip that table, every encrypted secret becomes unreadable: identity-provider client secrets and the GitHub App private key. Nothing is lost that cannot be re-entered, but sign-in stops working until somebody does. Symptom: a `CryptographicException` in the logs and a provider that will not authenticate.
+**1. The Data Protection key ring.** It lives in the database, so a full restore brings it back. But if you restore *selectively*, or move to a fresh database, and skip that table, every encrypted secret becomes unreadable: identity-provider client secrets, the GitHub App private keys and the source hosts' status tokens. Nothing is lost that cannot be re-entered, but sign-in stops working until somebody does. Symptom: a `CryptographicException` in the logs and a provider that will not authenticate.
 
 **2. Ingest tokens are hashes.** Only the SHA-256 is stored, so a restore brings back the tokens as they were — including the one your CI is using. Restoring an *older* dump therefore re-activates tokens you revoked after it was taken. If you restore around a credential incident, re-check the token lists on every project afterwards.
 
@@ -211,6 +211,144 @@ It does not run at startup — a destructive job should not fire on every restar
 
 ---
 
+## Advisory feeds and air-gapped installs
+
+Three things reach out to the internet by default (TFND-310):
+
+| Feed | Default source | What reads it |
+|---|---|---|
+| **KEV** — CISA Known Exploited Vulnerabilities | `https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json`, daily | the **kevExposure** gate |
+| **Malicious packages** — OSV / OpenSSF `MAL-*` advisories, NuGet and npm | `https://osv-vulnerabilities.storage.googleapis.com/{NuGet,npm}/all.zip`, daily | the **unauthorizedComponent** gate |
+| **Registry enrichment** — latest version and licence of SBOM components | `azuresearch-usnc.nuget.org`, `api.nuget.org`, `registry.npmjs.org`, when a build calls `/sbom-components/enrich-versions` | nothing gated; the SBOM "outdated" share and licence fill-in |
+
+Each is configured in the `Feeds` section of `appsettings.json`, or by environment variable with `__` for `:`. Unset keys keep the defaults above, so an instance that sets nothing behaves as it always has.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `Feeds:Kev:Enabled` | `true` | `false` = the instance does not use KEV: no sync, imports refused, and kevExposure reads **Unknown** on any build without a KEV match. |
+| `Feeds:Kev:Url` | the CISA URL | Where the daily sync downloads the catalog — the public file or an internal mirror of it. **Empty = no sync at all**; the catalog changes only by an admin's import. |
+| `Feeds:Kev:MaxAgeDays` | `30` | How old the last successful sync or import may be before kevExposure stops trusting "no matches". `0` turns the age rule off. |
+| `Feeds:Kev:MaxFileMegabytes` | `64` | Largest catalog the sync will download or an admin may upload (the real one is ~1.5 MB). |
+| `Feeds:MaliciousPackages:Enabled` | `true` | As for KEV, for the unauthorizedComponent gate. |
+| `Feeds:MaliciousPackages:BaseUrl` | `https://osv-vulnerabilities.storage.googleapis.com` | The root of an OSV bucket layout; the sync fetches `{BaseUrl}/NuGet/all.zip` and `{BaseUrl}/npm/all.zip`. **Empty = no sync at all.** |
+| `Feeds:MaliciousPackages:MaxAgeDays` | `30` | As for KEV. Applied per ecosystem: the feed is only as current as its oldest one. |
+| `Feeds:MaliciousPackages:MaxFileMegabytes` | `512` | Largest archive the sync will download or an admin may upload. npm's is ~200 MB; it is staged in the temp directory (a 1 GiB emptyDir on k8s), one sync or import at a time. |
+| `Feeds:Enrichment:Enabled` | `true` | `false` = enrichment makes no calls and reports every component skipped. |
+| `Feeds:Enrichment:NuGetSearchUrl` | `https://azuresearch-usnc.nuget.org/query` | A NuGet v3 `SearchQueryService` endpoint (from the mirror's `index.json`). Empty skips NuGet. |
+| `Feeds:Enrichment:NuGetRegistrationUrl` | `https://api.nuget.org/v3/registration5-semver1` | A NuGet v3 `RegistrationsBaseUrl` (the **uncompressed** one). Leaf URLs are `{this}/{id}/{version}.json`. Empty skips the licence/release-date follow-ups. |
+| `Feeds:Enrichment:NpmRegistryUrl` | `https://registry.npmjs.org` | An npm registry root (Verdaccio, Artifactory, Nexus). Empty skips npm. |
+
+### When a gate trusts a feed
+
+A gate that matches against a feed only **passes** when the feed is current: enabled, updated successfully at least once, and no older than `MaxAgeDays`. Otherwise a build with no matches reads **Unknown** ("0 KEV-listed CVEs · feed not current") and the reason names the feed and why — turned off, never synced, or N days old. A build that *does* match still fails, whatever the feed's age. On an instance whose feeds sync normally nothing changes.
+
+**Unknown blocks a build on an enforcing instance.** So an instance that turns a feed off, or lets it go stale, should expect kevExposure / unauthorizedComponent to block until it imports, or should disable those gates deliberately in policy.
+
+A successful update is: a sync that downloaded and loaded the file (or got `304 Not Modified` for an archive), or an admin's import. KEV's is read from the catalog rows themselves; the malicious-package feed's from `feed.synced` / `feed.imported` entries in the audit log, one per ecosystem.
+
+### Fully air-gapped
+
+Set, for no outbound call at all:
+
+```
+Feeds__Kev__Url=
+Feeds__MaliciousPackages__BaseUrl=
+Feeds__Enrichment__Enabled=false
+```
+
+(or, instead of empty URLs, point them at internal mirrors that are reachable). Then, on a connected machine, download CISA's `known_exploited_vulnerabilities.json` and OSV's `NuGet/all.zip` and `npm/all.zip`, carry them across, and import each under **System > Scanners & ingest > Advisory feeds** as an instance administrator. Repeat inside `MaxAgeDays` (30 by default), or the two gates go to Unknown. Each import is audited (`feed.imported`, Risk class) with the file name, size and SHA-256.
+
+The same panel shows each feed's configured URL, whether it is on, when it last updated successfully, and whether the gates are currently trusting it. The unauthorized-components page shows the malicious-package feed's state too.
+
+To turn a feed off entirely instead, set `Feeds__Kev__Enabled=false` / `Feeds__MaliciousPackages__Enabled=false` — and accept that the matching gate cannot pass.
+
+---
+
+## Writing a status back to the commit
+
+Each source host under **System > Source hosts** can have findings post the build's gate verdict back to the commit it scanned, so a merge check can block on it. Off by default, per host, and the only outbound call a source host can cause: findings never reads from a git server (ADR 0020).
+
+| Host kind | What findings posts | Credential |
+|---|---|---|
+| github.com, GitHub Enterprise Server | a **check run**, with the full gate table (TFND-23 / TFND-308) | that server's GitHub App: id + private key |
+| Forgejo / Gitea, GitLab, Azure DevOps, Bitbucket Data Center | a **commit status**: pass or fail, one line, a link (TFND-309) | a **status token** issued on that server |
+
+Both are mapped from the same verdict. Anything that blocks the build never reads as passing:
+
+| Build | GitHub check | Forgejo / Gitea | GitLab | Azure DevOps | Bitbucket DC |
+|---|---|---|---|---|---|
+| nothing blocking | `success` | `success` | `success` | `succeeded` | `SUCCESSFUL` |
+| a gate fails | `failure` | `failure` | `failed` | `failed` | `FAILED` |
+| a gate could not be answered (Unknown / Error) | `action_required` | `error` | `failed` | `error` | `FAILED` |
+
+The status's description is the check run's title, with the risk score and its policy when they fit (140 characters). Its link is the build's page on this instance, so **set System > Instance settings > Instance URL**. Without it, statuses carry no link, and Bitbucket refuses them, because its API requires one.
+
+### Setting up a commit status (Forgejo, GitLab, Azure DevOps, Bitbucket)
+
+1. Issue a token on the git server, with the scope for its kind (next section). Use a dedicated bot account where the server allows one, so the statuses are attributed to it and the token can be revoked alone.
+2. Under **System > Source hosts**, edit the host:
+   - **API address:** leave it blank for the default. Change it only if the API is behind a different address.
+   - **Status token:** paste the token.
+   - **Status name:** what the status is called on the commit. Branch protection and merge checks match this name. The default is `tamp.findings`.
+   - **Publish commit statuses:** turn it on. It cannot be turned on without a token.
+3. Set each project's repository on that host under the project's settings. A project gets statuses only once its repository is set.
+
+The token is encrypted under the provider-secret key ring, like identity-provider secrets and the GitHub App key. It is never shown again or returned by any API; a host only reports whether one is stored. To rotate it, paste a new one. To remove it, tick **Remove the stored token**, which needs publishing turned off. Every set, rotation and removal is recorded as an Access-class audit entry. Changing a host's kind drops its token and turns publishing off.
+
+### Token scope per kind
+
+| Kind | Default API address | Token to issue | Sent as |
+|---|---|---|---|
+| **Forgejo / Gitea** | `{web}/api/v1/` | An access token (*Settings > Applications > Generate new token*) with **`write:repository`** and no other scope, from an account with write access to the repositories. | `Authorization: token …` |
+| **GitLab** | `{web}/api/v4/` | A project or group access token (or a bot user's personal token) with the **`api`** scope and at least the **Developer** role. `api` is the only scope that writes through the REST API; `write_repository` cannot authenticate API calls. | `PRIVATE-TOKEN: …` |
+| **Azure DevOps** | `{web}/` (`https://dev.azure.com/`, or the collection server's root such as `https://server/tfs/`) | A personal access token with the **Code (status)** scope (`vso.code_status`: "read and write commit and pull-request status"). On Azure DevOps Server, IIS Basic Authentication must stay disabled or PATs are refused. | HTTP Basic, empty user name |
+| **Bitbucket Data Center** | `{web}/rest/` | An HTTP access token, preferably repository- or project-scoped, with **read** permission on the repositories. Bitbucket's API requires only REPO_READ to store a build status. | `Authorization: Bearer …` |
+
+What each posts:
+
+| Kind | Request |
+|---|---|
+| Forgejo / Gitea | `POST {api}repos/{owner}/{repo}/statuses/{sha}` with `state`, `target_url`, `description`, `context` |
+| GitLab | `POST {api}projects/{url-encoded path}/statuses/{sha}` with `state`, `name`, `description`, `target_url` (no `ref`: GitLab finds the commit's pipeline itself) |
+| Azure DevOps | `POST {api}{collection}/{project}/_apis/git/repositories/{repo}/commits/{sha}/statuses?api-version=6.0` with `state`, `description`, `targetUrl`, `context.name` (no `genre`, so a branch policy's status name is just the status name). The repository is addressed by name; api-version 6.0 works on Azure DevOps Server 2020 and later and on Services. |
+| Bitbucket DC | `POST {api}api/latest/projects/{KEY}/repos/{slug}/commits/{sha}/builds` with `key` and `name` (the status name), `state`, `url`, `description`. Bitbucket keeps one result per key per commit, so a re-ingest replaces it. |
+
+### When the git server says no
+
+A status is posted from the same out-of-band queue as GitHub checks, after the ingest has already been accepted. **A failure never fails an ingest.** A refusal (401, 403, 404, any non-2xx), a timeout (20 s), an unreachable server or an undecryptable token is:
+- logged at Warning, with the server's own error text;
+- recorded as a `commit_status.failed` audit entry on the project, naming the host, repository, commit and the HTTP status;
+- otherwise dropped. Nothing retries it; the next ingest of that commit posts again.
+
+A published status is recorded as `commit_status.published`.
+
+### Private certificate authorities
+
+Findings trusts a git server's certificate through the **container's trust store** and nothing else. There is no option to skip verification: a token sent to an unverified server is a token handed to whoever answered. For a server behind an internal CA, add the CA to the image's trust store, for example in a derived image:
+
+```dockerfile
+FROM <the tamp-findings image>
+USER root
+COPY corp-root-ca.crt /usr/local/share/ca-certificates/corp-root-ca.crt
+RUN apk add --no-cache ca-certificates && update-ca-certificates
+USER 1654:1654
+```
+
+A server on plain `http` (the lab Forgejo, for one) needs no CA, but its token then crosses the network unencrypted. Keep such a server on a network you trust, and keep its token's scope as narrow as the table above.
+
+### When findings must not call the git server
+
+Some sites forbid an application calling into source control at all. Leave **Publish commit statuses** off on that host and let the pipeline report the verdict itself, with the gate CLI (ADR 0004):
+
+```
+tamp-findings-gate --url https://findings.internal --token "$FINDINGS_TOKEN" \
+  --project <project-id> --commit "$COMMIT_SHA"
+```
+
+Run it after the ingest step. It waits for this commit's verdict and exits non-zero when an enforcing gate blocks: 10 for a failing gate, 11 for an unknown one, 12 for an evaluation error, 20 when no verdict could be reached. The failed step fails the job, and the CI server already reports the job's result on the commit, so no call from findings is needed. To also post a separately named status, the pipeline posts it with its own CI token, using the request in the table above for its kind.
+
+---
+
 ## Logs
 
 Structured throughout, via `ILogger` with named properties rather than interpolated strings, so a log aggregator can filter on them.
@@ -227,8 +365,11 @@ Lines worth alerting on:
 |---|---|
 | `Check-run queue is full` | Ingests are outrunning GitHub; check runs are being dropped, and a missing check looks identical to a passing one |
 | `The GitHub App private key cannot be decrypted` | Key ring lost — checks have silently stopped appearing on pull requests |
+| `The status token for … cannot be decrypted` | Key ring lost — commit statuses have silently stopped appearing on that host (TFND-309) |
+| `Commit status to … refused` | The git server refused a status (expired token, missing scope, repository not found); the `commit_status.failed` audit entry has the HTTP status |
 | `The retention sweep threw` | Data is being kept beyond its window; a data-handling commitment is quietly going unmet |
 | `Could not read whether the MCP endpoint is enabled` | The agent surface is failing closed, which is correct, but something is wrong underneath |
+| `KEV feed fetch failed` / `malicious-package sync failed for` | The feed is not updating; after `MaxAgeDays` its gate reads Unknown on every clean build |
 | `Reopened N finding(s) whose suppression expired` | Not a problem — this is the line that explains a score moving overnight |
 
-**Telemetry is off and there is no switch.** Self-hosted means self-hosted; a compliance tool that phoned home would be reporting its customers' security posture to a third party. Nothing leaves the instance except what you configure: GitHub check runs, and outbound SMTP if you set it.
+**Telemetry is off and there is no switch.** Self-hosted means self-hosted; a compliance tool that phoned home would be reporting its customers' security posture to a third party. Nothing leaves the instance except what you configure: GitHub check runs and commit statuses, outbound SMTP if you set it, and the advisory feeds and registry lookups above — each of which can be pointed at a mirror or turned off.

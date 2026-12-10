@@ -32,7 +32,7 @@ The default is closed on both counts, and the choice is yours to make: a small t
 | `get_controls` | Which compliance controls the project owns, inherits or has ruled out — and which are still unmapped |
 | `list_poams` | Open POA&M items, their owners and dates — the answer to "why is this still open" |
 | `get_conformance` | ADR-conformance verdicts: claims checked against the project's own decision records |
-| `get_quality` | Tests and coverage for the latest canonical build |
+| `get_quality` | Tests, coverage and the quality-gate verdict (with its attesting source, or a "source not stated" note) for the latest canonical build |
 | `get_license_worklist` | Packages whose licence nobody could classify — the evidence-gathering an agent is good at |
 | `get_posture` | Branch protection, required reviews, signed commits, org 2FA |
 | `get_policy` | Gates, thresholds, enforcement — and which layer imposed each value |

@@ -28,3 +28,4 @@ Numbering starts at 0001 for tamp.findings-local decisions.
 | [0016](0016-scan-cost-fact-policy-split.md) | Scan cost — the producer sends tokens, findings owns the dated price | Accepted |
 | [0017](0017-license-resolution-global-fact.md) | License resolution — a global fact, kept separate from the project's allow/deny position | Accepted |
 | [0019](0019-agent-proposals-not-decisions.md) | An agent may propose; only a person decides | Accepted |
+| [0020](0020-source-hosts-never-read-registry-allowlist.md) | Source hosts — findings never reads source control, and the registry is the outbound allowlist | Accepted |
