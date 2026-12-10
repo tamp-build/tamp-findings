@@ -23,7 +23,8 @@ public sealed class PolicyTemplateService(
     FindingsDbContext db,
     CapabilityEvaluator capabilities,
     AuditLog audit,
-    ApprovalService approvals)
+    ApprovalService approvals,
+    Projects.ProjectStatusRefreshQueue statuses)
 {
     public async Task<IReadOnlyList<PolicyTemplateCard>> LibraryAsync(CancellationToken ct = default)
     {
@@ -86,6 +87,7 @@ public sealed class PolicyTemplateService(
             subjectId: template.Id, subjectKind: nameof(PolicyTemplate),
             detail: $"{template.Name} → v{template.Version} (hardened or equal)");
         await db.SaveChangesAsync(ct);
+        statuses.All();   // TFND-304: every client on the template, and their projects
 
         return Result<TemplateSaveOutcome>.Ok(new TemplateSaveOutcome(TemplateSaveStatus.Applied, template.Id, []));
     }

@@ -38,6 +38,7 @@ public static class SbomVulnerabilitiesEndpoints
         HttpContext ctx,
         AuditLog audit,
         FindingsDbContext db,
+        Tamp.Findings.Application.Projects.ProjectStatusService status,
         CancellationToken ct)
     {
         if (req.SnapshotId == Guid.Empty) return Results.BadRequest("snapshotId required");
@@ -111,6 +112,7 @@ public static class SbomVulnerabilitiesEndpoints
         await IngestAudit.RecordForSnapshotAsync(audit, db, IngestAuthFilter.CurrentToken(ctx), req.SnapshotId,
             $"sbom-vulnerabilities: {matched} matched, {inserted} inserted, {updated} updated, {unmatched} unmatched — snapshot {req.SnapshotId}", ct);
         await db.SaveChangesAsync(ct);
+        await status.ProjectChangedAsync(owner.ProjectId, ct);   // TFND-304: CVE counts, the KEV gate
         return Results.Ok(new OsvVulnerabilityUpsertResponse(
             SnapshotId: req.SnapshotId,
             Matched: matched,

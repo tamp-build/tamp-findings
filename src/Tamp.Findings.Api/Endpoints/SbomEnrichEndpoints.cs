@@ -29,6 +29,7 @@ public static class SbomEnrichEndpoints
         HttpContext ctx,
         FindingsDbContext db,
         SbomEnrichmentService service,
+        Tamp.Findings.Application.Projects.ProjectStatusService status,
         CancellationToken ct,
         Guid? snapshotId = null)
     {
@@ -48,6 +49,9 @@ public static class SbomEnrichEndpoints
             : token.ClientId == owner.ClientId);
         if (!inScope) return Results.NotFound();
 
-        return Results.Ok(await service.EnrichAsync(id, ct));
+        var result = await service.EnrichAsync(id, ct);
+        // TFND-304: latest versions decide the outdated-component count the score reads.
+        await status.ProjectChangedAsync(owner!.ProjectId, ct);
+        return Results.Ok(result);
     }
 }

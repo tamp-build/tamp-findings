@@ -109,6 +109,54 @@ public sealed class ProjectTrendQuery(FindingsDbContext db, Risk.ScoringPolicyRe
 
         return new ProjectTrend(points, window.Since, window.Truncated, points.Count(p => p.Score is null));
     }
+
+    /// <summary>
+    /// Score trends for many projects at once, for the portfolio (TFND-304): one query for every
+    /// project's canonical commits in the window, one for their snapshots. The same points
+    /// <see cref="LoadAsync"/> draws with <c>coverage: false</c>, except that nothing is scored
+    /// here — a commit with no snapshot under the project's current policy is drawn as absent and
+    /// counted in <see cref="ProjectTrend.Unscored"/>. Backfill is the refresh worker's job; a
+    /// screen that lists the estate cannot afford to score it.
+    /// </summary>
+    /// <param name="policyNames">Each project's current scoring-policy name — the one its stored
+    /// status was computed under. Projects not in this map get no trend.</param>
+    /// <param name="since">Window start; default now − <see cref="CommitHistory.DefaultWindow"/>.</param>
+    /// <param name="ct">Cancellation.</param>
+    public async Task<IReadOnlyDictionary<Guid, ProjectTrend>> LoadManyAsync(
+        IReadOnlyDictionary<Guid, string> policyNames, DateTimeOffset? since = null, CancellationToken ct = default)
+    {
+        var from = since ?? DateTimeOffset.UtcNow - CommitHistory.DefaultWindow;
+        var ids = policyNames.Keys.ToArray();
+        var windows = await CommitHistory.CanonicalCommitHeadsAsync(db, ids, from, ct);
+
+        var withCommits = windows.Keys.ToArray();
+        var shas = windows.Values.SelectMany(w => w.Commits.Select(c => c.CommitSha)).Distinct().ToArray();
+        var snaps = withCommits.Length == 0 ? [] : await db.ScoreSnapshots.AsNoTracking()
+            .Where(s => withCommits.Contains(s.ProjectId) && shas.Contains(s.CommitSha))
+            .Select(s => new { s.ProjectId, s.CommitSha, s.Score, s.Breakdown, s.PolicyName })
+            .ToListAsync(ct);
+        var scored = snaps
+            .Where(s => policyNames.TryGetValue(s.ProjectId, out var name) && s.PolicyName == name)
+            .ToDictionary(s => (s.ProjectId, s.CommitSha), s => (s.Score, Breakdown: (IReadOnlyDictionary<string, double>)s.Breakdown));
+
+        var result = new Dictionary<Guid, ProjectTrend>(ids.Length);
+        foreach (var id in ids)
+        {
+            if (!windows.TryGetValue(id, out var window))
+            {
+                result[id] = new ProjectTrend([], from, false, 0);
+                continue;
+            }
+            var points = window.Commits
+                .OrderBy(c => c.BuiltAt)
+                .Select(c => scored.TryGetValue((id, c.CommitSha), out var s)
+                    ? new ProjectTrendPoint(c.CommitSha, c.BuiltAt, s.Score, s.Breakdown, null, null)
+                    : new ProjectTrendPoint(c.CommitSha, c.BuiltAt, null, null, null, null))
+                .ToArray();
+            result[id] = new ProjectTrend(points, from, window.Truncated, points.Count(p => p.Score is null));
+        }
+        return result;
+    }
 }
 
 /// <summary>A project's trend over a time window.</summary>

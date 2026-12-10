@@ -1,5 +1,5 @@
 using Microsoft.EntityFrameworkCore;
-using Tamp.Findings.Application.Risk;
+using Microsoft.Extensions.Logging;
 using Tamp.Findings.Application.Authorization;
 using Tamp.Findings.Data;
 using Tamp.Findings.Domain.Entities;
@@ -25,18 +25,35 @@ public sealed class PortfolioQuery
     /// </summary>
     public static readonly TimeSpan StaleAfter = TimeSpan.FromDays(30);
 
-    private readonly FindingsDbContext _db;
-    private readonly RiskInputsBuilder _inputs;
-    private readonly Risk.ScoringPolicyResolver _scoring;
-    private readonly ProjectTrendQuery _trends;
+    /// <summary>
+    /// The most missing or stale statuses one page view re-derives itself, serially. Normally
+    /// there are none — the writers and the worker keep the rows current. The budget is for the
+    /// window after a deploy or an estate-wide edit, before the worker has got round: a project
+    /// evaluation is ~50 ms of CPU, the API pod has ONE core, and TFND-303 showed that doing the
+    /// whole estate inside a request (in parallel or not) is exactly the slow page this replaces.
+    /// Everything over the budget is queued for the worker, which works through it serially.
+    /// </summary>
+    public const int LiveBudget = 3;
 
-    public PortfolioQuery(FindingsDbContext db, RiskInputsBuilder inputs, Risk.ScoringPolicyResolver scoring,
-        ProjectTrendQuery trends)
+    /// <summary>The blocking reason a project shows while its first status is still queued.</summary>
+    public const string PendingReason = "status not computed yet — it is being filled in in the background";
+
+    private readonly FindingsDbContext _db;
+    private readonly ProjectStatusService _status;
+    private readonly ProjectStatusFingerprints _fingerprints;
+    private readonly ProjectStatusRefreshQueue _queue;
+    private readonly ProjectTrendQuery _trends;
+    private readonly ILogger<PortfolioQuery> _log;
+
+    public PortfolioQuery(FindingsDbContext db, ProjectStatusService status, ProjectStatusFingerprints fingerprints,
+        ProjectStatusRefreshQueue queue, ProjectTrendQuery trends, ILogger<PortfolioQuery> log)
     {
         _db = db;
-        _inputs = inputs;
-        _scoring = scoring;
+        _status = status;
+        _fingerprints = fingerprints;
+        _queue = queue;
         _trends = trends;
+        _log = log;
     }
 
     /// <summary>
@@ -45,6 +62,19 @@ public sealed class PortfolioQuery
     /// The visible set is required rather than optional. An optional one
     /// defaults to "no filter" when a caller forgets, and on the screen that
     /// lists every project in the estate that is the whole defect.
+    ///
+    /// Scores and verdicts are READ, not computed (TFND-304): each project's
+    /// <see cref="StoredProjectStatus"/> is stored by the same evaluation that serves
+    /// build-evaluation, whenever an input to it changes. This used to score and
+    /// gate every project on every load — about 50 ms each, 3.3 s for 68 — and
+    /// worst-first ordering needs every score, so paging could not help.
+    ///
+    /// A project with no stored row, or whose row predates a configuration change
+    /// (its <see cref="StoredProjectStatus.InputsFingerprint"/> no longer matches), is
+    /// evaluated live, stored and served — up to <see cref="LiveBudget"/> of them per load,
+    /// serially. The rest are queued for the worker: a stale row is served as it stands
+    /// meanwhile, a missing one as pending. The page never recomputes the estate, which is
+    /// what made it slow (and, done in parallel on one core, slower — TFND-303).
     /// </summary>
     public async Task<IReadOnlyList<PortfolioRow>> LoadAsync(
         VisibleSet visible, CancellationToken ct = default)
@@ -55,65 +85,69 @@ public sealed class PortfolioQuery
             from p in _db.Projects.AsNoTracking()
             join c in _db.Clients.AsNoTracking() on p.ClientId equals c.Id
             orderby c.Name, p.Name
-            select new
-            {
-                p.Id, p.Name, ClientName = c.Name, p.ClientId, p.RiskPolicyId, p.GatesConfig,
-            })
+            select new { p.Id, p.Name, ClientName = c.Name, p.ClientId })
             .ToArrayAsync(ct);
 
         var projects = candidates
             .Where(p => visible.CanSeeProject(p.ClientId, p.Id))
             .ToArray();
+        if (projects.Length == 0) return [];
 
+        var ids = projects.Select(p => p.Id).ToArray();
+        var stored = await _db.ProjectStatuses.AsNoTracking()
+            .Where(s => ids.Contains(s.ProjectId))
+            .ToDictionaryAsync(s => s.ProjectId, ct);
+        var current = await _fingerprints.ForProjectsAsync(ids, ct);
 
-        var rows = new List<PortfolioRow>(projects.Length);
+        // Missing rows first (there is no answer at all for those), then stale ones.
+        var misses = ids
+            .Where(id => !(stored.TryGetValue(id, out var row) && row.InputsFingerprint.Length > 0
+                && current.TryGetValue(id, out var fp) && row.InputsFingerprint == fp))
+            .OrderBy(id => stored.ContainsKey(id))
+            .ToArray();
+        foreach (var id in misses.Take(LiveBudget))
+            if (await RederiveAsync(id, ct) is { } fresh) stored[id] = fresh;
+        // Over the budget: queued for the worker. A stale row is served as it stands meanwhile —
+        // it is the verdict its inputs gave when it was computed, minutes old at most — and a
+        // missing one shows as pending.
+        foreach (var id in misses.Skip(LiveBudget)) _queue.Project(id);
+
+        // The same dated, time-windowed trend the hub draws (TFND-269), for every project in
+        // one batch, read under the policy each project's status was computed with.
+        var trends = await _trends.LoadManyAsync(
+            stored.Values.Where(s => s.Verdict != ProjectStatusVerdict.NoBuilds && s.PolicyName.Length > 0)
+                .ToDictionary(s => s.ProjectId, s => s.PolicyName), ct: ct);
+
         var now = DateTimeOffset.UtcNow;
-
+        var rows = new List<PortfolioRow>(projects.Length);
         foreach (var project in projects)
         {
-            // Latest build per project. One query per project is honest about
-            // what this screen costs — it scores every project in the estate —
-            // and the alternative, one giant join, would still do the same
-            // scoring work while being far harder to read.
-            // A build that counts (TFND-299): telemetry alone is not a build.
-            var latest = await _db.ComponentVersions.AsNoTracking()
-                .Evidenced()
-                .Where(cv => cv.ProjectId == project.Id)
-                .OrderByDescending(cv => cv.CreatedAt)
-                .FirstOrDefaultAsync(ct);
+            if (!stored.TryGetValue(project.Id, out var status))
+            {
+                // Queued above; the worker is filling it in. Unknown, not clean — and not "never
+                // scanned" either, so it says which.
+                rows.Add(new PortfolioRow(
+                    project.Id, project.Name, project.ClientName,
+                    Score: null, Band: null, Gates: null, LastBuild: null,
+                    Blocking: [PendingReason], Trend: null));
+                continue;
+            }
 
-            if (latest is null)
+            var gates = ProjectStatusService.Evaluation(status);
+            if (gates is null || status.LastBuildAt is not { } lastBuild)
             {
                 // Never scanned at all. Not a zero score — an absence.
                 rows.Add(new PortfolioRow(
                     project.Id, project.Name, project.ClientName,
                     Score: null, Band: null, Gates: null, LastBuild: null,
-                    Blocking: ["never ingested a build"], Trend: null));
+                    Blocking: ["never ingested a canonical build"], Trend: null));
                 continue;
             }
 
-            // Config AND name: the trend reuses only snapshots scored under this policy's name.
-            var resolved = await _scoring.ForProjectAsync(project.Id, ct);
-            var config = resolved.Config;
-
-            var ids = await _db.ComponentVersions.AsNoTracking()
-                .Where(cv => cv.CommitSha == latest.CommitSha
-                             && cv.ProjectId == project.Id)
-                .Select(cv => cv.Id)
-                .ToArrayAsync(ct);
-
-            var inputs = await _inputs.BuildAsync(ids, config, project.Id, ct);
-            var result = RiskScorer.Compute(config, inputs);
-            var gates = GateEvaluator.Evaluate(
-                project.GatesConfig ?? new ProjectGatesConfig(), inputs, result.Score, prior: null, priorScore: null);
-
-            // The same dated, time-windowed trend the hub draws (TFND-269).
-            var trend = await _trends.LoadAsync(project.Id, coverage: false, policyName: resolved.Name, ct: ct);
-
             rows.Add(new PortfolioRow(
                 project.Id, project.Name, project.ClientName,
-                result.Score, result.Band, gates, latest.CreatedAt,
-                BlockingReasons(gates, latest.CreatedAt, now), trend));
+                status.Score, status.Band, gates, lastBuild,
+                BlockingReasons(gates, lastBuild, now), trends.GetValueOrDefault(project.Id)));
         }
 
         // Worst first. Never-scanned outranks everything with a score, because
@@ -124,6 +158,32 @@ public sealed class PortfolioQuery
             .ThenByDescending(r => r.Ship == ShipState.Blocked)
             .ThenByDescending(r => r.Score ?? 0)
             .ToArray();
+    }
+
+    /// <summary>
+    /// A missing or stale row: evaluate now, keep it, serve it. Null when the project was deleted
+    /// mid-load.
+    /// </summary>
+    private async Task<StoredProjectStatus?> RederiveAsync(Guid id, CancellationToken ct)
+    {
+        var row = await _status.EvaluateAsync(id, ct);
+        if (row is null) return null;
+        try
+        {
+            await _status.StoreAsync(row, ct);
+            // The trend's snapshots may be stale for the same reason the row was (a policy
+            // change), so this project gets the bounded backfill the portfolio used to run for
+            // every project on every load.
+            if (row.Verdict != ProjectStatusVerdict.NoBuilds && row.PolicyName.Length > 0)
+                await _trends.LoadAsync(id, coverage: false, policyName: row.PolicyName, ct: ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // The answer is still right for this load; the next load (or the worker) retries
+            // the write.
+            _log.LogWarning(ex, "Portfolio could not store the status it computed for {ProjectId}.", id);
+        }
+        return row;
     }
 
     /// <summary>

@@ -25,7 +25,7 @@ public class PortfolioIntegrationTests
         using var scope = _fx.Scope();
         var portfolio = scope.ServiceProvider.GetRequiredService<PortfolioQuery>();
 
-        var row = (await portfolio.LoadAsync(VisibleSet.Everything /* TFND-133: this test is about the query, not the boundary */)).Single(r => r.ProjectName == name);
+        var row = (await portfolio.LoadAsync(Visible)).Single(r => r.ProjectName == name);
 
         Assert.Null(row.Score);
         Assert.Equal(ShipState.NoScan, row.Ship);
@@ -45,7 +45,7 @@ public class PortfolioIntegrationTests
 
         using var scope = _fx.Scope();
         var portfolio = scope.ServiceProvider.GetRequiredService<PortfolioQuery>();
-        var rows = await portfolio.LoadAsync(VisibleSet.Everything /* TFND-133: this test is about the query, not the boundary */);
+        var rows = await portfolio.LoadAsync(Visible);
 
         var unscannedIndex = rows.ToList().FindIndex(r => r.ProjectName == unscanned);
         var scannedIndex = rows.ToList().FindIndex(r => r.ProjectName == scanned);
@@ -65,10 +65,17 @@ public class PortfolioIntegrationTests
         using var scope = _fx.Scope();
         var portfolio = scope.ServiceProvider.GetRequiredService<PortfolioQuery>();
 
-        var row = (await portfolio.LoadAsync(VisibleSet.Everything /* TFND-133: this test is about the query, not the boundary */)).Single(r => r.ProjectName == name);
+        var row = (await portfolio.LoadAsync(Visible)).Single(r => r.ProjectName == name);
 
         Assert.All(row.Blocking, reason => Assert.True(reason.Length > 8, $"terse reason: '{reason}'"));
     }
+
+    // The clients this test seeded. Scoped to them rather than VisibleSet.Everything: the shared
+    // database holds every other test's projects, few of them with a stored status yet, and a
+    // portfolio load re-derives only PortfolioQuery.LiveBudget of those itself (TFND-304) — the
+    // rest wait for the worker, which is off in tests.
+    private readonly HashSet<Guid> _clients = [];
+    private VisibleSet Visible => new(false, _clients, new HashSet<Guid>());
 
     private async Task<string> SeedProjectAsync(bool withBuild)
     {
@@ -80,6 +87,7 @@ public class PortfolioIntegrationTests
         var project = new Project { ClientId = client.Id, Name = $"pf-project-{suffix}" };
         db.Clients.Add(client);
         db.Projects.Add(project);
+        _clients.Add(client.Id);
 
         if (withBuild)
         {

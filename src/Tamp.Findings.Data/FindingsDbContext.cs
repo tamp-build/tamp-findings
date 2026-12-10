@@ -59,6 +59,7 @@ public sealed class FindingsDbContext(DbContextOptions<FindingsDbContext> option
     public DbSet<ConformanceFinding> ConformanceFindings => Set<ConformanceFinding>();
     public DbSet<DecisionDiagnostic> DecisionDiagnostics => Set<DecisionDiagnostic>();
     public DbSet<ScoreSnapshot> ScoreSnapshots => Set<ScoreSnapshot>();
+    public DbSet<StoredProjectStatus> ProjectStatuses => Set<StoredProjectStatus>();   // TFND-304
     public DbSet<KevAdvisory> KevAdvisories => Set<KevAdvisory>();
     public DbSet<VexStatement> VexStatements => Set<VexStatement>();
     public DbSet<PoamItem> PoamItems => Set<PoamItem>();
@@ -835,6 +836,23 @@ public sealed class FindingsDbContext(DbContextOptions<FindingsDbContext> option
             e.Property(x => x.Breakdown).HasColumnType("jsonb");
             e.HasIndex(x => new { x.ProjectId, x.CommitSha }).IsUnique();
             e.HasIndex(x => new { x.ProjectId, x.BuiltAt });
+        });
+
+        // A project's evaluated status, stored at write time (TFND-304). One row per project,
+        // keyed by it; the project's deletion takes the row with it. Written by an upsert in
+        // ProjectStatusService, never through the change tracker.
+        b.Entity<StoredProjectStatus>(e =>
+        {
+            e.HasKey(x => x.ProjectId);
+            e.HasOne<Project>().WithMany().HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.Cascade);
+            e.Property(x => x.Verdict).HasConversion<string>().HasMaxLength(16);
+            e.Property(x => x.CommitSha).HasMaxLength(128);
+            e.Property(x => x.VersionString).HasMaxLength(256);
+            e.Property(x => x.Band).HasMaxLength(32);
+            e.Property(x => x.PolicyName).HasMaxLength(256);
+            e.Property(x => x.InputsFingerprint).HasMaxLength(64);
+            e.Property(x => x.Gates).HasColumnType("jsonb");
+            e.Property(x => x.BlockingGateKeys).HasColumnType("jsonb");
         });
 
         // ── tamp-EOProvenance (ADR 0011) ──

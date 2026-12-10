@@ -25,14 +25,17 @@ public sealed class PolicyService
     private readonly CapabilityEvaluator _capabilities;
     private readonly AuditLog _audit;
     private readonly RiskInputsBuilder _inputs;
+    private readonly Projects.ProjectStatusRefreshQueue _statuses;
 
     public PolicyService(
-        FindingsDbContext db, CapabilityEvaluator capabilities, AuditLog audit, RiskInputsBuilder inputs)
+        FindingsDbContext db, CapabilityEvaluator capabilities, AuditLog audit, RiskInputsBuilder inputs,
+        Projects.ProjectStatusRefreshQueue statuses)
     {
         _db = db;
         _capabilities = capabilities;
         _audit = audit;
         _inputs = inputs;
+        _statuses = statuses;
     }
 
     public async Task<IReadOnlyList<PolicyCard>> LibraryAsync(CancellationToken ct = default)
@@ -129,6 +132,7 @@ public sealed class PolicyService
                   + $"basis {RiskScorer.WeightBasis(config):0.#}");
 
         await _db.SaveChangesAsync(ct);
+        _statuses.All();   // TFND-304: every project scored by this policy moves
         return Result<Guid>.Ok(policy.Id);
     }
 
@@ -224,6 +228,7 @@ public sealed class PolicyService
                 : policy.Name);
 
         await _db.SaveChangesAsync(ct);
+        _statuses.All();   // TFND-304: its assignments moved to another policy
         return Result<bool>.Ok(true);
     }
 

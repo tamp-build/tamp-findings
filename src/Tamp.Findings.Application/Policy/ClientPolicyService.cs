@@ -24,7 +24,8 @@ public sealed class ClientPolicyService(
     FindingsDbContext db,
     CapabilityEvaluator capabilities,
     AuditLog audit,
-    ApprovalService approvals)
+    ApprovalService approvals,
+    Projects.ProjectStatusRefreshQueue statuses)
 {
     /// <summary>What the client-policy screen needs: the client's name, its
     /// inherited template, and its own hardening overlay.</summary>
@@ -69,6 +70,7 @@ public sealed class ClientPolicyService(
             subjectId: clientId, subjectKind: nameof(Client),
             detail: $"{client.Name}: client policy hardening saved");
         await db.SaveChangesAsync(ct);
+        statuses.Client(clientId);   // TFND-304: every project under the client inherits it
         return Result<Guid>.Ok(clientId);
     }
 

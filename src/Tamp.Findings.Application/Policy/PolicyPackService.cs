@@ -19,7 +19,8 @@ namespace Tamp.Findings.Application.Policy;
 // refreshes an untouched IsSeeded && Version==1 seed) leaves a pack-managed template alone — the
 // pack wins over the shipped bootstrap. Idempotent: a template whose layer + scoring already match
 // the pack is left untouched (no version churn).
-public sealed class PolicyPackService(FindingsDbContext db, CapabilityEvaluator capabilities, AuditLog audit)
+public sealed class PolicyPackService(FindingsDbContext db, CapabilityEvaluator capabilities, AuditLog audit,
+    Projects.ProjectStatusRefreshQueue statuses)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
@@ -115,6 +116,7 @@ public sealed class PolicyPackService(FindingsDbContext db, CapabilityEvaluator 
                 subjectKind: "policy_pack",
                 detail: $"pack {pack.PackVersion ?? "(unversioned)"}: {created} created, {updated} updated, {unchanged} unchanged");
             await db.SaveChangesAsync(ct);
+            statuses.All();   // TFND-304: templates and archetype layers every project inherits
         }
 
         return Result<PolicyPackResult>.Ok(new PolicyPackResult(pack.PackVersion, created, updated, unchanged));

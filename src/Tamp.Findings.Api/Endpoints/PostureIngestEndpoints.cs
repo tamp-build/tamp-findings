@@ -31,7 +31,7 @@ public static class PostureIngestEndpoints
 
     private static async Task<IResult> IngestAsync(
         PostureIngestRequest req, HttpContext ctx, FindingsDbContext db, AuditLog audit,
-        BuildUpdateNotifier notifier, CancellationToken ct)
+        BuildUpdateNotifier notifier, ProjectStatusService statuses, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(req.Client)) return Results.BadRequest("client required");
         if (string.IsNullOrWhiteSpace(req.Project)) return Results.BadRequest("project required");
@@ -96,6 +96,7 @@ public static class PostureIngestEndpoints
         }
 
         await db.SaveChangesAsync(ct);
+        await statuses.ProjectChangedAsync(project!.Id, ct);   // TFND-304: the posture gates read these
         notifier.Publish(project!.Id);   // open views re-load so the gate rail reflects the new posture
         return Results.Ok(new PostureIngestResponse(project.Id, parsed.Count, created, updated));
     }

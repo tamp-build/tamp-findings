@@ -143,7 +143,8 @@ public sealed class DatabaseFixture : IAsyncLifetime
 
     private sealed class IntegrationFactory(string connectionString) : WebApplicationFactory<Program>
     {
-        protected override void ConfigureWebHost(IWebHostBuilder builder) =>
+        protected override void ConfigureWebHost(IWebHostBuilder builder)
+        {
             // HOST-LOCAL, not a process-global env var — a global set races the
             // other test hosts booting in parallel (TFND-173). Migration is left
             // ON (no skip-migrate setting): the app migrates this assembly's own
@@ -151,6 +152,12 @@ public sealed class DatabaseFixture : IAsyncLifetime
             // takes, so a broken migration fails the suite rather than only
             // failing production.
             builder.UseSetting("ConnectionStrings:Findings", connectionString);
+            // TFND-304: the project-status refresh worker sweeps EVERY project on a timer. In this
+            // shared database that is a background writer racing the tests' own (the flake class
+            // SuppressionExpiryWorker taught us), so it is off here; ProjectStatusRefreshTests
+            // drives ProjectStatusSweeper directly instead.
+            builder.UseSetting("ProjectStatus:Refresh:Enabled", "false");
+        }
     }
 }
 

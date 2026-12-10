@@ -45,6 +45,11 @@ public class ScoreSnapshotIntegrationTests
         return (project.Id, project.Name, [(v1.Id, v1.CommitSha!), (v2.Id, v2.CommitSha!)]);
     }
 
+    // One project's view (TFND-304): a portfolio load re-derives only PortfolioQuery.LiveBudget
+    // missing statuses itself, and the shared database is full of other tests' projects with none.
+    private static VisibleSet Only(Guid projectId) =>
+        new(false, new HashSet<Guid>(), new HashSet<Guid> { projectId });
+
     [SkippableFact]
     public async Task RecordForBuild_writes_a_snapshot_with_score_and_policy()
     {
@@ -87,7 +92,7 @@ public class ScoreSnapshotIntegrationTests
         using (var scope = _fx.Scope())
         {
             var portfolio = scope.ServiceProvider.GetRequiredService<PortfolioQuery>();
-            var row = (await portfolio.LoadAsync(VisibleSet.Everything)).Single(r => r.ProjectName == projectName);
+            var row = (await portfolio.LoadAsync(Only(projectId))).Single(r => r.ProjectName == projectName);
             // Oldest-first, straight from the snapshots, one dated point per commit (TFND-269).
             Assert.Equal(new double?[] { s0, s1 }, row.Scored.Select(p => p.Score));
             Assert.Equal(new[] { builds[0].Sha, builds[1].Sha }, row.Scored.Select(p => p.CommitSha));
@@ -115,7 +120,7 @@ public class ScoreSnapshotIntegrationTests
         using (var scope = _fx.Scope())
         {
             var portfolio = scope.ServiceProvider.GetRequiredService<PortfolioQuery>();
-            var row = (await portfolio.LoadAsync(VisibleSet.Everything)).Single(r => r.ProjectName == projectName);
+            var row = (await portfolio.LoadAsync(Only(projectId))).Single(r => r.ProjectName == projectName);
             Assert.Equal(2, row.Scored.Count);
             Assert.DoesNotContain(999d, row.Scored.Select(p => p.Score));   // wrong-policy snapshot never leaks into the trend
         }

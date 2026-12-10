@@ -56,7 +56,8 @@ public sealed class FindingTriageService(
     CategoryFindingsQuery categories,
     CapabilityEvaluator capabilities,
     AuditLog audit,
-    ScoreSnapshotService snapshots)
+    ScoreSnapshotService snapshots,
+    ProjectStatusService status)
 {
     public async Task<TriageView> LoadAsync(
         Guid projectId, string? commitSha, string category, CancellationToken ct = default)
@@ -294,8 +295,12 @@ public sealed class FindingTriageService(
         // Re-freeze the newest affected build's score (TFND-176) so the portfolio and the
         // trend move with the verdict. Older builds keep the score they were frozen with:
         // that point in the trend is what was believed then.
+        // Recording the snapshot also re-derives the project's stored status (TFND-304); a verdict
+        // that touched only builds with no commit sha gets no snapshot, so it refreshes directly.
         if (touchedCommits.Count > 0)
             await snapshots.RecordForCommitAsync(projectId, touchedCommits[0], ct);
+        else
+            await status.ProjectChangedAsync(projectId, ct);
 
         return Result<TriageState>.Ok(to);
     }

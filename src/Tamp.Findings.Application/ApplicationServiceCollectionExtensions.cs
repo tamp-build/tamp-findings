@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Tamp.Findings.Application;
 
@@ -73,6 +74,20 @@ public static class ApplicationServiceCollectionExtensions
         services.AddSingleton<Projects.BuildUpdateNotifier>();   // TFND-224
         services.AddScoped<Projects.ScoreSnapshotService>();
         services.AddScoped<Projects.ProjectTrendQuery>();   // TFND-269: dated, time-windowed trends
+        // TFND-304: each project's evaluated status, stored at write time so the portfolio reads
+        // it instead of scoring the estate on every load. The queue is what writers hand
+        // many-project changes to; the sweeper is what the refresh worker runs.
+        services.AddScoped<Projects.ProjectStatusService>();
+        services.AddScoped<Projects.ProjectStatusFingerprints>();
+        services.AddSingleton<Projects.ProjectStatusRefreshQueue>();
+        services.AddSingleton<Projects.ProjectStatusSweeper>();
+        // The status evaluation is build-evaluation's (GateDecisionService), which resolves the
+        // enforcement mode, so every host that stores a status needs the deployment's enforcement
+        // lock. The API host registers the configured one (Program.cs, before this call); a host
+        // that configures nothing gets the default Program.cs uses when the setting is unset —
+        // unlocked. TryAdd, so a configured registration always wins.
+        services.TryAddSingleton(new Risk.InstanceEnforcementPolicy(
+            configLocked: false, Tamp.Findings.Domain.Values.EnforcementMode.Enforcing));
         services.AddScoped<Projects.HierarchyService>();
         services.AddScoped<Explorer.FindingsExplorerQuery>();
         services.AddScoped<Explorer.DastExplorerQuery>();

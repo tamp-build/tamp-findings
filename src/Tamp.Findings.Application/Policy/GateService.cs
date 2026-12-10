@@ -34,14 +34,17 @@ public sealed class GateService
     private readonly CapabilityEvaluator _capabilities;
     private readonly AuditLog _audit;
     private readonly PolicyResolver _resolver;
+    private readonly Projects.ProjectStatusService _status;
 
     public GateService(
-        FindingsDbContext db, CapabilityEvaluator capabilities, AuditLog audit, PolicyResolver resolver)
+        FindingsDbContext db, CapabilityEvaluator capabilities, AuditLog audit, PolicyResolver resolver,
+        Projects.ProjectStatusService status)
     {
         _db = db;
         _capabilities = capabilities;
         _audit = audit;
         _resolver = resolver;
+        _status = status;
     }
 
     /// <summary>
@@ -133,6 +136,7 @@ public sealed class GateService
             detail: string.Join("; ", changes));
 
         await _db.SaveChangesAsync(ct);
+        await _status.ProjectChangedAsync(project.Id, ct);   // TFND-304
         return Result<int>.Ok(changes.Count);
     }
 
@@ -223,6 +227,7 @@ public sealed class GateService
             detail: "hardened: " + string.Join("; ", changes));
 
         await _db.SaveChangesAsync(ct);
+        await _status.ProjectChangedAsync(project.Id, ct);   // TFND-304
         return Result<bool>.Ok(true);
     }
 

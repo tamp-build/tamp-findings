@@ -12,7 +12,8 @@ namespace Tamp.Findings.Application.Compliance;
 // human "we know, and we accept it" that stops the adrConformance gate from blocking on
 // that one finding, the same way a VEX statement dispositions a vulnerability. Not a muted
 // gate: the finding stays listed; only its block flag clears until the expiry.
-public sealed class ConformanceDispositionService(FindingsDbContext db, CapabilityEvaluator capabilities, AuditLog audit)
+public sealed class ConformanceDispositionService(FindingsDbContext db, CapabilityEvaluator capabilities, AuditLog audit,
+    ProjectStatusService status)
 {
     public async Task<Result<Guid>> DisposeAsync(
         Principal actor, ScopeTarget scope, Guid projectId, Guid findingId,
@@ -45,6 +46,7 @@ public sealed class ConformanceDispositionService(FindingsDbContext db, Capabili
             detail: $"{finding.AdrRef}/{finding.RuleId} accepted{(expiry is { } x ? $" until {x:yyyy-MM-dd}" : "")}: {finding.DispositionJustification}");
 
         await db.SaveChangesAsync(ct);
+        await status.ProjectChangedAsync(projectId, ct);   // TFND-304: the adrConformance gate stops blocking on it
         return Result<Guid>.Ok(finding.Id);
     }
 }

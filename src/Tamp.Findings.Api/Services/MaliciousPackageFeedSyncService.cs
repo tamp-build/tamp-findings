@@ -15,7 +15,8 @@ namespace Tamp.Findings.Api.Services;
 public sealed class MaliciousPackageFeedSyncService(
     IHttpClientFactory httpClientFactory,
     FindingsDbContext db,
-    ILogger<MaliciousPackageFeedSyncService> log)
+    ILogger<MaliciousPackageFeedSyncService> log,
+    Tamp.Findings.Application.Projects.ProjectStatusRefreshQueue statuses)
 {
     public const string Source = "osv-malicious";
     public static readonly string[] Ecosystems = ["NuGet", "npm"];
@@ -45,6 +46,8 @@ public sealed class MaliciousPackageFeedSyncService(
                 errors.Add($"{eco}: {ex.Message}");
             }
         }
+        // TFND-304: the banned-component gate reads this list, for every project.
+        if (inserted + updated > 0) statuses.All();
         return new SyncResult(Ecosystems.Length, inserted, updated, skipped, errors);
     }
 

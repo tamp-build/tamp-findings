@@ -178,7 +178,8 @@ public static class RiskPolicyEndpoints
             clone.Config, clone.CreatedAt, clone.UpdatedAt));
     }
 
-    private static async Task<IResult> UpdateAsync(Guid id, UpdateRiskPolicyRequest req, HttpContext ctx, FindingsDbContext db, CancellationToken ct)
+    private static async Task<IResult> UpdateAsync(Guid id, UpdateRiskPolicyRequest req, HttpContext ctx, FindingsDbContext db,
+        Tamp.Findings.Application.Projects.ProjectStatusService status, CancellationToken ct)
     {
         var (_, deny) = await RequireAdminAsync(ctx, db, ct);
         if (deny is not null) return deny;
@@ -197,10 +198,12 @@ public static class RiskPolicyEndpoints
 
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateException) { return Results.Conflict("policy name conflict"); }
+        status.EverythingChanged();   // TFND-304: every project scored by it moves
         return Results.Ok(new RiskPolicyFull(p.Id, p.Name, p.Description, p.IsDefault, p.IsSeeded, p.Config, p.CreatedAt, p.UpdatedAt));
     }
 
-    private static async Task<IResult> DeleteAsync(Guid id, HttpContext ctx, FindingsDbContext db, CancellationToken ct)
+    private static async Task<IResult> DeleteAsync(Guid id, HttpContext ctx, FindingsDbContext db,
+        Tamp.Findings.Application.Projects.ProjectStatusService status, CancellationToken ct)
     {
         var (_, deny) = await RequireAdminAsync(ctx, db, ct);
         if (deny is not null) return deny;
@@ -209,10 +212,12 @@ public static class RiskPolicyEndpoints
         if (p.IsDefault) return Results.Conflict("cannot delete the default policy; set another default first");
         db.RiskPolicies.Remove(p);
         await db.SaveChangesAsync(ct);
+        status.EverythingChanged();   // TFND-304: its projects fall through to the next policy
         return Results.NoContent();
     }
 
-    private static async Task<IResult> SetDefaultAsync(Guid id, HttpContext ctx, FindingsDbContext db, CancellationToken ct)
+    private static async Task<IResult> SetDefaultAsync(Guid id, HttpContext ctx, FindingsDbContext db,
+        Tamp.Findings.Application.Projects.ProjectStatusService status, CancellationToken ct)
     {
         var (_, deny) = await RequireAdminAsync(ctx, db, ct);
         if (deny is not null) return deny;
@@ -231,10 +236,12 @@ public static class RiskPolicyEndpoints
         target.UpdatedAt = DateTimeOffset.UtcNow;
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
+        status.EverythingChanged();   // TFND-304: every project on the default moves
         return Results.NoContent();
     }
 
-    private static async Task<IResult> AssignClientAsync(Guid clientId, AssignPolicyRequest req, HttpContext ctx, FindingsDbContext db, CancellationToken ct)
+    private static async Task<IResult> AssignClientAsync(Guid clientId, AssignPolicyRequest req, HttpContext ctx, FindingsDbContext db,
+        Tamp.Findings.Application.Projects.ProjectStatusService status, CancellationToken ct)
     {
         var (_, deny) = await RequireAdminAsync(ctx, db, ct);
         if (deny is not null) return deny;
@@ -247,10 +254,12 @@ public static class RiskPolicyEndpoints
         }
         client.RiskPolicyId = req.PolicyId;
         await db.SaveChangesAsync(ct);
+        status.ClientChanged(clientId);   // TFND-304
         return Results.NoContent();
     }
 
-    private static async Task<IResult> AssignProjectAsync(Guid projectId, AssignPolicyRequest req, HttpContext ctx, FindingsDbContext db, CancellationToken ct)
+    private static async Task<IResult> AssignProjectAsync(Guid projectId, AssignPolicyRequest req, HttpContext ctx, FindingsDbContext db,
+        Tamp.Findings.Application.Projects.ProjectStatusService status, CancellationToken ct)
     {
         var (_, deny) = await RequireAdminAsync(ctx, db, ct);
         if (deny is not null) return deny;
@@ -263,6 +272,8 @@ public static class RiskPolicyEndpoints
         }
         project.RiskPolicyId = req.PolicyId;
         await db.SaveChangesAsync(ct);
+        await status.ProjectChangedAsync(projectId, ct);   // TFND-304
+        status.PolicyRenamed(projectId);                   // and its trend, in the background
         return Results.NoContent();
     }
 
@@ -293,7 +304,8 @@ public static class RiskPolicyEndpoints
     }
 
     private static async Task<IResult> ForkProjectPolicyAsync(
-        Guid projectId, HttpContext ctx, FindingsDbContext db, Tamp.Findings.Application.Risk.ScoringPolicyResolver scoring, CancellationToken ct)
+        Guid projectId, HttpContext ctx, FindingsDbContext db, Tamp.Findings.Application.Risk.ScoringPolicyResolver scoring,
+        Tamp.Findings.Application.Projects.ProjectStatusService status, CancellationToken ct)
     {
         var (user, deny) = await RequireAdminAsync(ctx, db, ct);
         if (deny is not null) return deny;
@@ -330,6 +342,10 @@ public static class RiskPolicyEndpoints
         db.RiskPolicies.Add(fork);
         project.RiskPolicyId = fork.Id;
         await db.SaveChangesAsync(ct);
+        // TFND-304: a fork is a copy, so the verdict should not move — but the policy NAME does,
+        // and the stored row (and the trend, which reads snapshots by policy name) carries it.
+        await status.ProjectChangedAsync(projectId, ct);
+        status.PolicyRenamed(projectId);
 
         return Results.Ok(new RiskPolicyFull(
             fork.Id, fork.Name, fork.Description, fork.IsDefault, fork.IsSeeded,
@@ -373,6 +389,7 @@ public static class RiskPolicyEndpoints
         Guid projectId, SetControlDispositionsRequest req, HttpContext ctx, FindingsDbContext db,
         Tamp.Findings.Application.Compliance.ControlDispositionQuery coverage,
         Tamp.Findings.Application.Compliance.ControlDowngradeService downgrades,
+        Tamp.Findings.Application.Projects.ProjectStatusService status,
         CancellationToken ct)
     {
         var (_, deny) = await RequireAdminAsync(ctx, db, ct);
@@ -453,6 +470,7 @@ public static class RiskPolicyEndpoints
         // jsonb POCO mutations aren't always change-tracked; force the update.
         db.Entry(project).Property(p => p.PolicyLayer).IsModified = true;
         await db.SaveChangesAsync(ct);
+        await status.ProjectChangedAsync(projectId, ct);   // TFND-304: the no-unmapped meta-gate reads these
 
         var cov = await coverage.ForProjectAsync(projectId, null, ct);
         return Results.Ok(new ControlDispositionsResult(

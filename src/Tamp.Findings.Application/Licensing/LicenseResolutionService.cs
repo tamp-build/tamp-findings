@@ -21,7 +21,10 @@ namespace Tamp.Findings.Application.Licensing;
 public sealed class LicenseResolutionService(
     FindingsDbContext db,
     CapabilityEvaluator capabilities,
-    AuditLog audit)
+    AuditLog audit,
+    // The queue, not ProjectStatusService: the evaluation reads licence resolutions through
+    // this very service, so depending on the status service would be a DI cycle.
+    Projects.ProjectStatusRefreshQueue statuses)
 {
     /// <summary>Every resolution as a purl → SPDX map (case-insensitive on purl).</summary>
     public async Task<IReadOnlyDictionary<string, string>> MapAsync(CancellationToken ct = default)
@@ -67,6 +70,7 @@ public sealed class LicenseResolutionService(
             subjectId: existing.Id, subjectKind: "license-resolution",
             detail: $"{purl} → {spdx}");
         await db.SaveChangesAsync(ct);
+        statuses.All();   // TFND-304: global — every project whose SBOM carries the purl
         return Result<Guid>.Ok(existing.Id);
     }
 
@@ -83,6 +87,7 @@ public sealed class LicenseResolutionService(
         audit.Record(actor, AuditActions.LicenseResolutionCleared, AuditClass.Risk,
             subjectId: existing.Id, subjectKind: "license-resolution", detail: purl);
         await db.SaveChangesAsync(ct);
+        statuses.All();   // TFND-304
         return Result<Guid>.Ok(existing.Id);
     }
 }

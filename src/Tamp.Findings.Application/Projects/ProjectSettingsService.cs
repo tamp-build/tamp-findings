@@ -22,15 +22,17 @@ public sealed class ProjectSettingsService
     private readonly CapabilityEvaluator _capabilities;
     private readonly IngestTokenService _tokens;
     private readonly AuditLog _audit;
+    private readonly ProjectStatusService _status;
 
     public ProjectSettingsService(
         FindingsDbContext db, CapabilityEvaluator capabilities,
-        IngestTokenService tokens, AuditLog audit)
+        IngestTokenService tokens, AuditLog audit, ProjectStatusService status)
     {
         _db = db;
         _capabilities = capabilities;
         _tokens = tokens;
         _audit = audit;
+        _status = status;
     }
 
     // ---- Ingest tokens ----------------------------------------------------
@@ -160,6 +162,8 @@ public sealed class ProjectSettingsService
             detail: $"{ArchetypeName(before)} → {ArchetypeName(archetype)}");
 
         await _db.SaveChangesAsync(ct);
+        // TFND-304: the archetype decides which gates apply and which categories score.
+        await _status.ProjectChangedAsync(project.Id, ct);
         return Result<bool>.Ok(true);
     }
 

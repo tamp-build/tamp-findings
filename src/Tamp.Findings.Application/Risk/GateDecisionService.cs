@@ -29,7 +29,12 @@ public sealed record GateDecisionResult(
     // service has already built the RiskInputs and run the scorer, and a second
     // caller doing it again would be a second derivation of one number — the
     // "9 gates enabled" bug class, which this service exists to prevent.
-    RiskResult CurrentRisk);
+    RiskResult CurrentRisk)
+{
+    /// <summary>The newest build that counts of the current commit (TFND-304): the one build row the
+    /// stored project status points at. The verdict itself is the whole commit's.</summary>
+    public Guid? CurrentHeadBuildId { get; init; }
+}
 
 // Evaluates the latest canonical build of a project against its effective risk
 // policy + gates, WITH the prior canonical build for the delta-aware gates, and
@@ -88,6 +93,7 @@ public sealed class GateDecisionService
                 CommitSha = g.First().CommitSha,
                 VersionString = g.First().VersionString,
                 Latest = g.Where(v => !v.TelemetryOnly).Max(v => v.CreatedAt),
+                HeadId = g.Where(v => !v.TelemetryOnly).OrderByDescending(v => v.CreatedAt).First().Id,
                 CvIds = g.Select(v => v.Id).ToList(),
             })
             .OrderByDescending(g => g.Latest)
@@ -150,7 +156,10 @@ public sealed class GateDecisionService
             PolicyName: policy.Name,
             Evaluation: evaluation,
             Mode: mode,
-            CurrentRisk: currentResult));
+            CurrentRisk: currentResult)
+        {
+            CurrentHeadBuildId = current.HeadId,
+        });
     }
 
 }
