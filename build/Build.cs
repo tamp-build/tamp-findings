@@ -189,6 +189,9 @@ class Build : SecurityPipelineBuild
     protected override Target Sbom => _ => _
         .Produces("artifacts/security/*.cdx.json")
         .DependsOn(SbomDependencies)
+        // TFND-318: the base declares this; an override does not inherit it.
+        // See ScanAll.
+        .AssuredAfterFailure()
         .Description("Cross-ecosystem CycloneDX SBOM via Syft (.NET + npm + anything else Syft catalogs).")
         .Executes(() =>
         {
@@ -301,6 +304,10 @@ class Build : SecurityPipelineBuild
     // and for air-gapped machines.
     protected override Target SecurityScanOpenGrep => _ => _
         .Description("OpenGrep SAST scan (SARIF) using the hash-locked rule packs in build/opengrep-rules.lock.json, read from TAMP_FINDINGS_OPENGREP_RULES_DIR (TFND-316). Fetches only a pinned pack that is missing locally. Skipped only when opengrep is not on PATH.")
+        // TFND-318: the base declares this; an override does not inherit it.
+        // It matters less for OpenGrep's own failure (that is the throw below)
+        // than for a failure BEFORE it, such as the SBOM. See ScanAll.
+        .AssuredAfterFailure()
         .Executes(async () =>
         {
             var resolved = Tool.TryFromPath("opengrep", RootDirectory.Value);
@@ -969,6 +976,9 @@ class Build : SecurityPipelineBuild
     protected override Target SecurityScanRoslyn => _ => _
         .Description("Roslyn SARIF leg — builds each src/ project with /p:IncludeSecurityAnalyzers=true. Excludes build/ to avoid the build orchestrator overwriting itself; excludes tests/ via Directory.Build.props condition.")
         .DependsOn(SbomDependencies)
+        // TFND-318: the base declares this; an override does not inherit it.
+        // Without it this leg was "not run" whenever OpenGrep failed. See ScanAll.
+        .AssuredAfterFailure()
         .Executes(() =>
         {
             SecurityArtifactsDir.CreateDirectory();
@@ -1047,6 +1057,8 @@ class Build : SecurityPipelineBuild
     Target SecurityScanGrype => _ => _
         .RequiresNetwork().Produces("artifacts/security/tamp.findings.cves.cdx.json")
         .DependsOn(nameof(Sbom))
+        // TFND-318: a ScanAll leg must run whatever failed before it. See ScanAll.
+        .AssuredAfterFailure()
         .Requires(() => GrypeTool is not null)
         .Description("Run Grype against the CycloneDX SBOM, emit an enriched CycloneDX file with CVEs folded in. First run downloads Grype's vuln DB (~5 min); subsequent runs are seconds.")
         .Executes(() => Grype.Scan(GrypeTool!, s => s
@@ -1058,6 +1070,10 @@ class Build : SecurityPipelineBuild
 
     Target SecurityScanSecrets => _ => _
         .Produces("artifacts/security/trufflehog.jsonl")
+        // TFND-318: this is the leg the 2026-12-10 OpenGrep failure skipped,
+        // which left a build with no secrets evidence and the project Blocked.
+        // Secrets evidence must not depend on the SAST tooling working. See ScanAll.
+        .AssuredAfterFailure()
         .Requires(() => TrufflehogTool is not null)
         .Description("TruffleHog filesystem scan emitting JSONL findings (one per line). --no-verification keeps this offline and fast; verification can be re-enabled in CI when network egress is allowed. Scans explicit top-level paths rather than '.' because --exclude-paths filters RESULTS and not traversal (TFND-172 / TAM-291). NOTE: bypasses Tamp.TruffleHog.V3.SetOutput due to TAM-263 — TruffleHog v3 has no --output flag, so we capture stdout to a file directly.")
         .Executes(() => RunTrufflehog());
@@ -1712,6 +1728,65 @@ class Build : SecurityPipelineBuild
             Console.WriteLine($"[deploy] ✓ tamp-findings-api now running {ImageDeployShaTag} in ns/{DeployNamespace}");
         });
 
+    // ScanAll runs nothing itself. It is an aggregate that pulls the scan legs
+    // into one plan, and the one thing it must guarantee is that every leg runs
+    // whether or not an earlier leg failed (TFND-318).
+    //
+    // It did not. On 2026-12-10 semgrep.dev started serving p/xss in a shape
+    // OpenGrep 2.1.0 rejects (exit 7). SecurityScanOpenGrep threw, and the Tamp
+    // executor did what it does after any failure: it went on through the plan
+    // but ran ONLY the targets that declare AssuredAfterFailure(), and marked
+    // every other one "not run: build already failed". The dogfood log of that
+    // run (GitHub run 48594821943) says exactly this:
+    //
+    //   ==> SecurityScanOpenGrep threw Exception: opengrep exited with 7
+    //   ==> SecurityScanRoslyn (not run: build already failed)
+    //   ==> SecurityScanSecrets (not run: build already failed)
+    //
+    // So the secrets scan never ran, Ingest posted a build with no secrets
+    // evidence, and tamp-findings sat Blocked on the lab for about three hours.
+    // The Roslyn SAST leg was lost the same way, and nobody noticed that one.
+    //
+    // The legs that DID run are the instructive part. SecurityPipelineBuild
+    // declares every one of its collect-stage targets AssuredAfterFailure (its
+    // #151 collect stage: one scanner failing must not suppress the others'
+    // evidence). SecurityScan and SecurityScanTrivy we inherit untouched, so
+    // they kept it; SecurityScanCveSbom's override restates it. But overriding
+    // a Tamp target replaces its WHOLE definition, modifiers included, so the
+    // overrides of Sbom, SecurityScanOpenGrep and SecurityScanRoslyn silently
+    // dropped it, and the two legs that are ours alone (SecurityScanGrype,
+    // SecurityScanSecrets) never had it. Nothing warns about either.
+    //
+    // Tamp has the semantics we need; we were not asking for them. So the fix
+    // is that EVERY target ScanAll reaches declares AssuredAfterFailure(). Two
+    // rules follow, and only this comment and the ones at each leg keep them:
+    //  - a new leg added to the DependsOn below must declare it; and
+    //  - an override of a base scanner must restate it, because the override
+    //    does not inherit it.
+    // Restore (pulled in by SbomDependencies) is the exception: it runs first,
+    // and if it fails the legs still run and fail on their own account, which
+    // is the honest outcome.
+    //
+    // Why AssuredAfterFailure and not FailureMode.Continue, which reads like the
+    // closer match ("run everything, then report")? Continue is declared on the
+    // target that FAILS, so it would have to be on every leg, including the base
+    // targets SecurityScan and SecurityScanTrivy, which are Fatal and which we
+    // would have to override (copying their bodies) just to change that. A
+    // Fatal failure in any of them would still skip every non-assured leg after
+    // it. AssuredAfterFailure is declared on the target that must RUN, so a
+    // failure anywhere, ours or the base's, cannot skip a leg. It is also what
+    // the base already uses for exactly this purpose. Its one side effect: on
+    // Ctrl+C, assured targets still run as cleanup within the shutdown grace
+    // period (a second Ctrl+C forces the exit). The base's own legs already
+    // behave that way.
+    //
+    // A failure is never turned into a success. The failed leg is recorded as
+    // Failed, the build exits non-zero (the first failure's exit code), the
+    // summary says "BUILD FAILED — first failed target: <leg>", and the
+    // "FAILED (n):" block under it names every leg that failed, with its reason.
+    // ScanAll itself is deliberately NOT assured: it reports NotRun when a leg
+    // failed, because the aggregate did not succeed. The order is unchanged:
+    // DependsOn still puts Sbom before Grype and osv-scanner, which read it.
     Target ScanAll => _ => _
         .DependsOn(nameof(Sbom), nameof(SecurityScanGrype), nameof(SecurityScan), nameof(SecurityScanCveSbom), nameof(SecurityScanTrivy), nameof(SecurityScanSecrets))
         .Description("Run every scan in artifacts/security/. The API process MUST be stopped first — the Roslyn scan rebuilds with /p:NoIncremental=true and will fight a running API for the DLL locks. Follow up with the Ingest target after the API is back up.");
