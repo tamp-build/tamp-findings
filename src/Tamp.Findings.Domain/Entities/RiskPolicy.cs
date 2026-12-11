@@ -178,4 +178,16 @@ public static class RiskCategoryNames
     // shipping a headless service should be able to zero it without touching
     // anything else.
     public const string Accessibility = "accessibility";
+
+    /// <summary>
+    /// Every key above, in the order they are declared (TFND-317). The agent surface
+    /// validates a caller's category against this and lists it back when the key is
+    /// wrong, so a key added above without being added here would be a category an
+    /// agent is told does not exist.
+    /// </summary>
+    public static readonly IReadOnlyList<string> All =
+    [
+        Cve, Secrets, SastSevere, IacSevere, Coverage, SbomStaleness, BaseImageAge, Tests,
+        License, SastLow, MissingScanners, DastSevere, DastLow, Quality, Accessibility,
+    ];
 }

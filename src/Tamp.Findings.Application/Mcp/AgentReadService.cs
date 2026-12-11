@@ -606,9 +606,7 @@ public sealed class AgentReadService
         // does not score DAST" from "this project scores DAST at zero", and
         // those lead to opposite advice.
         var categories = risk.Breakdown
-            .Select(c => new AgentScoreCategory(
-                c.Key, c.Enabled, Math.Round(c.EffectiveMax, 1), Math.Round(c.SubScore, 3),
-                Math.Round(c.Contribution, 1), c.Saturated))
+            .Select(Figures)
             .OrderByDescending(c => c.Contribution)
             .ThenBy(c => c.Key, StringComparer.Ordinal)
             .ToArray();
@@ -625,6 +623,484 @@ public sealed class AgentReadService
             categories,
             Unavailable: null);
     }
+
+    /// <summary>
+    /// What is behind one score category, for the build the score came from (TFND-317).
+    ///
+    /// get_score says WHERE the points are; this says WHAT they are, so an agent sent to bring a
+    /// score down can pick the category costing the most and leave with a worklist instead of a
+    /// number. The goal it exists for, in Scott's words: the agent "needs to see scoring so it
+    /// knows what to remediate".
+    ///
+    /// Two rules make it trustworthy, and both are about not becoming a second source of truth:
+    ///
+    /// - THE SAME BUILD. The score comes from <see cref="GateDecisionService"/>, and the list is
+    ///   read from the exact build ids that scoring pass used (<see cref="CategoryFindingsQuery.ForBuild"/>),
+    ///   not re-resolved from a sha. A list and a number about two different builds would look
+    ///   like one answer and be two.
+    /// - THE SAME QUERIES. Every list is the one the category detail page already shows
+    ///   (<see cref="CategoryFindingsQuery"/>, the hub's image query, the scorer's own scanner
+    ///   expectations). Nothing here re-derives which rows count. The scorer's own count for the
+    ///   category travels beside the list, so a disagreement is visible in the answer rather
+    ///   than discovered by somebody comparing screens.
+    ///
+    /// Null for a project outside the token's scope — the same answer every other read gives, so
+    /// this tool confirms nothing about a project its caller cannot see.
+    /// </summary>
+    public async Task<AgentCategoryDetail?> ScoreCategoryAsync(
+        AgentIdentity agent, Guid projectId, AgentCategoryRequest request, CancellationToken ct = default)
+    {
+        if (Denied(agent) is not null) return null;
+
+        var projects = await VisibleIdsAsync(agent, ct);
+        if (!projects.Contains(projectId)) return null;
+
+        // Matched case-insensitively and answered in canonical form; an unknown key is refused
+        // with the list, because "try again" is useless without the keys to try.
+        var key = RiskCategoryNames.All.FirstOrDefault(k =>
+            string.Equals(k, request.Category?.Trim(), StringComparison.OrdinalIgnoreCase));
+        if (key is null)
+        {
+            return AgentCategoryDetail.Refused(projectId,
+                $"'{request.Category}' is not a score category. Valid keys: {string.Join(", ", RiskCategoryNames.All)}.");
+        }
+
+        var sha = string.IsNullOrWhiteSpace(request.CommitSha) ? null : request.CommitSha.Trim();
+        var (status, result) = await _gates.ForCommitAsync(projectId, sha, ct);
+        if (status != GateDecisionStatus.Ok || result?.CurrentInputs is not { } inputs || result.PolicyConfig is not { } policy)
+        {
+            return AgentCategoryDetail.Unscored(projectId, key, status switch
+            {
+                GateDecisionStatus.NoBuilds when sha is not null =>
+                    $"No canonical build of this project has commit '{sha}'. This tool reads the builds "
+                    + "get_score and list_builds score — main or master, no pull-request ref. Omit "
+                    + "commitSha for the latest.",
+                GateDecisionStatus.NoBuilds =>
+                    "This project has no canonical build yet, so it is unscored and no category has "
+                    + "anything behind it. Unscored is not a score of zero and not a clean bill of health.",
+                _ => "No score is available for this project.",
+            });
+        }
+
+        var row = result.CurrentRisk.Breakdown.FirstOrDefault(b => b.Key == key);
+        var detail = new AgentCategoryDetail(
+            projectId, result.Current.CommitSha, result.Current.VersionString, result.PolicyName, key,
+            row is null ? null : Figures(row),
+            ScorerInputs: null, ScorerCounted: null, ItemKind: null, Items: [], Total: 0, Matching: 0, Offset: 0,
+            Summary: null, Closure: null, Note: null, Unavailable: null, Refusal: null);
+
+        // Not scored is its own answer, and the opposite of scoring zero: there is nothing to fix
+        // here for the score's sake, and a list would invite work that moves nothing.
+        if (row is null)
+        {
+            return detail with
+            {
+                Note = $"'{key}' is not scored for this project: policy '{result.PolicyName}' has no such "
+                     + "category once it is fitted to the project's archetype (a library, for example, "
+                     + "is not scored on DAST or base images). That is not a score of zero — fixing "
+                     + "anything here will not move the number.",
+            };
+        }
+
+        if (!row.Enabled)
+        {
+            return detail with
+            {
+                Note = $"'{key}' is disabled in policy '{result.PolicyName}', so it is NOT scored. That is "
+                     + "different from scoring zero — fixing anything here will not move the number.",
+            };
+        }
+
+        var query = _categories.ForBuild(result.CurrentBuildIds);
+        var list = key switch
+        {
+            RiskCategoryNames.Cve => await CveListAsync(query, projectId, inputs, ct),
+            RiskCategoryNames.SbomStaleness => await StalenessListAsync(query, projectId, inputs, ct),
+            RiskCategoryNames.Coverage => await CoverageListAsync(query, projectId, inputs, policy, ct),
+            RiskCategoryNames.Tests => await TestsListAsync(query, projectId, inputs, ct),
+            RiskCategoryNames.License => await LicenseListAsync(query, projectId, inputs, ct),
+            RiskCategoryNames.MissingScanners => await MissingScannersListAsync(query, projectId, inputs, policy, ct),
+            RiskCategoryNames.BaseImageAge => await BaseImageListAsync(query, projectId, inputs, policy, ct),
+            RiskCategoryNames.Quality => await QualityListAsync(query, projectId, inputs, ct),
+            _ => await FindingListAsync(query, projectId, key, inputs, ct),
+        };
+
+        // Paging over the scorer-ordered list: worst first, so the first page is the work.
+        IEnumerable<IAgentCategoryItem> matching = list.Items;
+        if (request.Contains is { Length: > 0 } fragment)
+            matching = matching.Where(i => i.MatchText().Contains(fragment.Trim(), StringComparison.OrdinalIgnoreCase));
+        var matched = matching.ToArray();
+
+        var take = Math.Clamp(request.Limit ?? 100, 1, 500);
+        var skip = Math.Max(0, request.Offset ?? 0);
+        var page = matched.Skip(skip).Take(take).ToArray();
+
+        // The closure is only meaningful for a stale component, and it reads the whole SBOM graph,
+        // so it is computed for the one component asked about rather than for every row.
+        IReadOnlyList<AgentClosureComponent>? closure = null;
+        string? closureNote = null;
+        if (request.Purl is { Length: > 0 } purl)
+        {
+            if (key == RiskCategoryNames.SbomStaleness)
+            {
+                closure = (await query.StalenessClosureAsync(projectId, null, purl.Trim(), ct))
+                    .Select(c => new AgentClosureComponent(c.Name, c.Version, c.Purl, c.Clicked, c.Outdated, c.AlreadyExempt, c.Via))
+                    .ToArray();
+                if (closure.Count == 0)
+                    closureNote = $"'{purl}' is not a component of this build's SBOM, so it has no closure.";
+            }
+            else
+            {
+                closureNote = "'purl' only applies to sbomStaleness; it was ignored.";
+            }
+        }
+
+        var notes = new[] { list.Note, CountNote(list, key), closureNote }.Where(n => n is not null);
+        return detail with
+        {
+            ScorerInputs = list.ScorerInputs,
+            ScorerCounted = list.ScorerCounted,
+            ItemKind = list.ItemKind,
+            Items = page,
+            Total = list.Items.Count,
+            Matching = matched.Length,
+            Offset = skip,
+            Summary = list.Summary,
+            Closure = closure,
+            Note = notes.Any() ? string.Join(" ", notes) : null,
+        };
+    }
+
+    // One category's figures, rounded the same way for get_score and get_score_category so an
+    // agent holding both reads the same numbers.
+    private static AgentScoreCategory Figures(RiskCategoryBreakdown c) => new(
+        c.Key, c.Enabled, Math.Round(c.EffectiveMax, 1), Math.Round(c.SubScore, 3),
+        Math.Round(c.Contribution, 1), c.Saturated);
+
+    // Said when the list and the scorer's count differ, which is the one way this tool could
+    // otherwise mislead. The scorer's count is the one the points come from.
+    private static string? CountNote(CategoryList list, string key)
+    {
+        if (list.ScorerCounted is not { } counted || counted == list.Items.Count) return null;
+
+        var why = key switch
+        {
+            RiskCategoryNames.Tests =>
+                "The scorer counts failures from the test report's totals; the list is the failed cases "
+                + "that were ingested individually, capped at 500.",
+            RiskCategoryNames.License =>
+                "The scorer counts a package once per build of this commit that ships it; the list names "
+                + "each package once.",
+            _ =>
+                "Rows whose severity this category does not weight (Info, or a Medium secret), or a "
+                + "scanner severity ceiling in the policy that moves a finding to another band, are listed "
+                + "here but not counted there.",
+        };
+        return $"The list has {list.Items.Count} item(s) and the scorer counted {counted}. {why} The "
+             + "scorer's count is the one the points come from.";
+    }
+
+    private static async Task<CategoryList> FindingListAsync(
+        CategoryFindingsQuery query, Guid projectId, string key, RiskInputs i, CancellationToken ct)
+    {
+        var rows = await query.LoadAsync(projectId, null, key, ct);
+        return FindingList(rows, key, i, summary: null);
+    }
+
+    private static CategoryList FindingList(
+        IReadOnlyList<CategoryFinding> rows, string key, RiskInputs i, object? summary)
+    {
+        // Open only: that is what the scorer counts. Dismissed and fixed rows are counted in the
+        // summary instead of listed, so "why is the page longer than this" has an answer.
+        var open = rows
+            .Where(r => r.Status == FindingStatus.Open)
+            .Select(r => (IAgentCategoryItem)new AgentCategoryFinding(
+                r.Id, r.Scanner.ToString(), r.RuleId, r.Severity.ToString(), r.Title,
+                r.FilePath, r.Line, r.SubCategory))
+            .ToArray();
+        var notCounted = rows
+            .Where(r => r.Status != FindingStatus.Open)
+            .GroupBy(r => r.Status.ToString())
+            .ToDictionary(g => g.Key, g => g.Count());
+
+        Dictionary<string, object?> inputs = key switch
+        {
+            RiskCategoryNames.Secrets => new() { ["verified"] = i.SecretsVerified, ["unverified"] = i.SecretsUnverified },
+            RiskCategoryNames.SastSevere => new() { ["critical"] = i.SastCritical, ["high"] = i.SastHigh },
+            RiskCategoryNames.SastLow => new() { ["medium"] = i.SastMedium, ["low"] = i.SastLow },
+            RiskCategoryNames.IacSevere => new() { ["critical"] = i.IacCritical, ["high"] = i.IacHigh },
+            RiskCategoryNames.DastSevere => new() { ["critical"] = i.DastCritical, ["high"] = i.DastHigh },
+            RiskCategoryNames.DastLow => new() { ["medium"] = i.DastMedium, ["low"] = i.DastLow },
+            RiskCategoryNames.Quality => new() { ["high"] = i.QualityHigh, ["medium"] = i.QualityMedium, ["low"] = i.QualityLow },
+            RiskCategoryNames.Accessibility => new() { ["severe"] = i.A11ySevere, ["moderate"] = i.A11yModerate, ["minor"] = i.A11yMinor },
+            _ => new(),
+        };
+        var counted = inputs.Values.Sum(v => v is int n ? n : 0);
+
+        return new CategoryList("finding", open, inputs, counted,
+            Summary: summary ?? new { notCounted },
+            Note: open.Length > 0
+                ? "Each item is a finding id; call get_finding for its code context. Fixing one moves the "
+                  + "score only once the next build is ingested."
+                : null);
+    }
+
+    private static async Task<CategoryList> QualityListAsync(
+        CategoryFindingsQuery query, Guid projectId, RiskInputs i, CancellationToken ct)
+    {
+        var overview = await query.QualityOverviewAsync(projectId, null, ct);
+        var notCounted = overview.Findings
+            .Where(r => r.Status != FindingStatus.Open)
+            .GroupBy(r => r.Status.ToString())
+            .ToDictionary(g => g.Key, g => g.Count());
+
+        // The quality-gate verdict rides along: it is the other half of "is quality a problem",
+        // though only the findings move this category's points.
+        return FindingList(overview.Findings, RiskCategoryNames.Quality, i, new
+        {
+            notCounted,
+            ran = overview.Ran,
+            qualityGate = overview.Gate is { } g
+                ? new { g.Status, g.Source, failedConditions = g.Conditions.Where(c => c.Failed).Select(c => c.Metric).ToArray() }
+                : null,
+        });
+    }
+
+    private static async Task<CategoryList> CveListAsync(
+        CategoryFindingsQuery query, Guid projectId, RiskInputs i, CancellationToken ct)
+    {
+        var rows = await query.CvesAsync(projectId, null, ct);
+
+        // A VEX-suppressed row is the project's settled argument that the CVE does not reach it;
+        // the scorer leaves it out, so the list does too, and says how many.
+        var counted = rows
+            .Where(r => !r.VexSuppressed)
+            .Select(r => (IAgentCategoryItem)new AgentCategoryCve(
+                r.AdvisoryId, r.Severity.ToString(), r.Package, r.Version, r.Purl, r.Cvss, r.FixedIn, r.ReferenceUrl))
+            .ToArray();
+
+        return new CategoryList("cve", counted,
+            new Dictionary<string, object?>
+            {
+                ["critical"] = i.CveCritical, ["high"] = i.CveHigh, ["medium"] = i.CveMedium, ["low"] = i.CveLow,
+            },
+            i.CveCritical + i.CveHigh + i.CveMedium + i.CveLow,
+            Summary: new { vexSuppressed = rows.Count(r => r.VexSuppressed), kevListed = i.KevListedCves, ranSca = i.RanSca },
+            Note: !i.RanSca
+                ? "No dependency-vulnerability (SCA) scan ran on this build, so zero CVEs here is unassessed, "
+                  + "not clean."
+                : counted.Length > 0
+                    ? "'fixedIn' is the version that clears the advisory, when the scanner knows one."
+                    : null);
+    }
+
+    private static async Task<CategoryList> StalenessListAsync(
+        CategoryFindingsQuery query, Guid projectId, RiskInputs i, CancellationToken ct)
+    {
+        var rows = await query.SbomStalenessAllAsync(projectId, null, ct);
+        var sbom = await query.SbomSummaryAsync(projectId, null, ct);
+
+        // Exempt rows (a reviewed staleness VEX) are out of the score, so out of the list.
+        var counted = rows
+            .Where(r => r.ExemptVexId is null)
+            .Select(r => (IAgentCategoryItem)new AgentStaleComponent(
+                r.Name, r.Version, r.LatestVersion, r.DaysBehind, r.Stale, r.Purl))
+            .ToArray();
+
+        string? note = sbom is null
+            ? "No SBOM was ingested for this build, so freshness is unassessed — not fresh."
+            : sbom.Checked == 0
+                ? $"No registry version data is recorded for any of the {sbom.Components} components, so "
+                  + "freshness is unproven — not fresh. The enrich-versions step did not run or found nothing."
+                : counted.Length > 0
+                    ? "'outdated' means a newer version exists; 'stale' means that newer release itself shipped "
+                      + "over 180 days ago. Vulnerable components are scored under cve, not here. Pass a purl "
+                      + "to see which other outdated components hang off the same top-level dependencies — "
+                      + "often one bump clears several."
+                    : null;
+
+        return new CategoryList("outdatedPackage", counted,
+            new Dictionary<string, object?>
+            {
+                ["components"] = i.SbomComponents, ["outdated"] = i.SbomOutdated, ["stale"] = i.SbomStale,
+            },
+            i.SbomOutdated,
+            Summary: new
+            {
+                exempt = rows.Count(r => r.ExemptVexId is not null),
+                staleCount = counted.Count(c => ((AgentStaleComponent)c).Stale),
+                sbom = sbom is null ? null : new { sbom.ToolName, sbom.Components, sbom.Checked, sbom.Outdated, sbom.Vulnerable },
+            },
+            Note: note);
+    }
+
+    private static async Task<CategoryList> CoverageListAsync(
+        CategoryFindingsQuery query, Guid projectId, RiskInputs i, RiskPolicyConfig policy, CancellationToken ct)
+    {
+        var coverage = i.CoverageMeasured ? await query.CoverageAsync(projectId, null, ct) : null;
+        var target = Weight(policy, RiskCategoryNames.Coverage, "targetPercent", 80);
+
+        // The files with the most uncovered code first: the ones that move the percentage most.
+        // A module ingested without per-file detail is listed as itself.
+        var gaps = (coverage?.Modules ?? [])
+            .SelectMany(m => m.Namespaces.Count == 0
+                ? new[] { new AgentCoverageGap(m.Name, m.Name, Math.Round(m.SeqPercent, 1), m.CoveredSeq, m.TotalSeq, m.TotalSeq - m.CoveredSeq) }
+                : m.Namespaces.SelectMany(n => n.Files).Select(f => new AgentCoverageGap(
+                    f.Path, m.Name, Math.Round(f.SeqPercent, 1), f.CoveredSeq, f.TotalSeq, f.TotalSeq - f.CoveredSeq)).ToArray())
+            .Where(g => g.Uncovered > 0)
+            .OrderByDescending(g => g.Uncovered)
+            .ThenBy(g => g.Path, StringComparer.Ordinal)
+            .Select(g => (IAgentCategoryItem)g)
+            .ToArray();
+
+        return new CategoryList("file", gaps,
+            new Dictionary<string, object?>
+            {
+                ["measured"] = i.CoverageMeasured, ["sequencePercent"] = Math.Round(i.SequenceCoveragePercent, 1),
+                ["targetPercent"] = target,
+            },
+            ScorerCounted: null,
+            Summary: coverage is null ? null : new
+            {
+                sequencePercent = Math.Round(coverage.SequencePercent, 1), coverage.CoveredSequences, coverage.TotalSequences,
+                branchPercent = Math.Round(coverage.BranchPercent, 1), coverage.ToolName,
+            },
+            Note: !i.CoverageMeasured
+                ? "No coverage report was ingested for this build. The points are for not measuring, and "
+                  + "the remedy is publishing a coverage report — not writing tests against a number nobody took."
+                : "The score is how far sequence coverage sits below the target; items are files by uncovered "
+                  + "sequence points, most first.");
+    }
+
+    private static async Task<CategoryList> TestsListAsync(
+        CategoryFindingsQuery query, Guid projectId, RiskInputs i, CancellationToken ct)
+    {
+        var failures = i.TestsMeasured ? await query.TestFailuresAsync(projectId, null, ct) : [];
+        var items = failures
+            .Select(f => (IAgentCategoryItem)new AgentTestFailure(f.Assembly, f.ClassName, f.Name, FirstLine(f.ErrorMessage)))
+            .ToArray();
+
+        return new CategoryList("testFailure", items,
+            new Dictionary<string, object?> { ["measured"] = i.TestsMeasured, ["total"] = i.TestsTotal, ["failed"] = i.TestsFailed },
+            i.TestsMeasured ? i.TestsFailed : null,
+            Summary: null,
+            Note: !i.TestsMeasured
+                ? "No test report was ingested for this build. The points are for not measuring, and the "
+                  + "remedy is publishing a test report."
+                : null);
+    }
+
+    private static async Task<CategoryList> LicenseListAsync(
+        CategoryFindingsQuery query, Guid projectId, RiskInputs i, CancellationToken ct)
+    {
+        var overview = await query.LicenseOverviewAsync(projectId, null, ct);
+        var items = (overview?.Counted ?? [])
+            .Select(r => (IAgentCategoryItem)new AgentLicensePackage(r.Purl, r.Name, r.Version, r.License, r.Tier.ToString()))
+            .ToArray();
+
+        return new CategoryList("package", items,
+            new Dictionary<string, object?>
+            {
+                ["denied"] = i.LicenseDenied, ["strongCopyleft"] = i.LicenseStrongCopyleft, ["unknown"] = i.LicenseUnknown,
+                ["obligations"] = i.LicenseComponents ?? i.SbomComponents,
+            },
+            i.LicenseDenied + i.LicenseStrongCopyleft + i.LicenseUnknown,
+            Summary: overview is null ? null : new
+            {
+                overview.DeniedCount, overview.StrongCopyleftCount, overview.UnknownCount,
+                obligations = overview.TotalComponents, overview.ResolvedApplied,
+                policyDeny = overview.PolicyDeny, overview.DenyUnknown,
+            },
+            Note: overview is null
+                ? "This build has no SBOM, so there are no package licences to score."
+                : items.Length > 0
+                    ? "A licence is a global fact a person attests, not something to resolve here. For an "
+                      + "Unknown package, gather the evidence (repository, LICENSE file, package metadata) — "
+                      + "get_license_worklist is the same list with the SBOM's declared text. A Denied or "
+                      + "StrongCopyleft package is replaced, not argued with."
+                    : null);
+    }
+
+    private static async Task<CategoryList> MissingScannersListAsync(
+        CategoryFindingsQuery query, Guid projectId, RiskInputs i, RiskPolicyConfig policy, CancellationToken ct)
+    {
+        var weights = policy.Categories.TryGetValue(RiskCategoryNames.MissingScanners, out var cat)
+            ? cat.Weights
+            : new Dictionary<string, double>();
+
+        // The scorer's own expectation list: only classes this policy weighs, missing first.
+        var expected = RiskScorer.MissingScannerExpectations(weights, i)
+            .Where(e => e.Weight > 0)
+            .OrderBy(e => e.Ran)
+            .ThenBy(e => e.Key, StringComparer.Ordinal)
+            .Select(e => (IAgentCategoryItem)new AgentScannerClass(e.Key, e.Weight, e.Ran))
+            .ToArray();
+        var missing = expected.Count(e => !((AgentScannerClass)e).Ran);
+
+        var receipts = await query.ReceiptsAsync(projectId, null, ct);
+
+        // Not a count of the list: the items are every expected class, ran or not, and the
+        // sub-score is the missing classes' share of the weight — 'missing' in the inputs.
+        return new CategoryList("scannerClass", expected,
+            new Dictionary<string, object?> { ["expected"] = expected.Length, ["missing"] = missing },
+            ScorerCounted: null,
+            Summary: new
+            {
+                receipts = receipts.Select(r => new { scanner = r.Scanner.ToString(), r.Status, r.ToolName, r.CompletedAt }).ToArray(),
+            },
+            Note: missing > 0
+                ? "A class is missing when nothing of it produced evidence on this build: a succeeded scan "
+                  + "receipt (for sbom, an SBOM or an SBOM/SCA receipt; for coverage, a coverage report). The "
+                  + "remedy is the pipeline, not the code."
+                : null);
+    }
+
+    private static async Task<CategoryList> BaseImageListAsync(
+        CategoryFindingsQuery query, Guid projectId, RiskInputs i, RiskPolicyConfig policy, CancellationToken ct)
+    {
+        var images = await query.ContainerImagesAsync(projectId, null, ct);
+        var items = images
+            .Select(x => (IAgentCategoryItem)new AgentContainerImage(
+                x.Reference, x.Digest, x.BaseImageReference, x.BaseImageCreatedAt, x.BaseImageAgeInDays, x.OsFamily, x.OsVersion))
+            .ToArray();
+
+        return new CategoryList("image", items,
+            new Dictionary<string, object?>
+            {
+                ["inspected"] = i.RanImageInspect, ["baseImageAgeDays"] = i.BaseImageAgeDays,
+                ["graceDays"] = Weight(policy, RiskCategoryNames.BaseImageAge, "graceDays", 90),
+                ["ceilingDays"] = Weight(policy, RiskCategoryNames.BaseImageAge, "ceilingDays", 365),
+            },
+            ScorerCounted: null,
+            Summary: null,
+            Note: !i.RanImageInspect
+                ? "No container image was inspected on this build. An unknown base image scores zero here "
+                  + "by design — the gate, not the score, is where nobody-looked shows."
+                : i.BaseImageAgeDays is null
+                    ? "Images were inspected but none names its base image (the OCI base annotation is absent), "
+                      + "so the age is unknown and scores zero."
+                    : "The score uses the WORST image's base age, measured when it was inspected: no points up "
+                      + "to graceDays, rising to the full category at ceilingDays. Rebuild on a newer base.");
+    }
+
+    private static double Weight(RiskPolicyConfig policy, string category, string key, double fallback) =>
+        policy.Categories.TryGetValue(category, out var cat) && cat.Weights.TryGetValue(key, out var w) ? w : fallback;
+
+    private static string? FirstLine(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        var line = text.Split('\n', 2)[0].TrimEnd('\r');
+        return line.Length > 500 ? line[..500] + "…" : line;
+    }
+
+    /// <summary>One category's list, before paging, with the scorer's figures it is checked against.</summary>
+    private sealed record CategoryList(
+        string ItemKind,
+        IReadOnlyList<IAgentCategoryItem> Items,
+        IReadOnlyDictionary<string, object?> ScorerInputs,
+        int? ScorerCounted,
+        object? Summary = null,
+        string? Note = null);
 
     /// <summary>
     /// The last few canonical builds, scored and gated (TFND-237).
@@ -1331,6 +1807,139 @@ public sealed record AgentScoreCategory(
     /// fixing one cannot lower it until the count drops below the clamp.
     /// </summary>
     bool Saturated);
+
+// ---- One category's worklist (TFND-317) -------------------------------------
+
+/// <summary>What get_score_category was asked: a category key, optionally a canonical commit, a
+/// text filter, a component purl for the staleness closure, and a page.</summary>
+public sealed record AgentCategoryRequest(
+    string? Category,
+    string? CommitSha = null,
+    string? Contains = null,
+    string? Purl = null,
+    int? Limit = null,
+    int? Offset = null);
+
+/// <summary>
+/// The items behind one score category for one scored build (TFND-317), with the category's
+/// figures and the scorer's own inputs from the same pass.
+///
+/// <see cref="Total"/> is the whole list; <see cref="Matching"/> is what the text filter kept;
+/// <see cref="Items"/> is one page of that. <see cref="ScorerCounted"/> is the count the
+/// sub-score was computed from, null for a category that is not a count (coverage, base image).
+/// </summary>
+public sealed record AgentCategoryDetail(
+    Guid ProjectId,
+    string? CommitSha,
+    string? VersionString,
+    string? PolicyName,
+    string? Category,
+    AgentScoreCategory? Figures,
+    IReadOnlyDictionary<string, object?>? ScorerInputs,
+    int? ScorerCounted,
+    string? ItemKind,
+    IReadOnlyList<IAgentCategoryItem> Items,
+    int Total,
+    int Matching,
+    int Offset,
+    object? Summary,
+    IReadOnlyList<AgentClosureComponent>? Closure,
+    string? Note,
+    /// <summary>Why there is no score to explain, when there is none.</summary>
+    string? Unavailable,
+    /// <summary>The request was wrong (an unknown category key). Said, with what would be right.</summary>
+    string? Refusal)
+{
+    public static AgentCategoryDetail Refused(Guid projectId, string reason) =>
+        new(projectId, null, null, null, null, null, null, null, null, [], 0, 0, 0, null, null, null, null, reason);
+
+    public static AgentCategoryDetail Unscored(Guid projectId, string category, string why) =>
+        new(projectId, null, null, null, category, null, null, null, null, [], 0, 0, 0, null, null, null, why, null);
+}
+
+/// <summary>
+/// One row of a category's list. <see cref="MatchText"/> is what the 'contains' filter searches —
+/// a method rather than a property so it is never serialized into the answer.
+/// </summary>
+public interface IAgentCategoryItem
+{
+    string MatchText();
+}
+
+/// <summary>An open finding the category counts. Detail and code context are get_finding's.</summary>
+public sealed record AgentCategoryFinding(
+    Guid Id, string Scanner, string RuleId, string Severity, string Title,
+    string? FilePath, int? Line, string? SubCategory) : IAgentCategoryItem
+{
+    public string MatchText() => $"{Scanner} {RuleId} {Title} {FilePath} {SubCategory}";
+}
+
+/// <summary>A known CVE on an SBOM component, not taken out of the score by VEX.</summary>
+public sealed record AgentCategoryCve(
+    string AdvisoryId, string Severity, string Package, string Version, string? Purl,
+    double? Cvss, string? FixedIn, string? ReferenceUrl) : IAgentCategoryItem
+{
+    public string MatchText() => $"{AdvisoryId} {Package} {Purl}";
+}
+
+/// <summary>
+/// An SBOM component with a newer version available (outdated), and whether that newer release
+/// itself shipped over 180 days ago (<see cref="Stale"/>).
+/// </summary>
+public sealed record AgentStaleComponent(
+    string Name, string Version, string? LatestVersion,
+    /// <summary>Days since the newer version was released, when the registry said.</summary>
+    int? LatestReleaseAgeDays,
+    bool Stale, string Purl) : IAgentCategoryItem
+{
+    public string MatchText() => $"{Name} {Purl}";
+}
+
+/// <summary>A component that plausibly goes with the one asked about: reachable only through the
+/// same top-level dependencies, so one bump or one exemption covers both.</summary>
+public sealed record AgentClosureComponent(
+    string Name, string Version, string Purl,
+    /// <summary>The component asked about.</summary>
+    bool Asked,
+    bool Outdated, bool AlreadyExempt,
+    /// <summary>The top-level dependencies it hangs off.</summary>
+    string Via);
+
+/// <summary>A source file (or a module ingested without per-file detail) with uncovered code.</summary>
+public sealed record AgentCoverageGap(
+    string Path, string Module, double SequencePercent, int CoveredSequences, int TotalSequences,
+    int Uncovered) : IAgentCategoryItem
+{
+    public string MatchText() => $"{Path} {Module}";
+}
+
+/// <summary>A failed test case, with the first line of its message.</summary>
+public sealed record AgentTestFailure(
+    string Assembly, string ClassName, string Name, string? Message) : IAgentCategoryItem
+{
+    public string MatchText() => $"{Assembly} {ClassName} {Name}";
+}
+
+/// <summary>A package that costs licence points: Denied, StrongCopyleft or Unknown under this policy.</summary>
+public sealed record AgentLicensePackage(
+    string Purl, string Name, string Version, string? License, string Tier) : IAgentCategoryItem
+{
+    public string MatchText() => $"{Name} {Purl} {License}";
+}
+
+/// <summary>A scanner class the missingScanners category expects, its weight, and whether it ran.</summary>
+public sealed record AgentScannerClass(string Class, double Weight, bool Ran) : IAgentCategoryItem
+{
+    public string MatchText() => Class;
+}
+
+/// <summary>A container image this build produced, with its base image's age at inspection.</summary>
+public sealed record AgentContainerImage(
+    string Reference, string? Digest, string? BaseImageReference, DateTimeOffset? BaseImageCreatedAt,
+    int? BaseImageAgeDays, string? OsFamily, string? OsVersion) : IAgentCategoryItem
+{
+    public string MatchText() => $"{Reference} {BaseImageReference}";
+}
 
 /// <summary>
 /// Recent canonical builds, newest first (TFND-237).

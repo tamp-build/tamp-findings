@@ -17,11 +17,28 @@ namespace Tamp.Findings.Application.Risk;
 /// sbomStaleness and missingScanners have their own data sources and their own
 /// queries; this returns an empty list for them.
 /// </summary>
-public sealed partial class CategoryFindingsQuery(FindingsDbContext db, Licensing.LicenseResolutionService licenses)
+public sealed partial class CategoryFindingsQuery(
+    FindingsDbContext db, Licensing.LicenseResolutionService licenses, VexResolver vex, ScoringPolicyResolver scoring)
 {
-    // The build's CV set: the requested commit, or the latest canonical one.
+    // Set only on an instance made by ForBuild: the exact build ids a scoring pass used.
+    private Guid[]? _pinned;
+
+    /// <summary>
+    /// This query, answering every method about exactly these builds rather than about a build it
+    /// resolves from a sha (TFND-317). The agent surface passes the ids the scorer scored —
+    /// <see cref="GateDecisionResult.CurrentBuildIds"/> — so the list it returns is read from the
+    /// same rows the number was computed from. Re-resolving from the sha can differ: a sha
+    /// resolves to every build of that commit, pull-request builds included, and a build with no
+    /// sha falls back to whatever was ingested last. The projectId and commitSha arguments are
+    /// then ignored for build selection; projectId still scopes VEX, exemptions and policy.
+    /// </summary>
+    public CategoryFindingsQuery ForBuild(IReadOnlyCollection<Guid> componentVersionIds) =>
+        new(db, licenses, vex, scoring) { _pinned = componentVersionIds.ToArray() };
+
+    // The build's CV set: the pinned build, else the requested commit, else the latest one.
     internal async Task<Guid[]> ResolveCvIdsAsync(Guid projectId, string? commitSha, CancellationToken ct)
     {
+        if (_pinned is not null) return _pinned;
         var sha = commitSha;
         if (string.IsNullOrWhiteSpace(sha))
         {
@@ -62,20 +79,32 @@ public sealed partial class CategoryFindingsQuery(FindingsDbContext db, Licensin
             .ToListAsync(ct);
     }
 
-    /// <summary>Known-CVE rows for the `cve` category, from the SBOM vulnerabilities.</summary>
+    /// <summary>Known-CVE rows for the `cve` category, from the SBOM vulnerabilities. Each row says
+    /// whether a project VEX statement takes it out of the score (TFND-317) — the same
+    /// <see cref="VexResolver"/> call RiskInputsBuilder makes, so the rows not marked are exactly
+    /// the rows the cve sub-score counts.</summary>
     public async Task<IReadOnlyList<CveRow>> CvesAsync(
         Guid projectId, string? commitSha, CancellationToken ct = default)
     {
         var cvIds = await ResolveCvIdsAsync(projectId, commitSha, ct);
         if (cvIds.Length == 0) return [];
 
-        return await db.Vulnerabilities.AsNoTracking()
+        var rows = await db.Vulnerabilities.AsNoTracking()
             .Where(v => cvIds.Contains(v.SbomComponent!.SbomSnapshot!.ComponentVersionId))
             .OrderByDescending(v => v.Severity).ThenByDescending(v => v.CvssScore ?? 0)
-            .Select(v => new CveRow(
-                v.AdvisoryId, v.Severity, v.SbomComponent!.Name, v.SbomComponent!.Version,
-                v.CvssScore, v.FixedInVersion, v.ReferenceUrl))
+            .Select(v => new
+            {
+                v.Id,
+                Row = new CveRow(
+                    v.AdvisoryId, v.Severity, v.SbomComponent!.Name, v.SbomComponent!.Version,
+                    v.CvssScore, v.FixedInVersion, v.ReferenceUrl, v.SbomComponent!.Purl, false),
+            })
             .ToListAsync(ct);
+
+        var suppressed = await vex.SuppressedVulnIdsForProjectAsync(projectId, ct);
+        return rows
+            .Select(r => suppressed.Contains(r.Id) ? r.Row with { VexSuppressed = true } : r.Row)
+            .ToList();
     }
 
     /// <summary>Per-COMMIT CVE scan evidence for the history strip — the actual scan behind each commit's
@@ -327,7 +356,7 @@ public sealed partial class CategoryFindingsQuery(FindingsDbContext db, Licensin
 
         var projectName = await db.Projects.AsNoTracking()
             .Where(p => p.Id == projectId).Select(p => p.Name).SingleOrDefaultAsync(ct);
-        var policy = await LicensePolicyAsync(projectId, ct);
+        var policy = (await scoring.ForProjectAsync(projectId, ct)).Config;
         var rules = policy.Licenses;
         var map = await licenses.MapAsync(ct);
 
@@ -415,23 +444,25 @@ public sealed partial class CategoryFindingsQuery(FindingsDbContext db, Licensin
             rules.Deny.ToArray(), rules.Allow.ToArray(), rules.DenyUnknown, resolvedApplied,
             Listed(Licensing.LicenseScopeKind.DeclaredDev),
             Listed(Licensing.LicenseScopeKind.BuildTime),
-            Listed(Licensing.LicenseScopeKind.FirstParty));
-    }
-
-    /// <summary>The policy in force for a project — project override, then client, then instance
-    /// default (the chain the scorer walks). Empty config when the instance has no default.</summary>
-    private async Task<RiskPolicyConfig> LicensePolicyAsync(Guid projectId, CancellationToken ct)
-    {
-        var project = await db.Projects.AsNoTracking()
-            .Where(p => p.Id == projectId)
-            .Select(p => new { p.RiskPolicyId, ClientPolicyId = p.Client!.RiskPolicyId })
-            .SingleOrDefaultAsync(ct);
-        var policyId = project?.RiskPolicyId ?? project?.ClientPolicyId;
-        var policy = policyId is { } id
-            ? await db.RiskPolicies.AsNoTracking().FirstOrDefaultAsync(p => p.Id == id, ct)
-            : null;
-        policy ??= await db.RiskPolicies.AsNoTracking().FirstOrDefaultAsync(p => p.IsDefault, ct);
-        return policy?.Config ?? new RiskPolicyConfig();
+            Listed(Licensing.LicenseScopeKind.FirstParty))
+        {
+            // TFND-317: every package that costs licence points — the denied, strong-copyleft and
+            // unknown rows the tier counts above count, once per package, worst first. What an
+            // agent replaces or researches; the groups say only which licences, not which
+            // packages carry them. Counted alone means "joins the tier counts"; only these three
+            // tiers cost anything.
+            Counted = rows
+                .Where(r => r.Counted && r.Tier is LicensePolicy.Tier.Denied
+                    or LicensePolicy.Tier.StrongCopyleft or LicensePolicy.Tier.Unknown)
+                .GroupBy(r => r.Purl, StringComparer.OrdinalIgnoreCase)
+                .Select(g => g.First())
+                .OrderByDescending(r => r.Tier == LicensePolicy.Tier.Denied)
+                .ThenByDescending(r => r.Tier == LicensePolicy.Tier.StrongCopyleft)
+                .ThenBy(r => r.Name, StringComparer.OrdinalIgnoreCase)
+                .Select(r => new ScopedLicenseRow(r.Purl, r.Name, r.Version,
+                    string.IsNullOrWhiteSpace(r.Effective) ? null : r.Effective, r.Tier, true))
+                .ToArray(),
+        };
     }
 
     /// <summary>The outdated SBOM components behind the `sbomStaleness` score.
@@ -441,7 +472,12 @@ public sealed partial class CategoryFindingsQuery(FindingsDbContext db, Licensin
     /// rows with a newer version available (<c>outdated</c>), and mark the ones
     /// whose newer release itself shipped over 180 days ago (<c>stale</c> — you
     /// have had the time to adopt it and have not).</summary>
-    public async Task<IReadOnlyList<StaleComponent>> SbomStalenessAsync(Guid projectId, string? commitSha, CancellationToken ct = default)
+    public async Task<IReadOnlyList<StaleComponent>> SbomStalenessAsync(Guid projectId, string? commitSha, CancellationToken ct = default) =>
+        (await SbomStalenessAllAsync(projectId, commitSha, ct)).Take(100).ToArray();
+
+    /// <summary>The whole list behind <see cref="SbomStalenessAsync"/>, uncapped (TFND-317): the
+    /// agent surface reports the true total and pages it, where the page shows the first 100.</summary>
+    public async Task<IReadOnlyList<StaleComponent>> SbomStalenessAllAsync(Guid projectId, string? commitSha, CancellationToken ct = default)
     {
         var snapIds = await SnapshotIdsAsync(projectId, commitSha, ct);
         if (snapIds.Length == 0) return [];
@@ -470,7 +506,7 @@ public sealed partial class CategoryFindingsQuery(FindingsDbContext db, Licensin
             .ThenByDescending(c => c.Stale)
             .ThenByDescending(c => c.DaysBehind ?? -1)
             .ThenBy(c => c.Name)
-            .Take(100).ToArray();
+            .ToArray();
     }
 
     private async Task<int> ExemptCountAsync(Guid projectId, IQueryable<SbomComponent> comps, CancellationToken ct)
@@ -587,6 +623,15 @@ public sealed partial class CategoryFindingsQuery(FindingsDbContext db, Licensin
         if (purl is null || !purl.StartsWith("pkg:", StringComparison.OrdinalIgnoreCase)) return "other";
         var slash = purl.IndexOf('/', 4);
         return slash > 4 ? purl[4..slash].ToLowerInvariant() : "other";
+    }
+
+    /// <summary>The container images behind the `baseImageAge` category, worst base first — the
+    /// query the hub's base-image card reads (TFND-317).</summary>
+    public async Task<IReadOnlyList<Projects.ContainerImageRow>> ContainerImagesAsync(
+        Guid projectId, string? commitSha, CancellationToken ct = default)
+    {
+        var cvIds = await ResolveCvIdsAsync(projectId, commitSha, ct);
+        return cvIds.Length == 0 ? [] : await Projects.ProjectHubQuery.ContainerImagesAsync(db, cvIds, ct);
     }
 
     /// <summary>Scan-run receipts for the `missingScanners` category — which scanners ran.</summary>
@@ -744,6 +789,9 @@ public sealed partial class CategoryFindingsQuery(FindingsDbContext db, Licensin
         // Secrets: TruffleHog, plus Trivy rows tagged secret.
         "secrets" => q.Where(f => f.Scanner == ScannerKind.TruffleHog
             || (f.Scanner == ScannerKind.Trivy && f.SubCategory == "secret")),
+        // Accessibility (TFND-317): the axe-family scanners, every band — RiskInputsBuilder buckets
+        // them severe / moderate / minor from the same set.
+        "accessibility" => q.Where(f => A11y.Contains(f.Scanner)),
         // IaC: Trivy misconfiguration (or untagged Trivy), severe only.
         "iacSevere" => q.Where(f => f.Scanner == ScannerKind.Trivy
             && (f.SubCategory == null || f.SubCategory == "misconfiguration")
@@ -752,6 +800,7 @@ public sealed partial class CategoryFindingsQuery(FindingsDbContext db, Licensin
     };
 
     private static readonly ScannerKind[] Dast = ScannerKinds.Dast.ToArray();
+    private static readonly ScannerKind[] A11y = ScannerKinds.Accessibility.ToArray();
 
     /// <summary>
     /// A category's findings WITHOUT its severity band — the whole family sastSevere/sastLow (or
@@ -786,7 +835,10 @@ public sealed record CategoryFinding(
 
 public sealed record CveRow(
     string AdvisoryId, Severity Severity, string Package, string Version,
-    double? Cvss, string? FixedIn, string? ReferenceUrl);
+    double? Cvss, string? FixedIn, string? ReferenceUrl,
+    string? Purl = null,
+    /// <summary>A project VEX statement takes this row out of the cve score (TFND-317).</summary>
+    bool VexSuppressed = false);
 
 public sealed record CoverageSummary(
     double SequencePercent, int CoveredSequences, int TotalSequences,
@@ -837,7 +889,11 @@ public sealed record LicenseOverview(
     // above cover shipped third-party components only; these are listed beside them.
     IReadOnlyList<ScopedLicenseRow> DeclaredDev,
     IReadOnlyList<ScopedLicenseRow> BuildTime,
-    IReadOnlyList<ScopedLicenseRow> FirstParty);
+    IReadOnlyList<ScopedLicenseRow> FirstParty)
+{
+    /// <summary>Every package that adds to the licence score, once each, worst tier first (TFND-317).</summary>
+    public IReadOnlyList<ScopedLicenseRow> Counted { get; init; } = [];
+}
 
 /// <summary>A component outside the licence obligations (TFND-275), with its licence still shown.
 /// <c>Counted</c>: it nonetheless adds to the score — a declared-dev package with a denied or

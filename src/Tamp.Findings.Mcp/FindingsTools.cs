@@ -247,6 +247,8 @@ public sealed class FindingsTools
 
         'unavailable' means the project has never had a canonical build. Unscored
         is not a score of zero and not a clean bill of health.
+
+        To see what is behind a category, call get_score_category with its key.
         """)]
     public static async Task<object> GetScoreAsync(
         AgentReadService reads,
@@ -276,6 +278,109 @@ public sealed class FindingsTools
                 ? $"The score moved {score.DeltaPoints} points the wrong way against the previous "
                   + "canonical build. Higher is worse."
                 : null,
+        };
+    }
+
+    [McpServerTool(Name = "get_score_category")]
+    [Description("""
+        What is behind ONE score category: the worklist for the points it costs.
+        Call get_score first, pick the category with the largest 'contribution',
+        and pass its key here. Keys: cve, secrets, sastSevere, iacSevere,
+        coverage, sbomStaleness, baseImageAge, tests, license, sastLow,
+        missingScanners, dastSevere, dastLow, quality, accessibility.
+
+        The list is the scorer's own list, for the same build get_score scored:
+        it is read from the exact builds that scoring pass used, with the same
+        queries the category pages in the web UI show. The category's figures
+        (enabled, contribution, subScore, saturated, effectiveMax) come from that
+        same pass, and 'scorerInputs' / 'scorerCounted' are the counts the
+        sub-score was computed from. If 'total' and 'scorerCounted' ever differ,
+        a note says why — and the scorer's count is the one the points come from.
+
+        What an item is depends on the category ('itemKind'):
+        - finding (secrets, sast*, iac*, dast*, quality, accessibility) — an OPEN
+          finding; call get_finding with its id for code context. Dismissed and
+          fixed rows do not count and are only tallied in 'summary'.
+        - cve — an advisory on an SBOM package, with 'fixedIn' when known.
+          CVEs a project VEX statement rules out do not count and are not listed.
+        - outdatedPackage (sbomStaleness) — a package with a newer version. 'stale'
+          means that newer release itself is over 180 days old. Pass 'purl' to
+          get 'closure': the other outdated packages hanging off the same
+          top-level dependencies, so one bump often clears several.
+        - file (coverage) — files by uncovered code, most first.
+        - testFailure (tests) — failed cases with the first line of the message.
+        - package (license) — packages that cost points: Denied, StrongCopyleft
+          or Unknown. A licence is attested by a person, not resolved here.
+        - scannerClass (missingScanners) — the scanner classes the policy
+          expects, missing first. The remedy is the pipeline, not the code.
+        - image (baseImageAge) — container images and their base image's age.
+
+        A disabled category is NOT scored by this policy — different from
+        scoring zero; fixing anything there will not move the number. Saturated
+        means at the ceiling: fixing one item moves nothing until the count
+        drops below the clamp.
+
+        Lists are paged: at most 500 items (100 by default). 'total' is the
+        whole list, 'matching' what 'contains' kept, and 'truncated' says more
+        remain — page with 'offset' rather than reporting the page as the list.
+        Fixing an item moves the score only after the next build is ingested.
+        """)]
+    public static async Task<object> GetScoreCategoryAsync(
+        AgentReadService reads,
+        AgentContext context,
+        [Description("The project id, as returned by list_scope.")] Guid projectId,
+        [Description("The category key, as returned by get_score, e.g. sbomStaleness.")] string category,
+        [Description("A canonical (main/master) commit sha. Omit for the latest build, the one get_score scores.")]
+        string? commitSha = null,
+        [Description("Only items whose path, rule, title, package, purl or advisory contains this text.")]
+        string? contains = null,
+        [Description("sbomStaleness only: a package purl from the list, to get its closure.")]
+        string? purl = null,
+        [Description("How many items to return, 1-500. Defaults to 100.")]
+        int? limit = null,
+        [Description("How many matching items to skip, for paging. Defaults to 0.")]
+        int? offset = null,
+        CancellationToken ct = default)
+    {
+        var detail = await reads.ScoreCategoryAsync(
+            context.Require(), projectId,
+            new AgentCategoryRequest(category, commitSha, contains, purl, limit, offset),
+            ct);
+
+        if (detail is null)
+            return Invalid("That project is outside this token's scope.");
+
+        if (detail.Refusal is { } refusal) return Invalid(refusal);
+
+        if (detail.Unavailable is { } why) return new { detail.ProjectId, detail.Category, note = why };
+
+        var figures = detail.Figures;
+        return new
+        {
+            detail.ProjectId,
+            detail.CommitSha,
+            detail.VersionString,
+            detail.PolicyName,
+            detail.Category,
+            enabled = figures?.Enabled ?? false,
+            contribution = figures?.Contribution ?? 0,
+            subScore = figures?.SubScore ?? 0,
+            saturated = figures?.Saturated ?? false,
+            effectiveMax = figures?.EffectiveMax ?? 0,
+            scorerInputs = detail.ScorerInputs,
+            scorerCounted = detail.ScorerCounted,
+            itemKind = detail.ItemKind,
+            // As objects, so each item serializes as its own shape: declared as the interface,
+            // every row would come out as {}.
+            items = detail.Items.Cast<object>().ToArray(),
+            total = detail.Total,
+            matching = detail.Matching,
+            returned = detail.Items.Count,
+            offset = detail.Offset,
+            truncated = detail.Offset + detail.Items.Count < detail.Matching,
+            summary = detail.Summary,
+            closure = detail.Closure,
+            note = detail.Note,
         };
     }
 
