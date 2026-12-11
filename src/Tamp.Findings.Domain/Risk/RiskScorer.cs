@@ -454,6 +454,28 @@ public static class RiskScorer
     // identically.
     private static double MissingScannersSubScore(Dictionary<string, double> w, RiskInputs i)
     {
+        double expected = 0, missing = 0;
+        foreach (var e in MissingScannerExpectations(w, i))
+        {
+            if (e.Weight <= 0) continue;
+            expected += e.Weight;
+            if (!e.Ran) missing += e.Weight;
+        }
+
+        return expected <= 0 ? 0 : missing / expected;
+    }
+
+    /// <summary>
+    /// The scanner classes the missingScanners category weighs, each with the weight this policy
+    /// gives it and whether the build ran it (TFND-317). A weight of zero means the class is not
+    /// expected here and costs nothing either way.
+    ///
+    /// Public so the agent surface can list what is missing from the SAME derivation the sub-score
+    /// uses — the legacy fallback included — rather than re-deciding which classes count.
+    /// </summary>
+    public static IReadOnlyList<ScannerExpectation> MissingScannerExpectations(
+        IReadOnlyDictionary<string, double> w, RiskInputs i)
+    {
         ReadOnlySpan<(string Key, bool Ran)> expectations =
         [
             (ExpectedScannerKeys.Sast,     i.RanSast),
@@ -473,12 +495,9 @@ public static class RiskScorer
             if (Weight(key) > 0) { configured = true; break; }
         }
 
-        double expected = 0, missing = 0;
+        var rows = new List<ScannerExpectation>(expectations.Length);
         foreach (var (key, ran) in expectations)
         {
-            // Legacy fallback reproduces the v1 five-class denominator
-            // exactly: every class weighted 1 except dast, which v1 had
-            // no concept of.
             // The legacy fallback reproduces the v1 five-class denominator
             // exactly: every class weighted 1 except dast and accessibility,
             // which v1 had no concept of. Adding either to the fallback would
@@ -488,12 +507,10 @@ public static class RiskScorer
                 ? Weight(key)
                 : (key is ExpectedScannerKeys.Dast or ExpectedScannerKeys.Accessibility ? 0 : 1);
 
-            if (weight <= 0) continue;
-            expected += weight;
-            if (!ran) missing += weight;
+            rows.Add(new ScannerExpectation(key, weight, ran));
         }
 
-        return expected <= 0 ? 0 : missing / expected;
+        return rows;
     }
 
     // The overall risk score is just another banded metric — classify it through the shared
@@ -501,6 +518,12 @@ public static class RiskScorer
     private static string BandFor(double score, RiskBands b) =>
         BandScale.RiskScore(b).SlugFor(score);
 }
+
+/// <summary>
+/// One scanner class the missingScanners category weighs (TFND-317): its weight under this
+/// policy (zero or less = not expected, costs nothing) and whether the build ran it.
+/// </summary>
+public sealed record ScannerExpectation(string Key, double Weight, bool Ran);
 
 // Weight keys understood by the missingScanners category. Each names a
 // class of scanner rather than a specific tool, so swapping Trivy for

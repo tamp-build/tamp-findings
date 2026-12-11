@@ -34,6 +34,22 @@ public sealed record GateDecisionResult(
     /// <summary>The newest build that counts of the current commit (TFND-304): the one build row the
     /// stored project status points at. The verdict itself is the whole commit's.</summary>
     public Guid? CurrentHeadBuildId { get; init; }
+
+    /// <summary>Every build of the current commit that was scored (TFND-317) — the exact set the
+    /// inputs below were built from. A reader that lists what is behind a category reads THESE ids
+    /// rather than re-resolving "the build" from a sha, which can pick up a pull-request build of
+    /// the same commit the gate never judged.</summary>
+    public IReadOnlyList<Guid> CurrentBuildIds { get; init; } = [];
+
+    /// <summary>The scorer's inputs for the current build (TFND-317): the counts each category's
+    /// sub-score was computed from, so a list of what is behind a category can be checked against
+    /// the number it claims to explain.</summary>
+    public RiskInputs? CurrentInputs { get; init; }
+
+    /// <summary>The scoring policy the current build was scored against, after the archetype
+    /// adjustment (TFND-317) — category weights included, which is what a reader needs to say
+    /// which scanner classes the missingScanners category expects.</summary>
+    public RiskPolicyConfig? PolicyConfig { get; init; }
 }
 
 // Evaluates the latest canonical build of a project against its effective risk
@@ -65,8 +81,18 @@ public sealed class GateDecisionService
 
     private readonly ScoringPolicyResolver _scoring;
 
-    public async Task<(GateDecisionStatus Status, GateDecisionResult? Result)> ForLatestAsync(
-        Guid projectId, CancellationToken ct = default)
+    public Task<(GateDecisionStatus Status, GateDecisionResult? Result)> ForLatestAsync(
+        Guid projectId, CancellationToken ct = default) => ForCommitAsync(projectId, commitSha: null, ct);
+
+    /// <summary>
+    /// The same evaluation for a named canonical commit, or for the latest one when
+    /// <paramref name="commitSha"/> is null (TFND-317). The prior build is the canonical commit
+    /// immediately before it, so a historical commit is judged exactly as it was when it was the
+    /// head. A sha that is not a canonical build of the project answers NoBuilds: there is no
+    /// canonical build by that name, and this service does not judge pull-request builds.
+    /// </summary>
+    public async Task<(GateDecisionStatus Status, GateDecisionResult? Result)> ForCommitAsync(
+        Guid projectId, string? commitSha, CancellationToken ct = default)
     {
         var project = await _db.Projects.AsNoTracking()
             .Include(p => p.Client)
@@ -90,6 +116,7 @@ public sealed class GateDecisionService
             .Where(g => g.Any(v => !v.TelemetryOnly))
             .Select(g => new
             {
+                Key = g.Key,
                 CommitSha = g.First().CommitSha,
                 VersionString = g.First().VersionString,
                 Latest = g.Where(v => !v.TelemetryOnly).Max(v => v.CreatedAt),
@@ -99,8 +126,12 @@ public sealed class GateDecisionService
             .OrderByDescending(g => g.Latest)
             .ToList();
         if (byCommit.Count == 0) return (GateDecisionStatus.NoBuilds, null);
-        var current = byCommit[0];
-        var prior = byCommit.Count > 1 ? byCommit[1] : null;
+        var at = string.IsNullOrWhiteSpace(commitSha)
+            ? 0
+            : byCommit.FindIndex(g => string.Equals(g.Key, commitSha.Trim(), StringComparison.OrdinalIgnoreCase));
+        if (at < 0) return (GateDecisionStatus.NoBuilds, null);
+        var current = byCommit[at];
+        var prior = byCommit.Count > at + 1 ? byCommit[at + 1] : null;
 
         var policy = await _scoring.ForProjectAsync(projectId, ct);
 
@@ -159,6 +190,9 @@ public sealed class GateDecisionService
             CurrentRisk: currentResult)
         {
             CurrentHeadBuildId = current.HeadId,
+            CurrentBuildIds = current.CvIds,
+            CurrentInputs = currentInputs,
+            PolicyConfig = policy.Config,
         });
     }
 

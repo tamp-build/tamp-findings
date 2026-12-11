@@ -8,7 +8,7 @@ Written for the case this was first needed for: a tenant whose remediation is do
 
 ## What the agent gets
 
-An [MCP](https://modelcontextprotocol.io) endpoint at `/mcp` with seventeen tools on it. Fourteen are reads: an agent can see every piece of evidence its token reaches and change none of it.
+An [MCP](https://modelcontextprotocol.io) endpoint at `/mcp` with nineteen tools on it. Seventeen are reads: an agent can see every piece of evidence its token reaches and change none of it.
 
 That is a design decision, not an omission. An agent able to file a suppression is an agent able to retire the finding it was asked to fix, and the only reason this product is worth running is that the evidence is not negotiable. ADR 0019 settles the shape for anything beyond reading: an agent may propose, and only a person decides.
 
@@ -24,6 +24,7 @@ The default is closed on both counts, and the choice is yours to make: a small t
 | `list_scope` | Which clients and projects this token reaches. Start here; every other tool takes a project id from it |
 | `get_gate` | Whether the latest build is clear to ship, and which gates block it — with the evaluator's own reasons |
 | `get_score` | The risk score, its band, and which categories are costing it |
+| `get_score_category` | What is behind one category — its findings, CVEs, stale packages, uncovered files, failed tests, licence problems, missing scanners or images — read from the same build and the same queries the score used, with the category's figures and the scorer's own count beside the list. Paged |
 | `list_builds` | Recent canonical builds, each scored and gated |
 | `get_findings` | Open findings on the latest canonical build, worst first, filterable by severity / scanner / commit / path |
 | `get_finding` | One finding in full, with surrounding source where the instance holds it |
@@ -41,6 +42,8 @@ The default is closed on both counts, and the choice is yours to make: a small t
 | `harden_gate` | Tighten one gate — never loosen. Needs the instance to allow agent policy authoring |
 
 A remediation agent should start at `get_gate`, not at `get_findings`. Severity ranks findings; a gate decides releases, and the worst finding is often not the thing blocking the build.
+
+An agent sent to bring the score down goes `get_score` → `get_score_category`: pick the category with the largest `contribution`, and the second call returns the worklist behind it. A disabled category is not scored at all, and a saturated one moves nothing until its count drops below the clamp — both are said in the answer.
 
 ---
 

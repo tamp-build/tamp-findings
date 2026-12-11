@@ -167,23 +167,7 @@ public sealed class ProjectHubQuery
         // TFND-134. The images this commit produced, worst base first — the
         // one somebody has to act on. Null when nothing was inspected, which
         // the card renders as "not inspected" rather than as an empty list.
-        var images = (await _db.ContainerImages.AsNoTracking()
-                .Where(i => cvIds.Contains(i.ComponentVersionId))
-                .Select(i => new
-                {
-                    i.Reference, i.Digest, i.CreatedAt, i.OsFamily, i.OsVersion,
-                    i.BaseImageReference, i.BaseImageDigest, i.BaseImageCreatedAt, i.InspectedAt,
-                })
-                .ToArrayAsync(ct))
-            .Select(i => new ContainerImageRow(
-                i.Reference, i.Digest, i.CreatedAt, i.OsFamily, i.OsVersion,
-                i.BaseImageReference, i.BaseImageDigest, i.BaseImageCreatedAt,
-                i.BaseImageCreatedAt is { } baseCreated
-                    ? Math.Max(0, (int)(i.InspectedAt - baseCreated).TotalDays)
-                    : null))
-            .OrderByDescending(i => i.BaseImageAgeInDays ?? -1)
-            .ThenBy(i => i.Reference, StringComparer.OrdinalIgnoreCase)
-            .ToArray();
+        var images = await ContainerImagesAsync(_db, cvIds, ct);
 
         // Prior build, for the deltas the hub shows when they are switched on.
         var priorSha = builds.Evidenced().Select(b => b.CommitSha).Distinct()
@@ -239,6 +223,33 @@ public sealed class ProjectHubQuery
             IsCanonicalBuild: IsCanonical(head),
             BranchName: head.BranchName,
             PullRequestRef: head.PullRequestRef);
+    }
+
+    /// <summary>
+    /// The container images a set of builds produced, worst base first (TFND-134). Shared with the
+    /// agent surface's baseImageAge list (TFND-317) so the card and the agent read one query. The
+    /// age is measured at inspect time, the same way RiskInputsBuilder measures it for the score.
+    /// </summary>
+    public static async Task<IReadOnlyList<ContainerImageRow>> ContainerImagesAsync(
+        FindingsDbContext db, IReadOnlyCollection<Guid> cvIds, CancellationToken ct)
+    {
+        return (await db.ContainerImages.AsNoTracking()
+                .Where(i => cvIds.Contains(i.ComponentVersionId))
+                .Select(i => new
+                {
+                    i.Reference, i.Digest, i.CreatedAt, i.OsFamily, i.OsVersion,
+                    i.BaseImageReference, i.BaseImageDigest, i.BaseImageCreatedAt, i.InspectedAt,
+                })
+                .ToArrayAsync(ct))
+            .Select(i => new ContainerImageRow(
+                i.Reference, i.Digest, i.CreatedAt, i.OsFamily, i.OsVersion,
+                i.BaseImageReference, i.BaseImageDigest, i.BaseImageCreatedAt,
+                i.BaseImageCreatedAt is { } baseCreated
+                    ? Math.Max(0, (int)(i.InspectedAt - baseCreated).TotalDays)
+                    : null))
+            .OrderByDescending(i => i.BaseImageAgeInDays ?? -1)
+            .ThenBy(i => i.Reference, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
     }
 
     /// <summary>

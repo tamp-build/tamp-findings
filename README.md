@@ -125,7 +125,7 @@ A `cli_*` token authorizes ingest under any project beneath one client; a `prj_*
 
 ## Agent access (MCP)
 
-The instance serves an [MCP](https://modelcontextprotocol.io) endpoint at `/mcp`, so an agent can pull findings and code context while it is fixing something instead of being pasted a screenshot of them. Fourteen of its seventeen tools are reads; the three that are not cannot touch evidence.
+The instance serves an [MCP](https://modelcontextprotocol.io) endpoint at `/mcp`, so an agent can pull findings and code context while it is fixing something instead of being pasted a screenshot of them. Seventeen of its nineteen tools are reads; the two that are not cannot touch evidence.
 
 **Off by default.** An administrator turns it on under **System > Instance settings**, and that switch is the kill switch: turning it off closes the door in one action without revoking anything, so tokens survive a pause.
 
@@ -141,6 +141,7 @@ claude mcp add --transport http tamp-findings https://findings.example/mcp \
 | `list_scope` | Which clients and projects this token reaches |
 | `get_gate` | Whether the latest build is clear to ship, and which gates block it — with the evaluator's own reasons |
 | `get_score` | The risk score, its band, and which categories are costing it |
+| `get_score_category` | What is behind one category — the scorer's own worklist for the same build, with its figures beside it. Paged |
 | `list_builds` | Recent canonical builds, each scored and gated, so a regression reads differently from a standing problem |
 | `get_findings` | Open findings on the latest canonical build, worst first, filterable by severity / scanner / commit / path |
 | `get_finding` | One finding in full, with surrounding source where the instance holds it |
