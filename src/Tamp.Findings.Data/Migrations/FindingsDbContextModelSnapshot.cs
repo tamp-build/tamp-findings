@@ -2546,6 +2546,9 @@ namespace Tamp.Findings.Data.Migrations
                     b.Property<bool>("DevDependency")
                         .HasColumnType("boolean");
 
+                    b.Property<bool?>("Direct")
+                        .HasColumnType("boolean");
+
                     b.Property<DateTimeOffset?>("EnrichedAt")
                         .HasColumnType("timestamp with time zone");
 

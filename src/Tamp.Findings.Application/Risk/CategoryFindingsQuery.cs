@@ -487,7 +487,7 @@ public sealed partial class CategoryFindingsQuery(
             .Where(c => snapIds.Contains(c.SbomSnapshotId)
                 && c.Vulnerabilities.Count == 0
                 && c.LatestVersion != null && c.LatestVersion != "" && c.LatestVersion != c.Version)
-            .Select(c => new { c.Name, c.Version, c.Purl, c.LatestVersion, c.LatestReleasedAt })
+            .Select(c => new { c.Id, c.Name, c.Version, c.Purl, c.LatestVersion, c.LatestReleasedAt })
             .ToListAsync(ct);
 
         var exemptions = await StalenessExemptions.LoadAsync(db, projectId, ct);
@@ -500,7 +500,7 @@ public sealed partial class CategoryFindingsQuery(
                     c.Name, c.Version, c.LatestVersion,
                     c.LatestReleasedAt is { } at ? (int)(now - at).TotalDays : null,
                     c.LatestReleasedAt is { } s && s < cutoff,
-                    c.Purl, ex?.VexId, ex?.Justification.ToString());
+                    c.Purl, ex?.VexId, ex?.Justification.ToString()) { ComponentId = c.Id };
             })
             .OrderBy(c => c.ExemptVexId is not null)
             .ThenByDescending(c => c.Stale)
@@ -533,28 +533,14 @@ public sealed partial class CategoryFindingsQuery(
             .Where(c => snapIds.Contains(c.SbomSnapshotId))
             .Select(c => new { c.Id, c.Name, c.Version, c.Purl, c.LatestVersion, c.DevDependency, VulnCount = c.Vulnerabilities.Count })
             .ToListAsync(ct);
-        var edges = await db.SbomDependencies.AsNoTracking()
-            .Where(d => snapIds.Contains(d.SbomSnapshotId))
-            .Select(d => new { d.ParentComponentId, d.ChildComponentId })
-            .ToListAsync(ct);
         var byId = comps.ToDictionary(c => c.Id);
-        var parents = edges.GroupBy(e => e.ChildComponentId).ToDictionary(g => g.Key, g => g.Select(e => e.ParentComponentId).ToArray());
 
-        // Top-level (root) ancestors of a component: walk parents up until none. A component with
-        // no parents is its own root.
-        HashSet<Guid> Roots(Guid id)
-        {
-            var roots = new HashSet<Guid>(); var seen = new HashSet<Guid>(); var stack = new Stack<Guid>();
-            stack.Push(id);
-            while (stack.Count > 0)
-            {
-                var cur = stack.Pop();
-                if (!seen.Add(cur)) continue;
-                if (parents.TryGetValue(cur, out var ps) && ps.Length > 0) foreach (var p in ps) stack.Push(p);
-                else roots.Add(cur);
-            }
-            return roots;
-        }
+        // The top-level dependencies a component hangs off. TFND-320 moved the walk into
+        // DependencyRoles, so this closure, the agent's "pulledInBy" and its rollup all read one
+        // answer to "what is direct" — the SBOM root's list where the producer recorded one, else
+        // the components nothing depends on, as this method always used.
+        var placed = await DependencyRoles.LoadAsync(db, snapIds, ct);
+        HashSet<Guid> Roots(Guid id) => placed.Anchors(id).ToHashSet();
 
         var bare = VexResolver.StripPurlVersion(purl);
         var originIds = comps.Where(c => VexResolver.StripPurlVersion(c.Purl) == bare).Select(c => c.Id).ToArray();
@@ -757,6 +743,12 @@ public sealed partial class CategoryFindingsQuery(
         catch { return []; }
     }
 
+    /// <summary>Where every component of the build's SBOM sits — direct or transitive, and which
+    /// direct dependencies pull it in (TFND-320). The same build this query answers everything else
+    /// about, so the roles line up with <see cref="SbomStalenessAllAsync"/> row for row.</summary>
+    public async Task<DependencyRoles> DependencyRolesAsync(Guid projectId, string? commitSha, CancellationToken ct = default) =>
+        await DependencyRoles.LoadAsync(db, await SnapshotIdsAsync(projectId, commitSha, ct), ct);
+
     private async Task<Guid[]> SnapshotIdsAsync(Guid projectId, string? commitSha, CancellationToken ct)
     {
         var cvIds = await ResolveCvIdsAsync(projectId, commitSha, ct);
@@ -904,7 +896,11 @@ public sealed record EcosystemCount(string Ecosystem, int Count);
 public sealed record SbomSummary(string? ToolName, string? ToolVersion, string? SpecVersion, DateTimeOffset IngestedAt, int Components, int Checked, int Outdated, int Vulnerable, int Exempt = 0);
 public sealed record StaleComponent(
     string Name, string Version, string? LatestVersion, int? DaysBehind, bool Stale,
-    string Purl = "", Guid? ExemptVexId = null, string? ExemptReason = null);
+    string Purl = "", Guid? ExemptVexId = null, string? ExemptReason = null)
+{
+    /// <summary>The SBOM row this is (TFND-320), to look its place in the graph up by.</summary>
+    public Guid ComponentId { get; init; }
+}
 
 /// <summary>A component suggested for the same staleness VEX as the one the user clicked.
 /// <c>Clicked</c> is the origin; <c>Outdated</c> false means it is in the closure but not itself stale.</summary>

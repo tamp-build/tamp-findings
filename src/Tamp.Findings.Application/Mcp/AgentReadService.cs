@@ -281,9 +281,19 @@ public sealed class AgentReadService
     /// this in", and answering it from a tree means walking the whole tree,
     /// whereas the edge list answers it directly. The caller can nest if it
     /// wants to.
+    ///
+    /// TFND-320: each package also says where it sits — dev or runtime (the
+    /// producer's word), direct or transitive, and which DIRECT dependencies pull
+    /// it in, because that is the thing to upgrade and rebuilding it from the
+    /// edges was every agent's first job. Placed by <see cref="DependencyRoles"/>,
+    /// the same walk the staleness worklist and the rollup use.
+    ///
+    /// Paged, because an SBOM can run to thousands of packages: a page of
+    /// packages, and the edges INTO them — what pulls each one in — so the
+    /// pages of a full walk together carry every edge exactly once.
     /// </summary>
     public async Task<AgentDependencyGraph?> DependenciesAsync(
-        AgentIdentity agent, Guid projectId, CancellationToken ct = default)
+        AgentIdentity agent, Guid projectId, int? limit = null, int? offset = null, CancellationToken ct = default)
     {
         if (Denied(agent) is not null) return null;
 
@@ -310,6 +320,8 @@ public sealed class AgentReadService
             .Select(d => new { d.ParentComponentId, d.ChildComponentId })
             .ToArrayAsync(ct);
 
+        var placed = await DependencyRoles.LoadAsync(_db, [snapshot.Id], ct);
+
         // Vulnerabilities attached to the packages, so an agent asking for the
         // graph does not then have to ask about each node in turn. This is the
         // question it was going to ask next.
@@ -325,24 +337,62 @@ public sealed class AgentReadService
                 g => g.Key,
                 g => g.OrderByDescending(v => v.Severity).Select(v => v.AdvisoryId).ToArray());
 
-        var nodes = packages
-            .Select(p => new AgentPackage(
-                p.Purl, p.Name, p.Version, p.License, p.Kind, p.LatestVersion,
-                advisories.TryGetValue(p.Id, out var ids) ? ids : []))
-            .OrderBy(p => p.Purl, StringComparer.Ordinal)
+        var ordered = packages.OrderBy(p => p.Purl, StringComparer.Ordinal).ToArray();
+        var take = Math.Clamp(limit ?? DependencyPageDefault, 1, DependencyPageMax);
+        var skip = Math.Max(0, offset ?? 0);
+        var page = ordered.Skip(skip).Take(take).ToArray();
+        var onPage = page.Select(p => p.Id).ToHashSet();
+
+        var nodes = page
+            .Select(p =>
+            {
+                var role = placed.For(p.Id);
+                return new AgentPackage(
+                    p.Purl, p.Name, p.Version, p.License, p.Kind, p.LatestVersion,
+                    advisories.TryGetValue(p.Id, out var ids) ? ids : [])
+                {
+                    DevDependency = role?.DevDependency ?? false,
+                    Direct = role?.Direct,
+                    PulledInBy = Refs(role),
+                    PulledInByTotal = role?.PulledInBy.Count ?? 0,
+                    CurrentReleasedAt = role?.CurrentReleasedAt,
+                    LatestReleasedAt = role?.LatestReleasedAt,
+                };
+            })
             .ToArray();
 
         // Edges whose endpoints are missing are dropped rather than emitted
         // with nulls. A dangling edge is an ingest defect, and passing it
         // through would make it an agent's problem to interpret.
-        var links = edges
+        var valid = edges
             .Where(e => byId.ContainsKey(e.ParentComponentId) && byId.ContainsKey(e.ChildComponentId))
+            .ToArray();
+        var links = valid
+            .Where(e => onPage.Contains(e.ChildComponentId))
             .Select(e => new AgentDependencyEdge(byId[e.ParentComponentId], byId[e.ChildComponentId]))
             .ToArray();
 
         return new AgentDependencyGraph(
-            projectId, snapshot.CommitSha, snapshot.ToolName, snapshot.CreatedAt, nodes, links);
+            projectId, snapshot.CommitSha, snapshot.ToolName, snapshot.CreatedAt, nodes, links)
+        {
+            DirectSource = placed.Source ?? DependencyRoles.SourceNone,
+            TotalPackages = ordered.Length,
+            TotalEdges = valid.Length,
+            Offset = skip,
+        };
     }
+
+    private const int DependencyPageDefault = 500;
+    private const int DependencyPageMax = 2000;
+
+    // A package's direct dependencies, capped: a deep transitive can sit under dozens, and the
+    // first few by name say what to bump. The total travels beside the list.
+    private const int PulledInByCap = 10;
+
+    private static IReadOnlyList<AgentDependencyRef> Refs(DependencyRole? role) =>
+        role is null
+            ? []
+            : role.PulledInBy.Take(PulledInByCap).Select(r => new AgentDependencyRef(r.Name, r.Version, r.Purl)).ToArray();
 
     /// <summary>
     /// What has been suppressed, and why (F11.3).
@@ -897,14 +947,23 @@ public sealed class AgentReadService
     private static async Task<CategoryList> StalenessListAsync(
         CategoryFindingsQuery query, Guid projectId, RiskInputs i, CancellationToken ct)
     {
-        var rows = await query.SbomStalenessAllAsync(projectId, null, ct);
+        var (rows, placed) = await StalenessRowsAsync(query, projectId, ct);
         var sbom = await query.SbomSummaryAsync(projectId, null, ct);
 
-        // Exempt rows (a reviewed staleness VEX) are out of the score, so out of the list.
+        var now = DateTimeOffset.UtcNow;
         var counted = rows
-            .Where(r => r.ExemptVexId is null)
+            .Where(r => r.Row.ExemptVexId is null)
             .Select(r => (IAgentCategoryItem)new AgentStaleComponent(
-                r.Name, r.Version, r.LatestVersion, r.DaysBehind, r.Stale, r.Purl))
+                r.Row.Name, r.Row.Version, r.Row.LatestVersion, r.Row.DaysBehind, r.Row.Stale, r.Row.Purl)
+            {
+                DevDependency = r.Role?.DevDependency ?? false,
+                Direct = r.Role?.Direct,
+                PulledInBy = Refs(r.Role),
+                PulledInByTotal = r.Role?.PulledInBy.Count ?? 0,
+                CurrentReleasedAt = r.Role?.CurrentReleasedAt,
+                CurrentReleaseAgeDays = r.Role?.CurrentReleasedAt is { } at ? (int)(now - at).TotalDays : null,
+                LatestReleasedAt = r.Role?.LatestReleasedAt,
+            })
             .ToArray();
 
         string? note = sbom is null
@@ -913,10 +972,12 @@ public sealed class AgentReadService
                 ? $"No registry version data is recorded for any of the {sbom.Components} components, so "
                   + "freshness is unproven — not fresh. The enrich-versions step did not run or found nothing."
                 : counted.Length > 0
-                    ? "'outdated' means a newer version exists; 'stale' means that newer release itself shipped "
-                      + "over 180 days ago. Vulnerable components are scored under cve, not here. Pass a purl "
-                      + "to see which other outdated components hang off the same top-level dependencies — "
-                      + "often one bump clears several."
+                    ? "'outdated' means any newer version exists, a new major included; 'stale' means that "
+                      + "newer release itself shipped over 180 days ago. Vulnerable components are scored "
+                      + "under cve, not here. The scorer currently counts a devDependency exactly like a "
+                      + "runtime one. 'pulledInBy' names the direct dependencies that bring a transitive "
+                      + "package in — those are what to upgrade. Pass a purl to see which other outdated "
+                      + "components hang off the same top-level dependencies."
                     : null;
 
         return new CategoryList("outdatedPackage", counted,
@@ -927,12 +988,243 @@ public sealed class AgentReadService
             i.SbomOutdated,
             Summary: new
             {
-                exempt = rows.Count(r => r.ExemptVexId is not null),
+                exempt = rows.Count(r => r.Row.ExemptVexId is not null),
                 staleCount = counted.Count(c => ((AgentStaleComponent)c).Stale),
+                directSource = placed.Source,
                 sbom = sbom is null ? null : new { sbom.ToolName, sbom.Components, sbom.Checked, sbom.Outdated, sbom.Vulnerable },
             },
             Note: note);
     }
+
+    /// <summary>
+    /// The staleness rows of one scored build, each with its place in the graph (TFND-320). The ONE
+    /// source for both get_score_category's sbomStaleness list and get_outdated_rollup, so the two
+    /// cannot disagree about which packages a project has outdated: the rows are the category page's
+    /// own (<see cref="CategoryFindingsQuery.SbomStalenessAllAsync"/>, which mirrors the scorer), the
+    /// roles are <see cref="DependencyRoles"/>' single walk of the same build's SBOM.
+    /// Exempt rows are returned, marked; the callers drop them, as the scorer does.
+    /// </summary>
+    private static async Task<(IReadOnlyList<(StaleComponent Row, DependencyRole? Role)> Rows, DependencyRoles Placed)>
+        StalenessRowsAsync(CategoryFindingsQuery query, Guid projectId, CancellationToken ct)
+    {
+        var rows = await query.SbomStalenessAllAsync(projectId, null, ct);
+        var placed = rows.Count == 0 ? DependencyRoles.Empty : await query.DependencyRolesAsync(projectId, null, ct);
+        return (rows.Select(r => (r, placed.For(r.ComponentId))).ToArray(), placed);
+    }
+
+    // ---- The cross-project outdated rollup (TFND-320) ------------------------------------------
+
+    // The rollup re-scores every project it reads (that is how it stays on the scorer's build), so
+    // it reads at most this many — reported, never silently cut. A client id narrows the scope.
+    private const int RollupProjectCap = 100;
+    private const int RollupPackagesDefault = 100;
+    private const int RollupPackagesMax = 500;
+    private const int RollupDirectsDefault = 50;
+    private const int RollupDirectsMax = 200;
+    private const int RollupDirectPackagesCap = 25;
+
+    /// <summary>
+    /// Every outdated package across the token's scope, grouped, with the direct dependencies that
+    /// bring them in (TFND-320).
+    ///
+    /// Built for the case that prompted it: one client with twenty near-identical repos, where the
+    /// same fifteen test packages were outdated everywhere and came from five direct dependencies.
+    /// Assembling that took an agent sixty calls and a client-side join, and the join is where a
+    /// list like this goes wrong.
+    ///
+    /// It must not disagree with get_score_category, so it does not compute staleness at all: per
+    /// project it takes the build <see cref="GateDecisionService"/> scored and reads that build's
+    /// rows through <see cref="StalenessRowsAsync"/> — the very method the per-project list uses.
+    /// A project whose staleness is unscored (no canonical build, category disabled or not in its
+    /// policy) contributes nothing, as its get_score_category list is empty, and is named as such.
+    ///
+    /// "Upgrading X clears these" is stated carefully. Every item an upgrade of a direct dependency
+    /// could touch is listed against it; the ones no other direct dependency pulls in are counted
+    /// apart ('solelyVia'). Whether a bump really clears a transitive package depends on what the
+    /// newer version depends on, which nothing here knows — the summary is where to look, not a
+    /// promise.
+    /// </summary>
+    public async Task<AgentOutdatedRollup> OutdatedRollupAsync(
+        AgentIdentity agent, AgentRollupRequest request, CancellationToken ct = default)
+    {
+        if (Denied(agent) is { } reason) return AgentOutdatedRollup.Refused(reason);
+
+        var visible = Visible(agent);
+        if (request.ClientId is { } clientId) visible = visible.Where(p => p.ClientId == clientId);
+        var inScope = (await visible
+                .Select(p => new { p.Id, p.Name, Client = p.Client!.Name })
+                .ToArrayAsync(ct))
+            .OrderBy(p => p.Client, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(p => p.Name, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+        var projects = new List<AgentRollupProject>();
+        var skipped = new List<AgentRollupSkipped>();
+        var seen = new List<RollupOccurrence>();
+
+        // One project at a time: each is a scoring pass on a shared DbContext, and the lab runs on
+        // one core (TFND-303 was reverted for exactly this).
+        foreach (var p in inScope.Take(RollupProjectCap))
+        {
+            var (status, result) = await _gates.ForCommitAsync(p.Id, null, ct);
+            if (status != GateDecisionStatus.Ok || result?.CurrentInputs is null || result.PolicyConfig is null)
+            {
+                skipped.Add(new AgentRollupSkipped(p.Id, p.Name, p.Client,
+                    "No canonical build, so unscored — its outdated packages are unassessed, not none."));
+                continue;
+            }
+
+            var figures = result.CurrentRisk.Breakdown.FirstOrDefault(b => b.Key == RiskCategoryNames.SbomStaleness);
+            if (figures is not { Enabled: true })
+            {
+                skipped.Add(new AgentRollupSkipped(p.Id, p.Name, p.Client,
+                    $"sbomStaleness is not scored under policy '{result.PolicyName}', so nothing here moves its score."));
+                continue;
+            }
+
+            var (rows, placed) = await StalenessRowsAsync(_categories.ForBuild(result.CurrentBuildIds), p.Id, ct);
+            var counted = rows.Where(r => r.Row.ExemptVexId is null).ToArray();
+            projects.Add(new AgentRollupProject(
+                p.Id, p.Name, p.Client, result.Current.CommitSha, counted.Length, counted.Count(r => r.Row.Stale),
+                Math.Round(figures.Contribution, 1), placed.Source));
+
+            foreach (var (row, role) in counted)
+            {
+                // What an upgrade could move for this row: the direct dependencies that pull it in,
+                // and the package itself when the project depends on it directly.
+                var levers = (role?.PulledInBy ?? [])
+                    .Select(r => new RollupLever(Bare(r.Purl), PackageName(r.Name, r.Purl), r.Version,
+                        placed.For(r.ComponentId)?.DevDependency ?? false))
+                    .ToList();
+                if (role?.Direct == true)
+                    levers.Add(new RollupLever(Bare(row.Purl), PackageName(row.Name, row.Purl), row.Version, role.DevDependency));
+                seen.Add(new RollupOccurrence(p.Id, p.Name, row, role, levers));
+            }
+        }
+
+        // ---- Packages: one row per package, version and latest ---------------------------------
+        var groups = seen
+            .GroupBy(o => (Purl: Bare(o.Row.Purl), o.Row.Version, Latest: o.Row.LatestVersion ?? ""))
+            .Select(g =>
+            {
+                var first = g.First();
+                var perProject = g.GroupBy(o => (o.ProjectId, o.Project))
+                    .Select(pp => new AgentOutdatedOccurrence(
+                        pp.Key.ProjectId, pp.Key.Project,
+                        pp.Any(o => o.Row.Stale),
+                        pp.All(o => o.Role?.DevDependency ?? false),
+                        DirectIn(pp.Select(o => o.Role?.Direct)),
+                        pp.SelectMany(o => o.Role?.PulledInBy ?? []).Select(r => PackageName(r.Name, r.Purl))
+                            .Distinct(StringComparer.Ordinal).Order(StringComparer.OrdinalIgnoreCase).Take(PulledInByCap).ToArray()))
+                    .OrderBy(o => o.Project, StringComparer.OrdinalIgnoreCase)
+                    .ToArray();
+                var via = g.SelectMany(o => o.Role?.PulledInBy ?? []).Select(r => PackageName(r.Name, r.Purl))
+                    .Distinct(StringComparer.Ordinal).Order(StringComparer.OrdinalIgnoreCase).ToArray();
+                return new AgentOutdatedPackage(
+                    PackageName(first.Row.Name, first.Row.Purl), CategoryFindingsQuery.EcosystemOf(first.Row.Purl), g.Key.Purl,
+                    g.Key.Version, first.Row.LatestVersion,
+                    g.Select(o => o.Role?.CurrentReleasedAt).FirstOrDefault(d => d is not null),
+                    g.Select(o => o.Role?.LatestReleasedAt).FirstOrDefault(d => d is not null),
+                    g.Select(o => o.Row.DaysBehind).FirstOrDefault(d => d is not null),
+                    g.Any(o => o.Row.Stale),
+                    Mix(perProject.Select(o => o.DevDependency), "dev", "runtime"),
+                    perProject.All(o => o.Direct is null) ? "unknown" : Mix(perProject.Select(o => o.Direct == true), "direct", "transitive"),
+                    via.Take(PulledInByCap).ToArray(), via.Length, perProject.Length, perProject);
+            })
+            .OrderByDescending(g => g.ProjectCount)
+            .ThenByDescending(g => g.Stale)
+            .ThenBy(g => g.Name, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(g => g.Version, StringComparer.Ordinal)
+            .ToArray();
+
+        // ---- Direct dependencies: what an upgrade of each could clear --------------------------
+        static string ItemKey(RollupOccurrence o) => $"{Bare(o.Row.Purl)}@{o.Row.Version}>{o.Row.LatestVersion}";
+        var leverSets = seen.GroupBy(ItemKey)
+            .ToDictionary(g => g.Key, g => g.Select(o => o.Levers.Select(l => l.Purl).ToHashSet(StringComparer.Ordinal)).ToArray());
+        var unattributed = leverSets.Count(kv => kv.Value.Any(set => set.Count == 0));
+        var directs = seen
+            .SelectMany(o => o.Levers.Select(l => (Lever: l, Occurrence: o)))
+            .GroupBy(x => x.Lever.Purl, StringComparer.Ordinal)
+            .Select(g =>
+            {
+                var items = g.Select(x => ItemKey(x.Occurrence)).Distinct(StringComparer.Ordinal).ToArray();
+                var solely = items.Count(i => leverSets[i].All(set => set.Count == 1 && set.Contains(g.Key)));
+                var labels = g.Select(x => x.Occurrence)
+                    .DistinctBy(ItemKey)
+                    .OrderBy(o => o.Row.Name, StringComparer.OrdinalIgnoreCase)
+                    .Select(o => $"{PackageName(o.Row.Name, o.Row.Purl)} {o.Row.Version} → {o.Row.LatestVersion}")
+                    .ToArray();
+                return new AgentDirectDependencySummary(
+                    g.First().Lever.Name, CategoryFindingsQuery.EcosystemOf(g.Key), g.Key,
+                    g.Select(x => x.Lever.Version).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray(),
+                    Mix(g.DistinctBy(x => x.Occurrence.ProjectId).Select(x => x.Lever.Dev), "dev", "runtime"),
+                    g.Any(x => Bare(x.Occurrence.Row.Purl) == g.Key && x.Occurrence.Role?.Direct == true),
+                    g.Select(x => x.Occurrence.ProjectId).Distinct().Count(),
+                    items.Length, solely, labels.Take(RollupDirectPackagesCap).ToArray());
+            })
+            .OrderByDescending(d => d.Items)
+            .ThenBy(d => d.Name, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+        var fragment = request.Contains?.Trim();
+        var packagesMatching = string.IsNullOrEmpty(fragment) ? groups
+            : groups.Where(g => g.MatchText().Contains(fragment, StringComparison.OrdinalIgnoreCase)).ToArray();
+        var directsMatching = string.IsNullOrEmpty(fragment) ? directs
+            : directs.Where(d => $"{d.Name} {d.Purl}".Contains(fragment, StringComparison.OrdinalIgnoreCase)).ToArray();
+
+        var skip = Math.Max(0, request.Offset ?? 0);
+        var take = Math.Clamp(request.Limit ?? RollupPackagesDefault, 1, RollupPackagesMax);
+        var directSkip = Math.Max(0, request.DirectOffset ?? 0);
+        var directTake = Math.Clamp(request.DirectLimit ?? RollupDirectsDefault, 1, RollupDirectsMax);
+
+        return new AgentOutdatedRollup(
+            request.ClientId, inScope.Length, Math.Min(inScope.Length, RollupProjectCap), projects, skipped,
+            packagesMatching.Skip(skip).Take(take).ToArray(), groups.Length, packagesMatching.Length, skip,
+            directsMatching.Skip(directSkip).Take(directTake).ToArray(), directs.Length, directsMatching.Length, directSkip,
+            unattributed, Refusal: null);
+    }
+
+    private static string Bare(string purl) => VexResolver.StripPurlVersion(purl);
+
+    // One project's word on a package it may carry twice (two builds of one commit): direct if
+    // any copy is, unknown only if none can say.
+    private static bool? DirectIn(IEnumerable<bool?> copies)
+    {
+        var all = copies.ToArray();
+        if (all.Any(d => d == true)) return true;
+        return all.All(d => d is null) ? null : false;
+    }
+
+    // "dev" / "runtime" / "mixed" across the projects that have it.
+    private static string Mix(IEnumerable<bool> flags, string yes, string no)
+    {
+        var all = flags.Distinct().ToArray();
+        return all switch { [true] => yes, [false] => no, _ => "mixed" };
+    }
+
+    /// <summary>
+    /// The name a person would type: the purl's namespace and name ("@types/node",
+    /// "actions/checkout"), or the stored name when the purl has no namespace. CycloneDX keeps an
+    /// npm scope in 'group', which the ingest contract does not carry, so the stored name of
+    /// @types/node is just "node" — and a rollup that said "upgrade node" would send someone after
+    /// the runtime.
+    /// </summary>
+    internal static string PackageName(string name, string purl)
+    {
+        if (!purl.StartsWith("pkg:", StringComparison.OrdinalIgnoreCase)) return name;
+        var path = Bare(purl)[4..];
+        var cut = path.IndexOfAny(['?', '#']);
+        if (cut >= 0) path = path[..cut];
+        var parts = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        return parts.Length >= 3
+            ? $"{Uri.UnescapeDataString(string.Join('/', parts[1..^1]))}/{Uri.UnescapeDataString(parts[^1])}"
+            : name;
+    }
+
+    private sealed record RollupLever(string Purl, string Name, string Version, bool Dev);
+
+    private sealed record RollupOccurrence(
+        Guid ProjectId, string Project, StaleComponent Row, DependencyRole? Role, IReadOnlyList<RollupLever> Levers);
 
     private static async Task<CategoryList> CoverageListAsync(
         CategoryFindingsQuery query, Guid projectId, RiskInputs i, RiskPolicyConfig policy, CancellationToken ct)
@@ -1893,7 +2185,95 @@ public sealed record AgentStaleComponent(
     bool Stale, string Purl) : IAgentCategoryItem
 {
     public string MatchText() => $"{Name} {Purl}";
+
+    // TFND-320: what an agent planning the upgrade needs beside the version numbers.
+    /// <summary>The producer's word: outside every shipping project's closure. Scored exactly like runtime.</summary>
+    public bool DevDependency { get; init; }
+    /// <summary>The project depends on it itself. Null when the SBOM records no graph to say.</summary>
+    public bool? Direct { get; init; }
+    /// <summary>The direct dependencies whose closure contains it — what to upgrade. Capped.</summary>
+    public IReadOnlyList<AgentDependencyRef> PulledInBy { get; init; } = [];
+    public int PulledInByTotal { get; init; }
+    /// <summary>When the version in use was released — how far behind it really is.</summary>
+    public DateTimeOffset? CurrentReleasedAt { get; init; }
+    public int? CurrentReleaseAgeDays { get; init; }
+    public DateTimeOffset? LatestReleasedAt { get; init; }
 }
+
+// ---- The outdated rollup (TFND-320) ------------------------------------------------------------
+
+/// <summary>What get_outdated_rollup was asked: an optional client, a text filter, and a page of
+/// each list.</summary>
+public sealed record AgentRollupRequest(
+    Guid? ClientId = null,
+    string? Contains = null,
+    int? Limit = null,
+    int? Offset = null,
+    int? DirectLimit = null,
+    int? DirectOffset = null);
+
+/// <summary>
+/// Outdated packages across the token's scope (TFND-320). <see cref="Projects"/> carries each
+/// project's own count — the total get_score_category reports for it; <see cref="Packages"/> and
+/// <see cref="DirectDependencies"/> are one page each of the grouped lists.
+/// </summary>
+public sealed record AgentOutdatedRollup(
+    Guid? ClientId,
+    int ProjectsInScope,
+    int ProjectsRead,
+    IReadOnlyList<AgentRollupProject> Projects,
+    IReadOnlyList<AgentRollupSkipped> NotScored,
+    IReadOnlyList<AgentOutdatedPackage> Packages,
+    int PackagesTotal,
+    int PackagesMatching,
+    int Offset,
+    IReadOnlyList<AgentDirectDependencySummary> DirectDependencies,
+    int DirectTotal,
+    int DirectMatching,
+    int DirectOffset,
+    /// <summary>Packages at least one project cannot attribute to a direct dependency (a flat SBOM).</summary>
+    int Unattributed,
+    string? Refusal)
+{
+    public static AgentOutdatedRollup Refused(string reason) =>
+        new(null, 0, 0, [], [], [], 0, 0, 0, [], 0, 0, 0, 0, reason);
+}
+
+/// <summary>One project's part: the build scored, and its outdated count — get_score_category's total.</summary>
+public sealed record AgentRollupProject(
+    Guid ProjectId, string Project, string Client, string? CommitSha, int Outdated, int Stale,
+    double Contribution, string? DirectSource);
+
+/// <summary>A project in scope that contributes nothing, and why.</summary>
+public sealed record AgentRollupSkipped(Guid ProjectId, string Project, string Client, string Reason);
+
+/// <summary>
+/// One package at one version with one newer version available, across every project that has it.
+/// DevDependency is "dev", "runtime" or "mixed"; Direct is "direct", "transitive", "mixed" or
+/// "unknown" (no graph). Per-project detail is in <see cref="Projects"/>.
+/// </summary>
+public sealed record AgentOutdatedPackage(
+    string Name, string Ecosystem, string Purl, string Version, string? LatestVersion,
+    DateTimeOffset? CurrentReleasedAt, DateTimeOffset? LatestReleasedAt, int? LatestReleaseAgeDays,
+    bool Stale, string DevDependency, string Direct,
+    IReadOnlyList<string> PulledInBy, int PulledInByTotal,
+    int ProjectCount, IReadOnlyList<AgentOutdatedOccurrence> Projects)
+{
+    public string MatchText() => $"{Name} {Purl} {string.Join(' ', PulledInBy)}";
+}
+
+/// <summary>The package in one project: stale, dev, direct and what pulls it in, there.</summary>
+public sealed record AgentOutdatedOccurrence(
+    Guid ProjectId, string Project, bool Stale, bool DevDependency, bool? Direct, IReadOnlyList<string> PulledInBy);
+
+/// <summary>
+/// A direct dependency and the outdated packages an upgrade of it could clear: <see cref="Items"/>
+/// is every package version in its closure (itself included when it is outdated), and
+/// <see cref="SolelyVia"/> those no other direct dependency pulls in anywhere.
+/// </summary>
+public sealed record AgentDirectDependencySummary(
+    string Name, string Ecosystem, string Purl, IReadOnlyList<string> Versions, string DevDependency,
+    bool Outdated, int ProjectCount, int Items, int SolelyVia, IReadOnlyList<string> Packages);
 
 /// <summary>A component that plausibly goes with the one asked about: reachable only through the
 /// same top-level dependencies, so one bump or one exemption covers both.</summary>
@@ -1964,11 +2344,36 @@ public sealed record AgentBuild(
 
 public sealed record AgentDependencyGraph(
     Guid ProjectId, string? CommitSha, string? Tool, DateTimeOffset CapturedAt,
-    IReadOnlyList<AgentPackage> Packages, IReadOnlyList<AgentDependencyEdge> Edges);
+    IReadOnlyList<AgentPackage> Packages, IReadOnlyList<AgentDependencyEdge> Edges)
+{
+    /// <summary>How "direct" was decided (TFND-320): sbomRoot, noIncomingEdge or none.</summary>
+    public string DirectSource { get; init; } = DependencyRoles.SourceNone;
+    /// <summary>Every package in the SBOM; <see cref="Packages"/> is one page of them.</summary>
+    public int TotalPackages { get; init; }
+    /// <summary>Every edge in the SBOM; <see cref="Edges"/> is the ones into this page's packages.</summary>
+    public int TotalEdges { get; init; }
+    public int Offset { get; init; }
+}
 
 public sealed record AgentPackage(
     string Purl, string Name, string Version, string? License, string? Kind,
-    string? LatestVersion, IReadOnlyList<string> Advisories);
+    string? LatestVersion, IReadOnlyList<string> Advisories)
+{
+    /// <summary>The producer's word: outside every shipping project's closure (test, build, analyzer).</summary>
+    public bool DevDependency { get; init; }
+    /// <summary>The project depends on it itself. Null when the SBOM records no graph to say.</summary>
+    public bool? Direct { get; init; }
+    /// <summary>The direct dependencies whose closure contains it — the things to upgrade. Capped.</summary>
+    public IReadOnlyList<AgentDependencyRef> PulledInBy { get; init; } = [];
+    public int PulledInByTotal { get; init; }
+    /// <summary>When the version in use was released, when the registry said.</summary>
+    public DateTimeOffset? CurrentReleasedAt { get; init; }
+    /// <summary>When the newest version was released, when the registry said.</summary>
+    public DateTimeOffset? LatestReleasedAt { get; init; }
+}
+
+/// <summary>A direct dependency, named so an agent can act on it.</summary>
+public sealed record AgentDependencyRef(string Name, string Version, string Purl);
 
 public sealed record AgentDependencyEdge(string ParentPurl, string ChildPurl);
 
