@@ -66,6 +66,14 @@ public static class SbomIngestEndpoints
         // edges (which reference purls in the payload) can resolve to ids.
         var purlToId = new Dictionary<string, Guid>(StringComparer.Ordinal);
         var totalVulns = 0;
+        // TFND-320: the root's own dependency list, when the producer sent one. Recorded only if
+        // at least one of its purls is a component here — a root whose every reference dangles
+        // says nothing, and storing "false" everywhere would claim the project has no direct
+        // dependencies at all. Unrecorded, "direct" falls back to the edges at read time.
+        var root = req.RootDependencies is { Count: > 0 } rd
+            ? rd.Where(p => !string.IsNullOrWhiteSpace(p)).ToHashSet(StringComparer.Ordinal)
+            : null;
+        if (root is not null && !req.Components.Any(c => c.Purl is not null && root.Contains(c.Purl))) root = null;
         foreach (var c in req.Components)
         {
             if (string.IsNullOrWhiteSpace(c.Purl)) continue;
@@ -80,6 +88,7 @@ public static class SbomIngestEndpoints
                 Kind = c.Kind,
                 License = c.License,
                 DevDependency = c.DevDependency,
+                Direct = root?.Contains(c.Purl),
                 // TFND-21: per-component hash map (algorithm → value).
                 Hashes = c.Hashes is null ? new() : c.Hashes.ToDictionary(kv => kv.Key, kv => kv.Value),
             };

@@ -30,7 +30,11 @@ public sealed record SbomIngestRequest(
     // property bags (vendor, name, version, …). Null means "not provided".
     IReadOnlyList<Dictionary<string, string?>>? MetadataTools = null,
     // TFND-165: who produced this ingest (optional, additive).
-    IngestActor? Actor = null);
+    IngestActor? Actor = null,
+    // TFND-320: the purls the SBOM's root (CycloneDX metadata.component) depends on directly —
+    // its own entry in `dependencies`. Optional and additive: null means "not recorded", and
+    // "direct" is then inferred from the edges instead. Purls not among `components` are ignored.
+    IReadOnlyList<string>? RootDependencies = null);
 
 public sealed record SbomComponentDto(
     string Purl,

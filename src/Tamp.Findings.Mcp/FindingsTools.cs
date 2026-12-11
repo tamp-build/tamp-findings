@@ -303,10 +303,16 @@ public sealed class FindingsTools
           fixed rows do not count and are only tallied in 'summary'.
         - cve — an advisory on an SBOM package, with 'fixedIn' when known.
           CVEs a project VEX statement rules out do not count and are not listed.
-        - outdatedPackage (sbomStaleness) — a package with a newer version. 'stale'
-          means that newer release itself is over 180 days old. Pass 'purl' to
+        - outdatedPackage (sbomStaleness) — a package with ANY newer version,
+          a new major included. 'stale' means that newer release itself is over
+          180 days old. Each carries 'devDependency' (the producer's word: test,
+          build or analyzer only), 'direct', 'pulledInBy' (the direct
+          dependencies that bring a transitive package in — what to upgrade),
+          and 'currentReleasedAt' / 'latestReleasedAt'. The scorer currently
+          counts a devDependency exactly like a runtime one. 'summary.directSource'
+          says how "direct" was decided (see get_dependencies). Pass 'purl' to
           get 'closure': the other outdated packages hanging off the same
-          top-level dependencies, so one bump often clears several.
+          top-level dependencies. Across several projects, get_outdated_rollup.
         - file (coverage) — files by uncovered code, most first.
         - testFailure (tests) — failed cases with the first line of the message.
         - package (license) — packages that cost points: Denied, StrongCopyleft
@@ -426,9 +432,28 @@ public sealed class FindingsTools
     [McpServerTool(Name = "get_dependencies")]
     [Description("""
         The dependency graph from a project's most recent SBOM: every package,
-        the edges between them, and the advisories attached to each. Use it to
-        answer "what pulls this in" — the edges are flat (parent purl, child
-        purl), so a transitive path is a walk over them.
+        the edges between them, and the advisories attached to each.
+
+        Each package says where it sits, so "what pulls this in" needs no walk:
+        - 'devDependency': the SBOM producer's word that it is outside every
+          shipping project (test, build, analyzer). Not this server's guess.
+        - 'direct': the project depends on it itself. A transitive package has
+          'pulledInBy' — the DIRECT dependencies whose closure contains it,
+          which are what to upgrade (capped at 10; 'pulledInByTotal' is all).
+          A package can be direct and also pulled in by another.
+        - 'currentReleasedAt' / 'latestReleasedAt': when the version in use and
+          the newest version were released, when the registry said.
+
+        'directSource' says how "direct" was decided: 'sbomRoot' is the SBOM's
+        own root dependency list; 'noIncomingEdge' (the fallback when no root
+        was recorded) takes a package nothing depends on as direct, and so
+        reads a package that is both direct and transitive as transitive; 'none'
+        means the SBOM has no edges, so 'direct' is null — unknown, not false.
+
+        Paged by package (500 by default, at most 2000), in purl order. 'edges'
+        on a page are those INTO its packages, so paging through returns every
+        edge once. 'packages' / 'edges' at the top level are the whole SBOM's
+        counts; 'truncated' says more pages remain.
 
         Only the newest build's SBOM, and the build it came from is named in the
         result: do not treat it as the graph of code you have since changed.
@@ -439,13 +464,120 @@ public sealed class FindingsTools
         AgentReadService reads,
         AgentContext context,
         [Description("The project id, as returned by list_scope.")] Guid projectId,
+        [Description("How many packages to return, 1-2000. Defaults to 500.")]
+        int? limit = null,
+        [Description("How many packages to skip, for paging. Defaults to 0.")]
+        int? offset = null,
         CancellationToken ct = default)
     {
-        var graph = await reads.DependenciesAsync(context.Require(), projectId, ct);
+        var graph = await reads.DependenciesAsync(context.Require(), projectId, limit, offset, ct);
 
         return graph is null
             ? Invalid("No SBOM is available for that project, or it is outside this token's scope.")
-            : new { graph, packages = graph.Packages.Count, edges = graph.Edges.Count };
+            : new
+            {
+                graph,
+                packages = graph.TotalPackages,
+                edges = graph.TotalEdges,
+                returned = graph.Packages.Count,
+                offset = graph.Offset,
+                truncated = graph.Offset + graph.Packages.Count < graph.TotalPackages,
+                directSource = graph.DirectSource,
+            };
+    }
+
+    [McpServerTool(Name = "get_outdated_rollup")]
+    [Description("""
+        Outdated packages across EVERY project this token can see (or one
+        client's, with clientId), grouped, with the direct dependencies that
+        bring them in. Use it to plan upgrades across many similar repos in one
+        call instead of get_score_category per project.
+
+        It is the scorer's own list: per project it reads the build get_score
+        scored, through the same query get_score_category's sbomStaleness list
+        uses, so 'projects[].outdated' is exactly that project's
+        get_score_category total. A project with no canonical build, or that
+        does not score sbomStaleness, contributes nothing and is listed in
+        'notScored' with the reason. Exempted (staleness-VEX'd) and vulnerable
+        packages are not here, as they are not in the score.
+
+        'packages' — one row per package, version and newest version: 'stale'
+        (that newer release is over 180 days old), 'devDependency' (dev /
+        runtime / mixed across projects), 'direct' (direct / transitive / mixed
+        / unknown), 'pulledInBy', 'projectCount' and per-project detail.
+        "Outdated" means ANY newer version, a new major included. The scorer
+        currently counts a dev dependency exactly like a runtime one — that is
+        the policy today, not advice about which to upgrade first.
+
+        'directDependencies' — per direct dependency, the outdated packages an
+        upgrade of it could clear: 'items' (its closure, itself included when it
+        is outdated) and 'solelyVia' (the ones no other direct dependency pulls
+        in). A transitive package clears only if the newer version depends on a
+        newer version of it; this says where to look, not what will happen.
+        'unattributed' counts packages a project's SBOM cannot place.
+
+        Both lists are paged ('limit'/'offset' for packages, 100 by default and
+        at most 500; 'directLimit'/'directOffset' for direct dependencies, 50 by
+        default and at most 200) and report their totals. 'contains' filters
+        both by name or purl (packages also by what pulls them in). It re-scores
+        each project, so it reads at most 100; 'projectsInScope' above
+        'projectsRead' means narrow with clientId.
+        """)]
+    public static async Task<object> GetOutdatedRollupAsync(
+        AgentReadService reads,
+        AgentContext context,
+        [Description("A client id from list_scope, to roll up only its projects. Omit for the whole scope.")]
+        Guid? clientId = null,
+        [Description("Only packages and direct dependencies whose name or purl contains this text.")]
+        string? contains = null,
+        [Description("How many packages to return, 1-500. Defaults to 100.")]
+        int? limit = null,
+        [Description("How many matching packages to skip, for paging. Defaults to 0.")]
+        int? offset = null,
+        [Description("How many direct dependencies to return, 1-200. Defaults to 50.")]
+        int? directLimit = null,
+        [Description("How many matching direct dependencies to skip, for paging. Defaults to 0.")]
+        int? directOffset = null,
+        CancellationToken ct = default)
+    {
+        var rollup = await reads.OutdatedRollupAsync(
+            context.Require(),
+            new AgentRollupRequest(clientId, contains, limit, offset, directLimit, directOffset),
+            ct);
+
+        if (rollup.Refusal is { } refusal) return Invalid(refusal);
+
+        string? note = null;
+        if (rollup.ProjectsInScope == 0)
+            note = clientId is null
+                ? "This token's scope contains no projects."
+                : "No project of that client is in this token's scope.";
+        else if (rollup.ProjectsRead < rollup.ProjectsInScope)
+            note = $"Read {rollup.ProjectsRead} of {rollup.ProjectsInScope} projects in scope — the rest are "
+                 + "not in these lists. Pass a clientId to narrow the scope.";
+
+        return new
+        {
+            clientId = rollup.ClientId,
+            projectsInScope = rollup.ProjectsInScope,
+            projectsRead = rollup.ProjectsRead,
+            projects = rollup.Projects,
+            notScored = rollup.NotScored,
+            packages = rollup.Packages,
+            packagesTotal = rollup.PackagesTotal,
+            packagesMatching = rollup.PackagesMatching,
+            packagesReturned = rollup.Packages.Count,
+            offset = rollup.Offset,
+            packagesTruncated = rollup.Offset + rollup.Packages.Count < rollup.PackagesMatching,
+            directDependencies = rollup.DirectDependencies,
+            directTotal = rollup.DirectTotal,
+            directMatching = rollup.DirectMatching,
+            directReturned = rollup.DirectDependencies.Count,
+            directOffset = rollup.DirectOffset,
+            directTruncated = rollup.DirectOffset + rollup.DirectDependencies.Count < rollup.DirectMatching,
+            unattributed = rollup.Unattributed,
+            note,
+        };
     }
 
     [McpServerTool(Name = "get_suppressions")]

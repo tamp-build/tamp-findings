@@ -17,6 +17,10 @@ public sealed class SbomComponent
     public string? License { get; set; }
     // Producer-asserted reachability fact: not in any shipping project's dependency closure (analyzer/test/build-only).
     public bool DevDependency { get; set; }
+    // TFND-320. Producer-asserted: the SBOM's root (CycloneDX metadata.component) lists this as one
+    // of its own dependencies. Null = the producer recorded no root, and "direct" then falls back to
+    // "nothing in the graph depends on it" (DependencyRoles says which method answered).
+    public bool? Direct { get; set; }
 
     // Outdatedness annotation (TFND-7 / F6.4). Populated by a separate
     // enrichment step that queries the package registry; null until then.

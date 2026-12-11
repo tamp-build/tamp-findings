@@ -28,7 +28,8 @@ The default is closed on both counts, and the choice is yours to make: a small t
 | `list_builds` | Recent canonical builds, each scored and gated |
 | `get_findings` | Open findings on the latest canonical build, worst first, filterable by severity / scanner / commit / path |
 | `get_finding` | One finding in full, with surrounding source where the instance holds it |
-| `get_dependencies` | A project's newest SBOM as packages plus flat parent→child edges, advisories attached |
+| `get_dependencies` | A project's newest SBOM as packages plus flat parent→child edges, advisories attached. Each package says dev or runtime, direct or transitive and which direct dependencies pull it in, and when its version and the newest were released; `directSource` says how "direct" was decided. Paged |
+| `get_outdated_rollup` | Outdated packages across every project in scope (or one client), grouped by package and version, with what pulls each in and, per direct dependency, which items an upgrade of it could clear. Read from each project's scored build with the same query as `get_score_category`, so the two agree. Paged |
 | `get_suppressions` | What has already been muted and why — suppressions and VEX together |
 | `get_suppression_sets` | The named suppression sets attached to a project or its client — justification, owner, review date, rule + path entries |
 | `get_controls` | Which compliance controls the project owns, inherits or has ruled out — and which are still unmapped |
@@ -44,6 +45,12 @@ The default is closed on both counts, and the choice is yours to make: a small t
 A remediation agent should start at `get_gate`, not at `get_findings`. Severity ranks findings; a gate decides releases, and the worst finding is often not the thing blocking the build.
 
 An agent sent to bring the score down goes `get_score` → `get_score_category`: pick the category with the largest `contribution`, and the second call returns the worklist behind it. A disabled category is not scored at all, and a saturated one moves nothing until its count drops below the clamp — both are said in the answer.
+
+An agent planning dependency upgrades across several similar repos goes `get_outdated_rollup` (TFND-320): one call returns every outdated package in scope, which projects have it, whether it is dev-only, and the direct dependencies that pull it in — with a per-direct-dependency summary of what an upgrade of it could clear (`items`, and `solelyVia` for the ones nothing else pulls in). Three things the answers say and the agent should repeat rather than smooth over:
+
+- **"Outdated" means any newer version, majors included.** A bump across a major is still a bump the score counts.
+- **The scorer currently counts dev dependencies exactly like runtime ones.** That is the policy today, stated as a fact; whether dev-only staleness should weigh less is a policy question, not something the tools decide.
+- **"Direct" has a source.** `sbomRoot` is the SBOM's own root dependency list (sent as `rootDependencies` on `/ingest/sbom`); `noIncomingEdge` is the fallback when the producer recorded no root, and reads a package that is both direct and transitive as transitive; `none` means the SBOM has no edges, so `direct` is unknown, not false.
 
 ---
 

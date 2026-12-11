@@ -145,7 +145,8 @@ claude mcp add --transport http tamp-findings https://findings.example/mcp \
 | `list_builds` | Recent canonical builds, each scored and gated, so a regression reads differently from a standing problem |
 | `get_findings` | Open findings on the latest canonical build, worst first, filterable by severity / scanner / commit / path |
 | `get_finding` | One finding in full, with surrounding source where the instance holds it |
-| `get_dependencies` | A project's newest SBOM as packages plus flat parent→child edges, advisories attached |
+| `get_dependencies` | A project's newest SBOM as packages plus flat parent→child edges, advisories attached — each package dev or runtime, direct or transitive, and what pulls it in. Paged |
+| `get_outdated_rollup` | Outdated packages across every project in scope, grouped, with what an upgrade of each direct dependency could clear. Agrees with `get_score_category`. Paged |
 | `get_suppressions` | What has already been muted and why — suppressions and VEX together |
 | `get_suppression_sets` | The named suppression sets attached to a project or its client — justification, owner, review date, rule + path entries |
 | `get_controls` | Which compliance controls the project owns, inherits or has ruled out — and which are still unmapped |
