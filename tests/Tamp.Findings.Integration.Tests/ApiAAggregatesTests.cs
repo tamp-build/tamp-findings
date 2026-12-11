@@ -69,9 +69,9 @@ public class ApiAAggregatesTests
             // PR build — never canonical
             NewFinding(cvPr, ScannerKind.OpenGrep, Severity.Critical, "OGPR"));
 
-        // CA2 is Suppressed, so a suppression has to actually COVER it. Without one the SuppressionExpiryWorker,
-        // which every test host starts, legitimately reopens it, and a tick landing between this seed and the
-        // assertions read Roslyn suppressed as 0 (failed CI on #142 and #148). Same fix as ApiAFindingsQueryTests.
+        // CA2 is Suppressed, so a suppression has to actually COVER it. Without one the expiry sweep legitimately
+        // reopens it: the SuppressionExpiryWorker used to, mid-test, reading Roslyn suppressed as 0 (failed CI on
+        // #142 and #148) — the test host no longer runs it (TFND-319), but the sweep below still does.
         using (var scope = _fx.Scope())
         {
             var db = _fx.Db(scope);

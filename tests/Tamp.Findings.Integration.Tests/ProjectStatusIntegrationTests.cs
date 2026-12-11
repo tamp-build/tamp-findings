@@ -332,11 +332,10 @@ public class ProjectStatusIntegrationTests
         await AddFindingsAsync(_fx, NewFinding(cv, ScannerKind.OpenGrep, Severity.Critical, rule,
             FindingStatus.Suppressed, path: "src/b.cs", line: 4));
 
-        // A covering suppression that is still live NOW, so the SuppressionExpiryWorker running inside
-        // the test host (it sweeps as of the real clock) leaves the finding alone. Without it the
-        // finding is a bare Suppressed row, the worker may reopen it first, and this test's own sweep
-        // then finds nothing to do — which is what failed CI on 2026-12-10 (TFND-312). The sweep
-        // below runs as of a moment after the suppression lapses, so the reopen is this test's own.
+        // A covering suppression that is still live NOW, and a sweep as of a moment after it lapses,
+        // so the reopen is unambiguously this sweep's. TFND-312 added it when the SuppressionExpiryWorker
+        // still ran inside the test host and could reopen a bare Suppressed row first; since TFND-319 the
+        // host runs no timed workers, and the seed stays because it is the realistic shape anyway.
         var now = DateTimeOffset.UtcNow;
         var admin = await AdminAsync();
         using (var scope = _fx.Scope())

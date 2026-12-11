@@ -48,9 +48,9 @@ public class ApiAFindingsQueryTests
             F(cvNew, ScannerKind.Roslyn, Severity.Low, "CA-F", FindingStatus.Fixed, path: "src/Tamp.Api/Foo.cs", line: 41),
             F(cvLinux, ScannerKind.OpenGrep, Severity.Critical, "OG-L", path: "src/Tamp.Core/Baz.cs", line: 2, lastSeen: now.AddHours(-1)));
 
-        // CA-S is Suppressed, so a suppression has to actually COVER it. Without one, the SuppressionExpiryWorker
-        // (which sweeps shortly after the host starts, then periodically) legitimately reopens it, and on a slow
-        // runner that landed between this seed and the assertions, turning the expected 10 open into 11.
+        // CA-S is Suppressed, so a suppression has to actually COVER it. Without one the expiry sweep legitimately
+        // reopens it. The SuppressionExpiryWorker used to do that mid-test on a slow runner, turning the expected
+        // 10 open into 11; the test host no longer runs it (TFND-319), but the sweep test below still runs it.
         using (var scope = _fx.Scope())
         {
             var db = _fx.Db(scope);
@@ -297,9 +297,10 @@ public class ApiAFindingsQueryTests
         var w = await SeedAsync();
         var http = Http(_fx, w.Admin);
 
-        // The SuppressionExpiryWorker runs this same sweep in the background at unpredictable moments. A
-        // Suppressed finding that no suppression covers is reopened by it, which used to make the open count here
-        // 11 instead of 10 whenever a tick landed mid-test. Run it explicitly and prove the seed is immune.
+        // The SuppressionExpiryWorker runs this same sweep in the background in production. A Suppressed finding
+        // that no suppression covers is reopened by it, which made the open count here 11 instead of 10 whenever a
+        // tick landed mid-test, back when the test host ran the worker (TFND-319). Run it explicitly and prove the
+        // seed is immune.
         using (var scope = _fx.Scope())
             await scope.ServiceProvider.GetRequiredService<Tamp.Findings.Application.Suppressions.SuppressionExpiryService>()
                 .SweepAsync(DateTimeOffset.UtcNow, default);
