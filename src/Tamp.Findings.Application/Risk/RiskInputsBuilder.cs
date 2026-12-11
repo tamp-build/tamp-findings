@@ -207,7 +207,7 @@ public sealed class RiskInputsBuilder(FindingsDbContext db, VexResolver vexResol
             : [];
         var compsCount = sbomComponents.Count;
         var staleCutoff = DateTimeOffset.UtcNow.AddDays(-180);
-        int outdated = 0, stale = 0;
+        int outdated = 0, stale = 0, outdatedDev = 0, staleDev = 0;
         var denied = 0; var strong = 0; var unknown = 0; var licenseObligations = 0;
         foreach (var c in sbomComponents)
         {
@@ -220,11 +220,21 @@ public sealed class RiskInputsBuilder(FindingsDbContext db, VexResolver vexResol
             {
                 // TFND-226: a filed staleness VEX takes the component out of the score.
                 if (StalenessExemptions.Match(stalenessExempt, c.Purl, c.Version) is not null) continue;
+                // LatestReleasedAt is the newer version's release date, written by the
+                // version-enrichment pass (SbomEnrichmentService) from the package registry —
+                // not by the SBOM itself. Null until that pass has seen the package, and then
+                // the component is outdated but cannot be called stale.
+                var isStale = c.LatestReleasedAt is { } when_ && when_ < staleCutoff;
                 outdated++;
-                // TODO(TFND-178): LatestReleasedAt is never populated by the SBOM
-                // ingest today, so this branch never fires and the scorer's `stale`
-                // input is 0 on every build — the whole penalty rides on `outdated`.
-                if (c.LatestReleasedAt is { } when_ && when_ < staleCutoff) stale++;
+                if (isStale) stale++;
+                // TFND-321: the dev subset, weighted down by the scorer's devFactor. The
+                // producer's flag as recorded at ingest — the one get_dependencies and
+                // get_outdated_rollup report — not a guess from the graph.
+                if (c.DevDependency)
+                {
+                    outdatedDev++;
+                    if (isStale) staleDev++;
+                }
             }
         }
         foreach (var c in sbomComponents)
@@ -451,7 +461,9 @@ public sealed class RiskInputsBuilder(FindingsDbContext db, VexResolver vexResol
             SastHighDismissed: dismissedSast.Where(x => x.Severity == Severity.High).Sum(x => x.Count),
             BuildRuns: buildRuns,
             KevFeed: feedReadings.Kev,
-            MaliciousPackageFeed: feedReadings.MaliciousPackages);
+            MaliciousPackageFeed: feedReadings.MaliciousPackages,
+            SbomOutdatedDev: outdatedDev,
+            SbomStaleDev: staleDev);
     }
 
     // Per-policy severity ceiling. Default (no override) returns the

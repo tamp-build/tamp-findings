@@ -357,6 +357,47 @@ else
                 }
                 else if (Key == "sbomStaleness")
                 {
+                @if (_stalenessTerms is { Components: > 0 } st && _row is { } sr)
+                {
+                    @* TFND-321: the scorer's working, from RiskScorer.SbomStaleness — the derivation the
+                       score itself uses — with this build's numbers, so a person can multiply it out and
+                       see what the dev weighting did. *@
+                    <Card>
+                        <h2 style="font-size: 14px; margin: 0 0 var(--space-2)">Why this score is @sr.Contribution.ToString("0.0") / @sr.EffectiveMax.ToString("0.#")</h2>
+                        <div class="covgrid">
+                            <div class="covstat">
+                                <div class="covstat__value" style="color: @(st.Outdated > 0 ? "var(--color-band-orange)" : "var(--color-neutral-500)")">@st.Outdated</div>
+                                <div class="covstat__label">Outdated</div>
+                                <div class="covstat__sub mono">@st.OutdatedRuntime runtime + @st.OutdatedDev dev × @Num(st.DevFactor) = @Num(st.WeightedOutdated) · × @Num(st.OutdatedWeight)</div>
+                            </div>
+                            <div class="covstat">
+                                <div class="covstat__value" style="color: @(st.Stale > 0 ? "var(--color-band-orange)" : "var(--color-neutral-500)")">@st.Stale</div>
+                                <div class="covstat__label">Stale (over 180 days)</div>
+                                <div class="covstat__sub mono">@st.StaleRuntime runtime + @st.StaleDev dev × @Num(st.DevFactor) = @Num(st.WeightedStale) · × @Num(st.StaleWeight)</div>
+                            </div>
+                            <div class="covstat">
+                                <div class="covstat__value">@st.Components.ToString("N0")</div>
+                                <div class="covstat__label">Components</div>
+                                <div class="covstat__sub mono">the denominator, dev included</div>
+                            </div>
+                        </div>
+                        <p class="field__help mono" style="margin-top: var(--space-3)">
+                            (@Num(st.WeightedOutdated)/@st.Components)×@Num(st.OutdatedWeight)
+                            + (@Num(st.WeightedStale)/@st.Components)×@Num(st.StaleWeight)
+                            = @st.RawSubScore.ToString("0.####")@(sr.Saturated ? ", capped at 1" : "")
+                            × @sr.EffectiveMax.ToString("0.##") → @sr.Contribution.ToString("0.00") points
+                        </p>
+                        <p class="field__help">
+                            A <strong>dev</strong> dependency — the SBOM producer's word that it is test, build or
+                            analyzer only — is not deployed, so an outdated or stale one counts
+                            <span class="mono">@Num(st.DevFactor)</span> of a runtime one
+                            @(st.DevFactorDefaulted
+                                ? "(the default: this policy sets no devFactor)."
+                                : "(this policy's devFactor).")
+                            Every component, dev or not, stays in the denominator.
+                        </p>
+                    </Card>
+                }
                 @if (_sbom is { } sb)
                 {
                     <Card Padded="false">
@@ -434,6 +475,12 @@ else
                                                     {
                                                         <span class="contrib__sat mono" style="color: var(--color-band-orange)">STALE</span>
                                                     }
+                                                    @if (c.Dev && !exempt)
+                                                    {
+                                                        @* TFND-321: counted at the policy's devFactor, not in full. *@
+                                                        <span class="contrib__sat mono" style="color: var(--color-neutral-600)"
+                                                              title="A dev dependency: counted at @(_stalenessTerms is { } dt ? Num(dt.DevFactor) : "a fraction") of a runtime one">DEV</span>
+                                                    }
                                                     @if (pending is not null)
                                                     {
                                                         <span class="contrib__sat mono" style="color: var(--color-accent)">PENDING REVIEW</span>
@@ -477,7 +524,7 @@ else
                         </Card>
                         <p class="field__help">
                             @_stale.Count component@(_stale.Count == 1 ? "" : "s") behind their newest release; @_stale.Count(c => c.Stale && c.ExemptVexId is null) marked
-                            <strong>STALE</strong> (that newer release itself shipped over 180 days ago)@(_stale.Count(c => c.ExemptVexId is not null) is var nEx and > 0 ? $"; {nEx} exempt by VEX (grey, not scored)" : ""). Vulnerable components score under Known CVEs, not here. Use <strong>⋯</strong> on a row to request a VEX exemption — it needs a reviewer's approval before the component stops counting.
+                            <strong>STALE</strong> (that newer release itself shipped over 180 days ago)@(_stale.Count(c => c.Dev && c.ExemptVexId is null) is var nDev and > 0 ? $"; {nDev} marked DEV (counted at the dev factor)" : "")@(_stale.Count(c => c.ExemptVexId is not null) is var nEx and > 0 ? $"; {nEx} exempt by VEX (grey, not scored)" : ""). Vulnerable components score under Known CVEs, not here. Use <strong>⋯</strong> on a row to request a VEX exemption — it needs a reviewer's approval before the component stops counting.
                         </p>
                     }
                 }
@@ -843,6 +890,9 @@ else
     private string? _resolveBusyPurl;
     private IReadOnlyList<Tamp.Findings.Application.Risk.StaleComponent> _stale = [];
     private Tamp.Findings.Application.Risk.SbomSummary? _sbom;
+    // TFND-321: the sbomStaleness working (runtime/dev counts, dev factor, weights) for the header card.
+    private Tamp.Findings.Domain.Risk.SbomStalenessTerms? _stalenessTerms;
+    private static string Num(double v) => v.ToString("0.##");
     private IReadOnlyList<Tamp.Findings.Application.Risk.ReceiptRow> _receipts = [];
     private int _sbomComponents;
     // The dependency-vuln (SCA) scan receipt, if one ran — the evidence behind "0 CVEs" (TFND-217).
@@ -874,6 +924,7 @@ else
             _commitSha = data?.CommitSha;
             _history = data?.History ?? [];
             _sbomComponents = data?.Inputs.SbomComponents ?? 0;
+            _stalenessTerms = data?.SbomStalenessTerms;
 
             if (_project is not null && _row is not null)
             {
@@ -925,6 +976,7 @@ else
             _quality = null;
             _stale = [];
             _sbom = null;
+            _stalenessTerms = null;
             _receipts = [];
             _history = [];
         }
@@ -1062,6 +1114,7 @@ else
         var sha = string.Equals(Sha, Routes.LatestBuild, StringComparison.OrdinalIgnoreCase) ? null : Sha;
         var data = await Hub.LoadAsync(_project, sha);
         _row = data?.Risk.Breakdown.FirstOrDefault(b => b.Key == Key);
+        _stalenessTerms = data?.SbomStalenessTerms;
     }
     private IReadOnlyList<Tamp.Findings.Application.Risk.ClosureSuggestion> _closure = [];
     private readonly HashSet<string> _exPicked = new();

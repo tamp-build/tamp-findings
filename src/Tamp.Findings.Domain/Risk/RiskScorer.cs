@@ -136,7 +136,16 @@ public sealed record RiskInputs(
     // (RiskInputsBuilder) always supplies both — an integration test holds it to that.
     // The scorer ignores both.
     FeedReading? KevFeed = null,
-    FeedReading? MaliciousPackageFeed = null);
+    FeedReading? MaliciousPackageFeed = null,
+    // TFND-321: how many of SbomOutdated / SbomStale are DEV dependencies — the subset whose
+    // SbomComponent.DevDependency the SBOM producer set (test, build or analyzer only). They are
+    // SUBSETS: SbomOutdated and SbomStale stay the whole counts, so every reader that reports "N
+    // outdated" is unchanged. The sbomStaleness sub-score weighs these by the category's devFactor
+    // (see RiskScorer.SbomStaleness). Defaulted to zero, which scores everything as runtime — the
+    // behaviour before this field existed — so a construction site that does not know the split
+    // (tests, the component gallery) scores exactly as it did.
+    int SbomOutdatedDev = 0,
+    int SbomStaleDev = 0);
 
 /// <summary>
 /// The state of one advisory feed as a gate needs it (TFND-310). <paramref name="Reason"/> is a short,
@@ -364,13 +373,7 @@ public static class RiskScorer
             }
 
             case RiskCategoryNames.SbomStaleness:
-            {
-                if (i.SbomComponents == 0) return 0;
-                var outdatedPct = (double)i.SbomOutdated / i.SbomComponents;
-                var stalePct    = (double)i.SbomStale    / i.SbomComponents;
-                return outdatedPct * Get("outdated")
-                     + stalePct    * Get("stale");
-            }
+                return SbomStaleness(w, i).RawSubScore;
 
             case RiskCategoryNames.BaseImageAge:
             {
@@ -513,6 +516,48 @@ public static class RiskScorer
         return rows;
     }
 
+    /// <summary>The sbomStaleness weight key for what a dev dependency counts as (TFND-321).</summary>
+    public const string DevFactorKey = "devFactor";
+
+    /// <summary>
+    /// What an outdated or stale dev dependency counts as, against 1 for a runtime one, when the
+    /// policy's sbomStaleness category has no <see cref="DevFactorKey"/> (TFND-321). Scott's
+    /// decision: dev and test dependencies are not deployed and have no long-running status.
+    /// </summary>
+    public const double DefaultDevFactor = 0.25;
+
+    /// <summary>
+    /// Every term of the sbomStaleness sub-score, from the policy's weights for that category and
+    /// the scorer's inputs (TFND-321). Public so the category page and get_score_category show the
+    /// working from the SAME derivation the scorer uses — a surface that re-derived it would give
+    /// a second answer to one question the moment either changed.
+    ///
+    /// The dev weighting is on the NUMERATOR only: a dev component that is outdated counts
+    /// <c>devFactor</c> of a runtime one, and the denominator stays every component in the SBOM.
+    /// Weighting both would score an all-dev project exactly as before, which defeats the point.
+    /// A policy without the key gets <see cref="DefaultDevFactor"/>; stored policies are not edited.
+    /// </summary>
+    public static SbomStalenessTerms SbomStaleness(IReadOnlyDictionary<string, double> w, RiskInputs i)
+    {
+        double Get(string k, double def) => w.TryGetValue(k, out var v) ? v : def;
+
+        // The dev counts are subsets of the totals. Clamped so a malformed construction cannot make
+        // the runtime count negative (or count a dev component that is not in the total at all).
+        var outdatedDev = Math.Clamp(i.SbomOutdatedDev, 0, Math.Max(0, i.SbomOutdated));
+        var staleDev = Math.Clamp(i.SbomStaleDev, 0, Math.Max(0, i.SbomStale));
+
+        return new SbomStalenessTerms(
+            Components: i.SbomComponents,
+            OutdatedRuntime: i.SbomOutdated - outdatedDev, OutdatedDev: outdatedDev,
+            StaleRuntime: i.SbomStale - staleDev, StaleDev: staleDev,
+            OutdatedWeight: Get("outdated", 0),
+            StaleWeight: Get("stale", 0),
+            // A negative factor would make an outdated dev dependency IMPROVE the score. Floored at
+            // zero ("dev dependencies do not count"), the furthest a policy can sensibly go.
+            DevFactor: Math.Max(0, Get(DevFactorKey, DefaultDevFactor)),
+            DevFactorDefaulted: !w.ContainsKey(DevFactorKey));
+    }
+
     // The overall risk score is just another banded metric — classify it through the shared
     // BandScale so the score, coverage, tests and the badge all agree on what green means.
     private static string BandFor(double score, RiskBands b) =>
@@ -524,6 +569,37 @@ public static class RiskScorer
 /// policy (zero or less = not expected, costs nothing) and whether the build ran it.
 /// </summary>
 public sealed record ScannerExpectation(string Key, double Weight, bool Ran);
+
+/// <summary>
+/// The sbomStaleness sub-score with its working shown (TFND-321): runtime and dev counts, the
+/// policy's weights, and the dev factor applied. <see cref="RawSubScore"/> is what the scorer
+/// clamps into the category's 0..1 sub-score.
+///
+///   weightedOutdated = outdatedRuntime + devFactor × outdatedDev   (stale the same way)
+///   raw = weightedOutdated / components × outdated + weightedStale / components × stale
+/// </summary>
+public sealed record SbomStalenessTerms(
+    int Components,
+    int OutdatedRuntime, int OutdatedDev,
+    int StaleRuntime, int StaleDev,
+    double OutdatedWeight, double StaleWeight, double DevFactor,
+    // True when the policy has no devFactor key and the default applied — said on the page and
+    // to agents, so "0.25" is not mistaken for something an admin chose.
+    bool DevFactorDefaulted = false)
+{
+    public int Outdated => OutdatedRuntime + OutdatedDev;
+    public int Stale => StaleRuntime + StaleDev;
+
+    // With no dev components these are the integer counts exactly, so an all-runtime build
+    // scores bit-for-bit what it did before the dev factor existed.
+    public double WeightedOutdated => OutdatedRuntime + DevFactor * OutdatedDev;
+    public double WeightedStale => StaleRuntime + DevFactor * StaleDev;
+
+    public double RawSubScore => Components == 0
+        ? 0
+        : WeightedOutdated / Components * OutdatedWeight
+        + WeightedStale / Components * StaleWeight;
+}
 
 // Weight keys understood by the missingScanners category. Each names a
 // class of scanner rather than a specific tool, so swapping Trivy for

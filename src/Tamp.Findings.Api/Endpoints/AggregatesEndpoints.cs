@@ -191,6 +191,23 @@ public static class AggregatesEndpoints
                      && c.LatestReleasedAt != null
                      && c.LatestReleasedAt < staleCutoff)
             .CountAsync(ct);
+        // TFND-321: the dev subsets of outdated and stale, which the scorer weighs by the
+        // sbomStaleness devFactor. Without them this endpoint's score would count every dev
+        // dependency as runtime and disagree with the hub's for the same build.
+        var outdatedDev = await sq
+            .Where(c => c.DevDependency
+                     && !c.Vulnerabilities.Any()
+                     && c.LatestVersion != null
+                     && c.LatestVersion != c.Version)
+            .CountAsync(ct);
+        var staleDev = await sq
+            .Where(c => c.DevDependency
+                     && !c.Vulnerabilities.Any()
+                     && c.LatestVersion != null
+                     && c.LatestVersion != c.Version
+                     && c.LatestReleasedAt != null
+                     && c.LatestReleasedAt < staleCutoff)
+            .CountAsync(ct);
 
         // Secrets ring: TruffleHog Critical = verified, High = unverified.
         // TFND-17 expands this to also count Trivy findings tagged
@@ -499,7 +516,9 @@ public static class AggregatesEndpoints
             OpenPastDuePoams: 0,
             DastCritical: dastCrit, DastHigh: dastHigh, DastMedium: dastMed, DastLow: dastLow,
             RanDast: ranDast,
-            LicenseComponents: licenseObligations);
+            LicenseComponents: licenseObligations,
+            SbomOutdatedDev: outdatedDev,
+            SbomStaleDev: staleDev);
 
         // Render risk = null when the scope has zero ingest evidence — a
         // brand-new client with no scanners ran shouldn't show a number.
