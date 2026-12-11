@@ -401,8 +401,16 @@ public static class TriageCoverage
 
     /// <summary>
     /// Withdraw every Won't fix whose expiry has passed (TFND-277): the verdict goes back to Open,
-    /// with a system audit entry naming whose acceptance ran out. Not saved here — the hourly
-    /// sweep saves it together with the rows it reopens, so the log and the state cannot part.
+    /// with a system audit entry naming whose acceptance ran out. The verdict rows are written
+    /// here; the audit entries are not saved here — the hourly sweep saves them together with the
+    /// rows it reopens, inside its transaction, so the log and the state cannot part.
+    ///
+    /// TFND-319: each withdrawal is a CONDITIONAL update (still Won't fix, still past due), and only
+    /// a row this call actually changed is audited and returned. Two sweeps that overlap — the
+    /// hourly one and a manual run, say — both read the same expired verdict; with a tracked write
+    /// both would flip it and both would log "won't fix → open". With the guard the second finds
+    /// nothing left to change (Postgres re-checks the WHERE once the first commits) and stays quiet.
+    /// Rows are taken in id order so two overlapping sweeps lock them in the same order.
     ///
     /// Why flip the verdict rather than leave an expired WontFix for readers to interpret:
     /// every reader would have to remember that a WontFix with a past date means "open", and
@@ -412,8 +420,9 @@ public static class TriageCoverage
     public static async Task<IReadOnlyList<FindingTriage>> ExpireWontFixAsync(
         FindingsDbContext db, AuditLog audit, DateTimeOffset asOf, CancellationToken ct)
     {
-        var expired = await db.FindingTriages
+        var expired = await db.FindingTriages.AsNoTracking()
             .Where(t => t.State == TriageState.WontFix && t.DueAt != null && t.DueAt <= asOf)
+            .OrderBy(t => t.Id)
             .ToListAsync(ct);
         if (expired.Count == 0) return expired;
 
@@ -421,23 +430,41 @@ public static class TriageCoverage
             .Where(p => expired.Select(t => t.ProjectId).Contains(p.Id))
             .ToDictionaryAsync(p => p.Id, p => p.ClientId, ct);
 
+        var withdrawn = new List<FindingTriage>(expired.Count);
         foreach (var t in expired)
         {
             var by = t.SetByLogin;
             var was = $"won't fix by {by} until {t.DueAt:yyyy-MM-dd}: {t.Reason}";
+            var reason = was.Length <= 2048 ? "Expired — " + was : "Expired — " + was[..2030] + "…";
+
+            var changed = await db.FindingTriages
+                .Where(x => x.Id == t.Id && x.State == TriageState.WontFix && x.DueAt != null && x.DueAt <= asOf)
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(x => x.State, TriageState.Open)
+                    .SetProperty(x => x.Reason, reason)
+                    .SetProperty(x => x.DueAt, (DateTimeOffset?)null)
+                    .SetProperty(x => x.SetAt, asOf)
+                    .SetProperty(x => x.SetByUserId, Guid.Empty)
+                    .SetProperty(x => x.SetByLogin, "system"), ct);
+            // Another sweep withdrew it first, or a person re-decided it meanwhile: not ours to log.
+            if (changed == 0) continue;
+
+            // The detached copy, brought in line with the row, is what the caller reads the reason from.
             t.State = TriageState.Open;
-            t.Reason = was.Length <= 2048 ? "Expired — " + was : "Expired — " + was[..2030] + "…";
+            t.Reason = reason;
             t.DueAt = null;
             t.SetAt = asOf;
             t.SetByUserId = Guid.Empty;
             t.SetByLogin = "system";
+            withdrawn.Add(t);
+
             audit.RecordSystem(AuditActions.FindingWontFixExpired, AuditClass.Risk,
                 ScopeTarget.Project(clients.GetValueOrDefault(t.ProjectId), t.ProjectId),
                 subjectId: t.Id, subjectKind: nameof(FindingTriage),
                 detail: $"{t.Scanner} {t.RuleId}{(t.FilePath is { } p ? " in " + p : "")} [{t.Category}]: "
                         + $"won't fix → open — the acceptance by {by} expired. Was: {was}");
         }
-        return expired;
+        return withdrawn;
     }
 
     /// <summary>Secret blocks on a project, oldest first — the verifiedSecrets gate's input.</summary>

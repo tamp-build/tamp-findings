@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -170,8 +171,68 @@ public sealed class DatabaseFixture : IAsyncLifetime
     public FindingsDbContext Db(IServiceScope scope) =>
         scope.ServiceProvider.GetRequiredService<FindingsDbContext>();
 
+    /// <summary>
+    /// TFND-319: the hosted workers that run ON A TIMER and write to the database by themselves. None
+    /// of them runs in an integration test host — <see cref="IntegrationFactory"/> removes their
+    /// registrations — and the tests that need one of their passes drive its service directly
+    /// (SuppressionExpiryService.SweepAsync, PoamReminderService, RetentionService,
+    /// ProjectStatusSweeper), at a moment and an as-of the test chooses.
+    ///
+    /// Why: every test in this assembly shares one database, and Program registers these as hosted
+    /// services, so they ran inside the fixture's host AND inside every host a test derives from it
+    /// with WithWebHostBuilder (each derived host starts its own copy). SuppressionExpiryWorker
+    /// sweeps 15 s after a host starts; a tick that landed mid-test reopened a Suppressed row the
+    /// test had just seeded, or overlapped the test's own sweep so that both reopened the same row
+    /// and both audited it — <c>Assert.Single</c> saw two <c>finding.suppression_expired</c> entries
+    /// (#190), and A_suppression_lapsing_re_derives_the_status found its row already reopened (#188).
+    /// Each test then had to armour its seed against a writer it did not start (#189). Removing the
+    /// workers here, in the one place every test host is built, ends that class rather than patching
+    /// it test by test.
+    ///
+    /// Removing the REGISTRATION, not a config switch the worker reads: this list exists only in the
+    /// test assembly, so nothing a deployment sets can turn a production sweep off by accident.
+    /// </summary>
+    public static readonly IReadOnlySet<Type> TimedWorkersRemoved = new HashSet<Type>
+    {
+        typeof(Tamp.Findings.Api.Services.SuppressionExpiryWorker),   // 15 s after start, then hourly
+        typeof(Tamp.Findings.Api.Services.PoamReminderWorker),        // 20 s after start, then daily
+        typeof(Tamp.Findings.Api.Services.RetentionWorker),           // daily; destructive
+        // TFND-304. Was off here by its ProjectStatus:Refresh:Enabled switch; now off the same way
+        // as the rest. The switch stays for operators.
+        typeof(Tamp.Findings.Api.Services.ProjectStatusRefreshWorker),
+    };
+
+    /// <summary>
+    /// TFND-319: the hosted services that DO run in the test host, and why each is safe there.
+    /// <see cref="HostedServiceIsolationTests"/> fails when Program registers a hosted service that is
+    /// in neither list, so whoever adds the next worker decides which it is.
+    /// </summary>
+    public static readonly IReadOnlySet<Type> HostedServicesKept = new HashSet<Type>
+    {
+        // Not timed: it drains a queue that only an ingest fills, so it acts on the test's own
+        // ingests, when the test makes them.
+        typeof(Tamp.Findings.Api.Services.CheckPublishWorker),
+        // Startup only: registers the database-configured sign-in schemes. Auth tests need it.
+        typeof(Tamp.Findings.Api.Authentication.IdentityProviderStartup),
+        // Timed, but inert here: the fixture blanks both feed URLs (offline mode), so they return
+        // before their first tick. Kept registered because FeedAirGapIntegrationTests resolves
+        // KevFeedSyncWorker from a derived host to prove the off switch makes no outbound call.
+        typeof(Tamp.Findings.Api.Services.KevFeedSyncWorker),
+        typeof(Tamp.Findings.Api.Services.MaliciousPackageFeedSyncWorker),
+    };
+
+    /// <summary>Every Tamp hosted service Program registered, before the factory removed any (for the guard test).</summary>
+    public IReadOnlyList<Type> RegisteredHostedServices => (Factory as IntegrationFactory)?.Registered ?? [];
+
     private sealed class IntegrationFactory(string connectionString) : WebApplicationFactory<Program>
     {
+        private readonly Lock _gate = new();
+        private Type[] _registered = [];
+
+        // Hosts derived with WithWebHostBuilder build on other threads and record here too; every
+        // build sees the same Program, so the last one written is as good as the first.
+        public IReadOnlyList<Type> Registered { get { lock (_gate) return _registered; } }
+
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             // HOST-LOCAL, not a process-global env var — a global set races the
@@ -181,11 +242,21 @@ public sealed class DatabaseFixture : IAsyncLifetime
             // takes, so a broken migration fails the suite rather than only
             // failing production.
             builder.UseSetting("ConnectionStrings:Findings", connectionString);
-            // TFND-304: the project-status refresh worker sweeps EVERY project on a timer. In this
-            // shared database that is a background writer racing the tests' own (the flake class
-            // SuppressionExpiryWorker taught us), so it is off here; ProjectStatusRefreshTests
-            // drives ProjectStatusSweeper directly instead.
-            builder.UseSetting("ProjectStatus:Refresh:Enabled", "false");
+            // TFND-319: no timed background writers in a test host (see TimedWorkersRemoved).
+            // ConfigureTestServices runs after Program's registrations, and a host derived with
+            // WithWebHostBuilder runs this method too, so the removal reaches every test host.
+            builder.ConfigureTestServices(services =>
+            {
+                var hosted = services.Where(d => d.ServiceType == typeof(IHostedService)).ToList();
+                var ours = hosted
+                    .Select(d => d.ImplementationType)
+                    .OfType<Type>()
+                    .Where(t => t.Assembly.GetName().Name!.StartsWith("Tamp.", StringComparison.Ordinal))
+                    .ToArray();
+                lock (_gate) _registered = ours;
+                foreach (var d in hosted.Where(d => d.ImplementationType is { } t && TimedWorkersRemoved.Contains(t)))
+                    services.Remove(d);
+            });
             // TFND-310: offline mode for both advisory feeds — enabled, no URL, so the sync workers do
             // not run and nothing here reaches the internet. SeedCurrentFeeds stands in for a sync.
             builder.UseSetting("Feeds:Kev:Url", "");

@@ -47,24 +47,36 @@ public sealed class SuppressionExpiryService
 
     /// <summary>
     /// Reopen every finding no longer covered by an active suppression.
+    ///
+    /// Safe to run twice at once (TFND-319). Production has one replica and one hourly worker, but
+    /// a manual run can overlap the hourly one — and in the integration test host the worker used to
+    /// overlap the tests' own sweeps, which is how this surfaced: both sweeps read the row as
+    /// Suppressed, both reopened it and both wrote <c>finding.suppression_expired</c>. So every
+    /// reopen is a CONDITIONAL update (<c>WHERE Status = Suppressed</c>) and only a row this sweep
+    /// actually changed is counted, audited and re-scored. Under Postgres's read-committed default
+    /// the second writer waits on the first's row lock, re-checks the WHERE once it commits, and
+    /// changes nothing. The writes and their audit entries share one transaction, so a reopen can
+    /// never land without its entry. Returns the number of findings THIS sweep reopened.
     /// </summary>
     public async Task<int> SweepAsync(DateTimeOffset asOf, CancellationToken ct = default)
     {
+        var own = _db.Database.CurrentTransaction is null;
+        await using var tx = own ? await _db.Database.BeginTransactionAsync(ct) : null;
+
         // TFND-277: a Won't fix past its expiry goes back to Open first, so the coverage check
-        // below no longer counts it and its rows reopen in this same pass.
+        // below no longer counts it and its rows reopen in this same pass. Conditional too, and
+        // it returns only the verdicts this sweep withdrew (TFND-319).
         var expiredVerdicts = await Triage.TriageCoverage.ExpireWontFixAsync(_db, _audit, asOf, ct);
         var expiredKeys = expiredVerdicts.ToDictionary(t => (t.ProjectId, t.Scanner, t.RuleId, t.Hash));
 
         // Where each suppressed finding sits in the tree.
         //
-        // Read separately and NO-TRACKING, then the findings themselves are
-        // loaded tracked below. That split is deliberate: EF applies tracking
-        // behaviour per QUERY, not per source, so one AsNoTracking() among the
-        // joins makes the whole result detached — and then `finding.Status =
-        // Open` writes to an object SaveChanges has never heard of. It fails
-        // silently, which is the worst way for a sweep like this to fail: the
-        // audit entry still lands, so the log says the finding reopened and the
-        // finding did not.
+        // History worth keeping: this used to be the only no-tracking read, with the findings loaded
+        // TRACKED below and reopened by `finding.Status = Open` + SaveChanges. EF applies tracking per
+        // QUERY, so one AsNoTracking() among the joins detached the lot and that write went nowhere,
+        // while the audit entry still landed. Since TFND-319 the reopen is a conditional
+        // ExecuteUpdate that reports the rows it changed, so the write cannot be lost silently and
+        // the audit entry is written only when it reports one.
         var located = await (
             from f in _db.Findings.AsNoTracking()
             join cv in _db.ComponentVersions.AsNoTracking() on f.ComponentVersionId equals cv.Id
@@ -75,7 +87,7 @@ public sealed class SuppressionExpiryService
 
         if (located.Length == 0)
         {
-            if (expiredVerdicts.Count > 0) await _db.SaveChangesAsync(ct);
+            await CommitAsync(tx, expiredVerdicts.Count > 0, ct);
             return 0;
         }
         var builds = located.ToDictionary(r => r.Id, r => (r.CommitSha, r.CreatedAt));
@@ -89,8 +101,14 @@ public sealed class SuppressionExpiryService
         // accepting the risk" decision with its own lifecycle, and a sweep that
         // quietly reopened those would be overruling a person who signed
         // something.
-        var suppressed = await _db.Findings
+        //
+        // No-tracking: nothing is written through these (the reopen below is a conditional
+        // update), and a tracked copy left saying Suppressed would be what the snapshot
+        // recording further down saw instead of the row. Id order, so two overlapping sweeps
+        // take the row locks in the same order and cannot deadlock each other (TFND-319).
+        var suppressed = await _db.Findings.AsNoTracking()
             .Where(f => ids.Contains(f.Id) && f.Status == FindingStatus.Suppressed)
+            .OrderBy(f => f.Id)
             .ToArrayAsync(ct);
 
         // The whole pool, expired ones included. Loading only the active ones
@@ -128,7 +146,17 @@ public sealed class SuppressionExpiryService
             // would reopen findings somebody deliberately re-suppressed.
             if (stillCovered) continue;
 
-            finding.Status = FindingStatus.Open;
+            // TFND-319: reopen only if it is STILL Suppressed. Zero rows means another sweep, an
+            // ingest or a suppression re-evaluation moved it meanwhile; that writer owns the change
+            // and its audit entry, so this sweep neither counts nor logs it. One statement per
+            // finding, not one per batch: a set-based update reports how many rows changed, not
+            // which, and the audit entry is per finding. A sweep reopens what lapsed since the last
+            // hour, so the extra round trips are few.
+            var changed = await _db.Findings
+                .Where(f => f.Id == finding.Id && f.Status == FindingStatus.Suppressed)
+                .ExecuteUpdateAsync(u => u.SetProperty(f => f.Status, FindingStatus.Open), ct);
+            if (changed == 0) continue;
+
             reopened++;
             touched.Add((target.ProjectId, builds[finding.Id].CommitSha, builds[finding.Id].CreatedAt));
 
@@ -148,9 +176,8 @@ public sealed class SuppressionExpiryService
                 detail: $"{finding.RuleId} reopened — {why}");
         }
 
+        await CommitAsync(tx, reopened > 0 || expiredVerdicts.Count > 0, ct);
         if (reopened == 0 && expiredVerdicts.Count == 0) return 0;
-
-        await _db.SaveChangesAsync(ct);
 
         // The score moved with nobody touching the project: re-freeze each affected project's
         // newest reopened build (TFND-176 snapshots) so the portfolio and the trend move too,
@@ -175,6 +202,17 @@ public sealed class SuppressionExpiryService
             reopened, asOf);
 
         return reopened;
+    }
+
+    /// <summary>
+    /// Saves the audit entries and, when this sweep opened the transaction, commits it. A sweep that
+    /// changed nothing commits an empty transaction, which releases it as cleanly as a rollback.
+    /// </summary>
+    private async Task CommitAsync(
+        Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction? tx, bool changed, CancellationToken ct)
+    {
+        if (changed) await _db.SaveChangesAsync(ct);
+        if (tx is not null) await tx.CommitAsync(ct);
     }
 
     /// <summary>

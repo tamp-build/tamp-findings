@@ -22,9 +22,10 @@ namespace Tamp.Findings.Api.Services;
 ///   the first request so a burst coalesces into one pass.</item>
 /// </list>
 ///
-/// Configuration: <c>ProjectStatus:Refresh:Enabled</c> (default true; the integration tests turn
-/// it off and drive <see cref="ProjectStatusSweeper"/> directly, because a sweep over a shared test
-/// database racing the tests' own writes is the flake class the other workers taught us) and
+/// Configuration: <c>ProjectStatus:Refresh:Enabled</c> (default true; the integration test host
+/// does not register this worker at all — TFND-319 removes every timed worker there — and drives
+/// <see cref="ProjectStatusSweeper"/> directly, because a sweep over a shared test database racing
+/// the tests' own writes is the flake class the other workers taught us) and
 /// <c>ProjectStatus:Refresh:Interval</c> (a TimeSpan, default 01:00:00),
 /// <c>ProjectStatus:Refresh:StartupDelay</c> (default 00:00:05) and
 /// <c>ProjectStatus:Refresh:Pause</c> (between projects, default 00:00:00.100).

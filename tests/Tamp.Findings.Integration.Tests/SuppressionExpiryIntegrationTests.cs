@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Tamp.Findings.Application.Auditing;
 using Tamp.Findings.Application.Suppressions;
 using Tamp.Findings.Domain.Entities;
 using Tamp.Findings.Domain.Values;
@@ -150,6 +151,132 @@ public class SuppressionExpiryIntegrationTests
 
         Assert.True(first > 0);
         Assert.Equal(0, second);
+    }
+
+    [SkippableFact]
+    public async Task Two_overlapping_sweeps_reopen_and_audit_each_finding_once()
+    {
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
+
+        // TFND-319. Two sweeps that overlap — the hourly worker and a manual run, or (before the
+        // fix) the worker inside the test host and a test's own sweep — both read the row as
+        // Suppressed. Unguarded, both reopened it and both audited it: Assert.Single saw two
+        // finding.suppression_expired entries on #190. The same held for an expired won't-fix.
+        //
+        // Starting two sweeps together does not make them overlap reliably; one usually finishes
+        // first and the test passes for the wrong reason. So a third connection holds the lapsed
+        // finding's row lock while both sweeps run. Reads do not wait on it, so both sweeps read
+        // everything; each then blocks at its first write (the loser behind the winner's lock on the
+        // won't-fix verdict). Only once BOTH are waiting is the lock released — the exact
+        // interleaving the race needs, every run.
+        var world = await SeedAsync();
+        var wontFix = await SeedExpiredWontFixAsync(world);
+
+        using var holderScope = _fx.Scope();
+        var holder = _fx.Db(holderScope);
+        var held = await holder.Database.BeginTransactionAsync();
+        Task<int[]> both;
+        IServiceScope a = _fx.Scope(), b = _fx.Scope();
+        try
+        {
+            // A no-op write: it changes nothing, but takes the row lock until the transaction ends.
+            await holder.Findings.Where(f => f.Id == world.LapsedFindingId)
+                .ExecuteUpdateAsync(u => u.SetProperty(f => f.Status, FindingStatus.Suppressed));
+
+            both = Task.WhenAll(
+                Task.Run(() => a.ServiceProvider.GetRequiredService<SuppressionExpiryService>().SweepAsync(world.AsOf)),
+                Task.Run(() => b.ServiceProvider.GetRequiredService<SuppressionExpiryService>().SweepAsync(world.AsOf)));
+
+            await WaitForLockWaitersAsync(2, both);
+        }
+        finally
+        {
+            await held.RollbackAsync();
+        }
+
+        int[] reopened;
+        try { reopened = await both.WaitAsync(TimeSpan.FromSeconds(60)); }
+        finally { a.Dispose(); b.Dispose(); }
+
+        using var scope = _fx.Scope();
+        var db = _fx.Db(scope);
+        Assert.Equal(FindingStatus.Open, (await db.Findings.AsNoTracking().SingleAsync(f => f.Id == world.LapsedFindingId)).Status);
+        Assert.Equal(FindingStatus.Open, (await db.Findings.AsNoTracking().SingleAsync(f => f.Id == wontFix.FindingId)).Status);
+        Assert.Single(await db.AuditEntries.AsNoTracking()
+            .Where(e => e.SubjectId == world.LapsedFindingId && e.Action == "finding.suppression_expired").ToListAsync());
+        Assert.Single(await db.AuditEntries.AsNoTracking()
+            .Where(e => e.SubjectId == wontFix.FindingId && e.Action == "finding.suppression_expired").ToListAsync());
+        Assert.Single(await db.AuditEntries.AsNoTracking()
+            .Where(e => e.SubjectId == wontFix.TriageId && e.Action == AuditActions.FindingWontFixExpired).ToListAsync());
+        var verdict = await db.FindingTriages.AsNoTracking().SingleAsync(t => t.Id == wontFix.TriageId);
+        Assert.Equal(TriageState.Open, verdict.State);
+        Assert.StartsWith("Expired — won't fix by", verdict.Reason, StringComparison.Ordinal);
+
+        // The loser found every row already moved, so it changed — and logged — nothing.
+        Assert.Contains(0, reopened);
+    }
+
+    [SkippableFact]
+    public async Task A_sweep_inside_a_callers_transaction_leaves_the_commit_to_the_caller()
+    {
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
+
+        // The sweep opens its own transaction only when nobody else has. Inside a caller's, its
+        // reopen and audit entry are the caller's to keep or throw away.
+        var world = await SeedAsync();
+        using (var scope = _fx.Scope())
+        {
+            var db = _fx.Db(scope);
+            await using var tx = await db.Database.BeginTransactionAsync();
+            Assert.True(await scope.ServiceProvider.GetRequiredService<SuppressionExpiryService>().SweepAsync(world.AsOf) >= 1);
+            await tx.RollbackAsync();
+        }
+
+        using (var scope = _fx.Scope())
+        {
+            var db = _fx.Db(scope);
+            Assert.Equal(FindingStatus.Suppressed, (await db.Findings.AsNoTracking().SingleAsync(f => f.Id == world.LapsedFindingId)).Status);
+            Assert.False(await db.AuditEntries.AsNoTracking().AnyAsync(e => e.SubjectId == world.LapsedFindingId));
+        }
+    }
+
+    /// <summary>Waits until <paramref name="count"/> sessions in this database are blocked on a lock.</summary>
+    private async Task WaitForLockWaitersAsync(int count, Task sweeps)
+    {
+        using var scope = _fx.Scope();
+        var db = _fx.Db(scope);
+        var deadline = DateTime.UtcNow.AddSeconds(30);
+        while (true)
+        {
+            // A sweep that finished (or threw) instead of blocking means the interleaving was lost.
+            if (sweeps.IsCompleted) Assert.Fail("A sweep finished without waiting on the held row lock.");
+            var waiting = await db.Database.SqlQuery<int>(
+                    $"SELECT count(*)::int AS \"Value\" FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'")
+                .SingleAsync();
+            if (waiting >= count) return;
+            if (DateTime.UtcNow > deadline) Assert.Fail($"Only {waiting} of {count} sweeps reached the held row lock in 30 s.");
+            await Task.Delay(50);
+        }
+    }
+
+    /// <summary>A Suppressed finding held only by a won't-fix verdict that expired a minute ago.</summary>
+    private async Task<(Guid FindingId, Guid TriageId)> SeedExpiredWontFixAsync(World world)
+    {
+        using var scope = _fx.Scope();
+        var db = _fx.Db(scope);
+        var versionId = await db.Findings.Where(f => f.Id == world.LapsedFindingId).Select(f => f.ComponentVersionId).SingleAsync();
+        var projectId = await db.ComponentVersions.Where(v => v.Id == versionId).Select(v => v.ProjectId).SingleAsync();
+        var rule = $"WONTFIX-{Guid.NewGuid().ToString("N")[..8]}";
+        var finding = Finding(db, versionId, rule, "wf", FindingStatus.Suppressed);
+        var triage = new FindingTriage
+        {
+            ProjectId = projectId, Scanner = finding.Scanner, RuleId = rule, Hash = finding.Hash,
+            Category = "sastSevere", State = TriageState.WontFix, Reason = "until the rewrite",
+            DueAt = world.AsOf.AddMinutes(-1), SetByLogin = "exp-lead", Title = rule, FilePath = finding.FilePath,
+        };
+        db.FindingTriages.Add(triage);
+        await db.SaveChangesAsync();
+        return (finding.Id, triage.Id);
     }
 
     [SkippableFact]
