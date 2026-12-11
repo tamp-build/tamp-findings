@@ -487,7 +487,7 @@ public sealed partial class CategoryFindingsQuery(
             .Where(c => snapIds.Contains(c.SbomSnapshotId)
                 && c.Vulnerabilities.Count == 0
                 && c.LatestVersion != null && c.LatestVersion != "" && c.LatestVersion != c.Version)
-            .Select(c => new { c.Id, c.Name, c.Version, c.Purl, c.LatestVersion, c.LatestReleasedAt })
+            .Select(c => new { c.Id, c.Name, c.Version, c.Purl, c.LatestVersion, c.LatestReleasedAt, c.DevDependency })
             .ToListAsync(ct);
 
         var exemptions = await StalenessExemptions.LoadAsync(db, projectId, ct);
@@ -500,7 +500,7 @@ public sealed partial class CategoryFindingsQuery(
                     c.Name, c.Version, c.LatestVersion,
                     c.LatestReleasedAt is { } at ? (int)(now - at).TotalDays : null,
                     c.LatestReleasedAt is { } s && s < cutoff,
-                    c.Purl, ex?.VexId, ex?.Justification.ToString()) { ComponentId = c.Id };
+                    c.Purl, ex?.VexId, ex?.Justification.ToString()) { ComponentId = c.Id, Dev = c.DevDependency };
             })
             .OrderBy(c => c.ExemptVexId is not null)
             .ThenByDescending(c => c.Stale)
@@ -900,6 +900,9 @@ public sealed record StaleComponent(
 {
     /// <summary>The SBOM row this is (TFND-320), to look its place in the graph up by.</summary>
     public Guid ComponentId { get; init; }
+    /// <summary>The producer's dev-dependency flag (TFND-321): the scorer counts this row at the
+    /// policy's devFactor of a runtime one, so the page has to say which rows those are.</summary>
+    public bool Dev { get; init; }
 }
 
 /// <summary>A component suggested for the same staleness VEX as the one the user clicked.

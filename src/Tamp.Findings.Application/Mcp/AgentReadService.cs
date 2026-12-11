@@ -765,7 +765,7 @@ public sealed class AgentReadService
         var list = key switch
         {
             RiskCategoryNames.Cve => await CveListAsync(query, projectId, inputs, ct),
-            RiskCategoryNames.SbomStaleness => await StalenessListAsync(query, projectId, inputs, ct),
+            RiskCategoryNames.SbomStaleness => await StalenessListAsync(query, projectId, inputs, policy, ct),
             RiskCategoryNames.Coverage => await CoverageListAsync(query, projectId, inputs, policy, ct),
             RiskCategoryNames.Tests => await TestsListAsync(query, projectId, inputs, ct),
             RiskCategoryNames.License => await LicenseListAsync(query, projectId, inputs, ct),
@@ -945,10 +945,16 @@ public sealed class AgentReadService
     }
 
     private static async Task<CategoryList> StalenessListAsync(
-        CategoryFindingsQuery query, Guid projectId, RiskInputs i, CancellationToken ct)
+        CategoryFindingsQuery query, Guid projectId, RiskInputs i, RiskPolicyConfig policy, CancellationToken ct)
     {
         var (rows, placed) = await StalenessRowsAsync(query, projectId, ct);
         var sbom = await query.SbomSummaryAsync(projectId, null, ct);
+
+        // TFND-321: the scorer's own terms — runtime and dev counts and the dev factor it applied —
+        // from the one derivation the scorer itself uses, so the figures here multiply out to the
+        // sub-score rather than restating a count that no longer does.
+        var t = RiskScorer.SbomStaleness(
+            policy.Categories.TryGetValue(RiskCategoryNames.SbomStaleness, out var cat) ? cat.Weights : new(), i);
 
         var now = DateTimeOffset.UtcNow;
         var counted = rows
@@ -956,7 +962,10 @@ public sealed class AgentReadService
             .Select(r => (IAgentCategoryItem)new AgentStaleComponent(
                 r.Row.Name, r.Row.Version, r.Row.LatestVersion, r.Row.DaysBehind, r.Row.Stale, r.Row.Purl)
             {
-                DevDependency = r.Role?.DevDependency ?? false,
+                // The row's own flag, the one the scorer split on (TFND-321). The graph role carries
+                // the same column, but a row the graph cannot place must not read as runtime here
+                // while the scorer counted it as dev.
+                DevDependency = r.Row.Dev,
                 Direct = r.Role?.Direct,
                 PulledInBy = Refs(r.Role),
                 PulledInByTotal = r.Role?.PulledInBy.Count ?? 0,
@@ -974,8 +983,11 @@ public sealed class AgentReadService
                 : counted.Length > 0
                     ? "'outdated' means any newer version exists, a new major included; 'stale' means that "
                       + "newer release itself shipped over 180 days ago. Vulnerable components are scored "
-                      + "under cve, not here. The scorer currently counts a devDependency exactly like a "
-                      + "runtime one. 'pulledInBy' names the direct dependencies that bring a transitive "
+                      + $"under cve, not here. A devDependency counts {Factor(t.DevFactor)} of a runtime one "
+                      + "(scorerInputs.devFactor) over the same denominator, every component: "
+                      + "scorerInputs.weightedOutdated / components × outdatedWeight + weightedStale / "
+                      + "components × staleWeight is the sub-score before the 0..1 clamp. 'pulledInBy' "
+                      + "names the direct dependencies that bring a transitive "
                       + "package in — those are what to upgrade. Pass a purl to see which other outdated "
                       + "components hang off the same top-level dependencies."
                     : null;
@@ -983,13 +995,25 @@ public sealed class AgentReadService
         return new CategoryList("outdatedPackage", counted,
             new Dictionary<string, object?>
             {
-                ["components"] = i.SbomComponents, ["outdated"] = i.SbomOutdated, ["stale"] = i.SbomStale,
+                ["components"] = t.Components, ["outdated"] = t.Outdated, ["stale"] = t.Stale,
+                // TFND-321: the split and the weighting, so the sub-score multiplies out by hand.
+                ["outdatedRuntime"] = t.OutdatedRuntime, ["outdatedDev"] = t.OutdatedDev,
+                ["staleRuntime"] = t.StaleRuntime, ["staleDev"] = t.StaleDev,
+                ["devFactor"] = t.DevFactor,
+                // True: the policy does not set devFactor and the default applied.
+                ["devFactorDefaulted"] = t.DevFactorDefaulted,
+                ["weightedOutdated"] = t.WeightedOutdated, ["weightedStale"] = t.WeightedStale,
+                ["outdatedWeight"] = t.OutdatedWeight, ["staleWeight"] = t.StaleWeight,
+                ["rawSubScore"] = Math.Round(t.RawSubScore, 6),
             },
-            i.SbomOutdated,
+            // Every listed package is counted — a dev one at devFactor of the weight, not left out —
+            // so the count still equals the list. The weighting is in scorerInputs, not here.
+            t.Outdated,
             Summary: new
             {
                 exempt = rows.Count(r => r.Row.ExemptVexId is not null),
                 staleCount = counted.Count(c => ((AgentStaleComponent)c).Stale),
+                devCount = counted.Count(c => ((AgentStaleComponent)c).DevDependency),
                 directSource = placed.Source,
                 sbom = sbom is null ? null : new { sbom.ToolName, sbom.Components, sbom.Checked, sbom.Outdated, sbom.Vulnerable },
             },
@@ -1086,7 +1110,11 @@ public sealed class AgentReadService
             var counted = rows.Where(r => r.Row.ExemptVexId is null).ToArray();
             projects.Add(new AgentRollupProject(
                 p.Id, p.Name, p.Client, result.Current.CommitSha, counted.Length, counted.Count(r => r.Row.Stale),
-                Math.Round(figures.Contribution, 1), placed.Source));
+                Math.Round(figures.Contribution, 1), placed.Source)
+            {
+                // TFND-321: how many of them the scorer weighed at its devFactor rather than in full.
+                OutdatedDev = counted.Count(r => r.Row.Dev),
+            });
 
             foreach (var (row, role) in counted)
             {
@@ -1185,6 +1213,9 @@ public sealed class AgentReadService
     }
 
     private static string Bare(string purl) => VexResolver.StripPurlVersion(purl);
+
+    // A dev factor as a reader would write it: 0.25, 1, 0.
+    private static string Factor(double f) => f.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
 
     // One project's word on a package it may carry twice (two builds of one commit): direct if
     // any copy is, unknown only if none can say.
@@ -2187,7 +2218,8 @@ public sealed record AgentStaleComponent(
     public string MatchText() => $"{Name} {Purl}";
 
     // TFND-320: what an agent planning the upgrade needs beside the version numbers.
-    /// <summary>The producer's word: outside every shipping project's closure. Scored exactly like runtime.</summary>
+    /// <summary>The producer's word: outside every shipping project's closure. Scored at the policy's
+    /// sbomStaleness devFactor of a runtime package (TFND-321; 0.25 unless the policy says).</summary>
     public bool DevDependency { get; init; }
     /// <summary>The project depends on it itself. Null when the SBOM records no graph to say.</summary>
     public bool? Direct { get; init; }
@@ -2242,7 +2274,12 @@ public sealed record AgentOutdatedRollup(
 /// <summary>One project's part: the build scored, and its outdated count — get_score_category's total.</summary>
 public sealed record AgentRollupProject(
     Guid ProjectId, string Project, string Client, string? CommitSha, int Outdated, int Stale,
-    double Contribution, string? DirectSource);
+    double Contribution, string? DirectSource)
+{
+    /// <summary>Of <see cref="Outdated"/>, the dev dependencies — counted by the scorer at the
+    /// policy's sbomStaleness devFactor, not in full (TFND-321).</summary>
+    public int OutdatedDev { get; init; }
+}
 
 /// <summary>A project in scope that contributes nothing, and why.</summary>
 public sealed record AgentRollupSkipped(Guid ProjectId, string Project, string Client, string Reason);

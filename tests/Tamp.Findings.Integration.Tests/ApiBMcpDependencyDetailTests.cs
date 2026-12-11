@@ -296,7 +296,7 @@ public class ApiBMcpDependencyDetailTests
         Assert.NotEqual(JsonValueKind.Null, host.GetProperty("latestReleasedAt").ValueKind);
         var shared = ByName(items, "Shared");
         Assert.False(shared.GetProperty("devDependency").GetBoolean());
-        Assert.Contains("counts a devDependency exactly like a runtime one", answer.GetProperty("note").GetString(), StringComparison.Ordinal);
+        Assert.Contains("A devDependency counts 0.25 of a runtime one", answer.GetProperty("note").GetString(), StringComparison.Ordinal);
         Assert.Contains("a new major included", answer.GetProperty("note").GetString(), StringComparison.Ordinal);
     }
 

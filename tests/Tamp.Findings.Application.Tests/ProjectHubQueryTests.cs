@@ -85,6 +85,46 @@ public class ProjectHubQueryTests
         Assert.Contains(result.Breakdown, r => r.Contribution == 0);
     }
 
+    [Fact]
+    public void The_staleness_working_is_the_scorers_for_the_policy_the_hub_scored_with()
+    {
+        // TFND-321: the category page shows these terms, so they must be the scorer's own.
+        var policy = RiskPolicyDefaults.BuildTampStandardV1();
+        var inputs = CleanInputs() with { SbomComponents = 40, SbomOutdated = 8, SbomOutdatedDev = 4, SbomStale = 2, SbomStaleDev = 2 };
+        var data = Hub(policy, inputs);
+
+        var terms = data.SbomStalenessTerms;
+
+        Assert.NotNull(terms);
+        Assert.Equal((4, 4, 0, 2), (terms!.OutdatedRuntime, terms.OutdatedDev, terms.StaleRuntime, terms.StaleDev));
+        Assert.True(terms.DevFactorDefaulted);
+        var row = data.Risk.Breakdown.Single(b => b.Key == RiskCategoryNames.SbomStaleness);
+        Assert.Equal(row.SubScore, Math.Clamp(terms.RawSubScore, 0, 1), precision: 12);
+    }
+
+    [Fact]
+    public void Without_a_policy_there_is_no_staleness_working_and_without_the_category_it_is_weightless()
+    {
+        var policy = RiskPolicyDefaults.BuildTampStandardV1();
+        var inputs = CleanInputs() with { SbomOutdated = 3 };
+
+        Assert.Null((Hub(policy, inputs) with { PolicyConfig = null }).SbomStalenessTerms);
+
+        policy.Categories.Remove(RiskCategoryNames.SbomStaleness);
+        var terms = Hub(policy, inputs).SbomStalenessTerms;
+        Assert.NotNull(terms);
+        Assert.Equal(0, terms!.RawSubScore);
+    }
+
+    private static ProjectHubData Hub(RiskPolicyConfig policy, RiskInputs inputs) =>
+        new(new ProjectRef(Guid.NewGuid(), "c", Guid.NewGuid(), "p", null, null), "sha", "1.0.0", DateTimeOffset.UtcNow,
+            "policy", null, 80, 70, RiskScorer.Compute(policy, inputs),
+            GateEvaluator.Evaluate(new ProjectGatesConfig(), inputs, 0, prior: null, priorScore: null),
+            inputs, [], [])
+        {
+            PolicyConfig = policy,
+        };
+
     private static RiskInputs CleanInputs() => new(
         0, 0, 0, 0, KevListedCves: 0,
         SecretsVerified: 0, SecretsUnverified: 0,

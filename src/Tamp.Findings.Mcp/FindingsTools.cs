@@ -308,8 +308,12 @@ public sealed class FindingsTools
           180 days old. Each carries 'devDependency' (the producer's word: test,
           build or analyzer only), 'direct', 'pulledInBy' (the direct
           dependencies that bring a transitive package in — what to upgrade),
-          and 'currentReleasedAt' / 'latestReleasedAt'. The scorer currently
-          counts a devDependency exactly like a runtime one. 'summary.directSource'
+          and 'currentReleasedAt' / 'latestReleasedAt'. Every listed package
+          is counted, but a devDependency at the policy's 'devFactor' of a
+          runtime one (0.25 unless the policy sets it), over the same
+          denominator of every package in the SBOM; 'scorerInputs' carries
+          the runtime and dev counts, the factor, the weighted counts and the
+          weights, so the sub-score multiplies out by hand. 'summary.directSource'
           says how "direct" was decided (see get_dependencies). Pass 'purl' to
           get 'closure': the other outdated packages hanging off the same
           top-level dependencies. Across several projects, get_outdated_rollup.
@@ -506,8 +510,10 @@ public sealed class FindingsTools
         runtime / mixed across projects), 'direct' (direct / transitive / mixed
         / unknown), 'pulledInBy', 'projectCount' and per-project detail.
         "Outdated" means ANY newer version, a new major included. The scorer
-        currently counts a dev dependency exactly like a runtime one — that is
-        the policy today, not advice about which to upgrade first.
+        counts a dev dependency at the policy's sbomStaleness 'devFactor' of a
+        runtime one (0.25 unless the policy sets it); 'projects[].outdatedDev'
+        says how many of a project's are dev. That is how the score weighs
+        them, not advice about which to upgrade first.
 
         'directDependencies' — per direct dependency, the outdated packages an
         upgrade of it could clear: 'items' (its closure, itself included when it

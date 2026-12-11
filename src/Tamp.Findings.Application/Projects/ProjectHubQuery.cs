@@ -222,7 +222,10 @@ public sealed class ProjectHubQuery
             policy.Name, baseline, coverageTarget, coverageFloor, result, gates, inputs, history, images,
             IsCanonicalBuild: IsCanonical(head),
             BranchName: head.BranchName,
-            PullRequestRef: head.PullRequestRef);
+            PullRequestRef: head.PullRequestRef)
+        {
+            PolicyConfig = policy.Config,
+        };
     }
 
     /// <summary>
@@ -365,6 +368,26 @@ public sealed record ProjectHubData(
     string? BranchName = null,
     string? PullRequestRef = null)
 {
+    /// <summary>
+    /// The scoring policy <see cref="Risk"/> was computed under (TFND-321), so a category page can
+    /// show the scorer's working with the weights that produced the number rather than resolving
+    /// a policy of its own. Null only where the data was not built by <see cref="ProjectHubQuery"/>.
+    /// </summary>
+    public RiskPolicyConfig? PolicyConfig { get; init; }
+
+    /// <summary>
+    /// The sbomStaleness sub-score's working for this build (TFND-321) — runtime and dev counts,
+    /// the dev factor and the weights — from <see cref="RiskScorer.SbomStaleness"/>, the same
+    /// derivation the scorer used for <see cref="Risk"/>. Null without a policy to read weights
+    /// from. A policy with no sbomStaleness category reads as weightless, as the scorer reads it.
+    /// </summary>
+    public SbomStalenessTerms? SbomStalenessTerms => PolicyConfig is { } pc
+        ? RiskScorer.SbomStaleness(
+            pc.Categories.TryGetValue(RiskCategoryNames.SbomStaleness, out var cat)
+                ? cat.Weights : new Dictionary<string, double>(),
+            Inputs)
+        : null;
+
     /// <summary>
     /// What to tell a reader looking at a build the gate does not judge, or null
     /// when they are on the gated one (TFND-244).

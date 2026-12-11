@@ -49,7 +49,7 @@ An agent sent to bring the score down goes `get_score` → `get_score_category`:
 An agent planning dependency upgrades across several similar repos goes `get_outdated_rollup` (TFND-320): one call returns every outdated package in scope, which projects have it, whether it is dev-only, and the direct dependencies that pull it in — with a per-direct-dependency summary of what an upgrade of it could clear (`items`, and `solelyVia` for the ones nothing else pulls in). Three things the answers say and the agent should repeat rather than smooth over:
 
 - **"Outdated" means any newer version, majors included.** A bump across a major is still a bump the score counts.
-- **The scorer currently counts dev dependencies exactly like runtime ones.** That is the policy today, stated as a fact; whether dev-only staleness should weigh less is a policy question, not something the tools decide.
+- **A dev dependency counts a fraction of a runtime one** (TFND-321): the sbomStaleness category's `devFactor` weight, 0.25 when the policy does not set it, over the same denominator of every component. `get_score_category` reports the runtime and dev counts and the factor in `scorerInputs`, so the sub-score multiplies out; that is how the score weighs them, not advice about which to upgrade first.
 - **"Direct" has a source.** `sbomRoot` is the SBOM's own root dependency list (sent as `rootDependencies` on `/ingest/sbom`); `noIncomingEdge` is the fallback when the producer recorded no root, and reads a package that is both direct and transitive as transitive; `none` means the SBOM has no edges, so `direct` is unknown, not false.
 
 ---

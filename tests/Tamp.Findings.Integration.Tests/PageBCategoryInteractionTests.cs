@@ -53,6 +53,24 @@ public sealed class PageBCategoryInteractionTests(DatabaseFixture fx)
     /// agrees.
     /// </summary>
     [SkippableFact]
+    public async Task The_staleness_page_shows_the_dev_weighting_so_the_score_multiplies_out()
+    {
+        Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
+        var w = await PageBWorld.GetAsync(_fx);
+        var (name, _, sha) = await w.NewBuiltProjectAsync("catdev");
+
+        // TFND-321: the build carries an outdated dev package (xunit) beside runtime ones.
+        await using var page = await PageBRenderHost.RenderAsync<CategoryPage>(w, Cat(w, name, sha, "sbomStaleness"));
+        Assert.Contains("Why this score is", page.Text);
+        Assert.Contains("dev × 0.25", page.Text);
+        Assert.Contains("the denominator, dev included", page.Text);
+        Assert.Contains("the default: this policy sets no devFactor", page.Text);
+        Assert.Contains("DEV", page.Text);
+        Assert.Contains("marked DEV (counted at the dev factor)", page.Text);
+        Assert.Empty(page.Errors);
+    }
+
+    [SkippableFact]
     public async Task Requesting_a_stale_exemption_files_an_approval_and_relieves_nothing_yet()
     {
         Skip.IfNot(_fx.Available, DatabaseFixture.SkipReason);
