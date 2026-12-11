@@ -43,7 +43,10 @@ public static class RiskPolicyDefaults
             [RiskCategoryNames.SbomStaleness] = new()
             {
                 Enabled = true, Max = 10,
-                Weights = new() { ["outdated"] = 0.5, ["stale"] = 2.0 },
+                // TFND-321: an outdated/stale dev or test dependency counts a quarter of a runtime one —
+                // not deployed, no long-running status (Scott). Written out so the policy editor shows
+                // it; the scorer reads the same 0.25 (RiskScorer.DefaultDevFactor) when a policy lacks it.
+                Weights = new() { ["outdated"] = 0.5, ["stale"] = 2.0, [RiskScorer.DevFactorKey] = RiskScorer.DefaultDevFactor },
             },
             [RiskCategoryNames.Tests] = new()
             {
@@ -141,7 +144,10 @@ public static class RiskPolicyDefaults
             [RiskCategoryNames.SbomStaleness] = new()
             {
                 Enabled = true, Max = 10,
-                Weights = new() { ["outdated"] = 0.5, ["stale"] = 2.0 },
+                // TFND-321: an outdated/stale dev or test dependency counts a quarter of a runtime one —
+                // not deployed, no long-running status (Scott). Written out so the policy editor shows
+                // it; the scorer reads the same 0.25 (RiskScorer.DefaultDevFactor) when a policy lacks it.
+                Weights = new() { ["outdated"] = 0.5, ["stale"] = 2.0, [RiskScorer.DevFactorKey] = RiskScorer.DefaultDevFactor },
             },
             // TFND-134. Deliberately in the FEDERAL policy only: the schema-1
             // standard policy has a fixed 100-point budget, and adding a

@@ -64,7 +64,8 @@ public sealed class PageBCategoryInteractionTests(DatabaseFixture fx)
         Assert.Contains("Why this score is", page.Text);
         Assert.Contains("dev × 0.25", page.Text);
         Assert.Contains("the denominator, dev included", page.Text);
-        Assert.Contains("the default: this policy sets no devFactor", page.Text);
+        // The seeded default policy states devFactor (Scott, 2026-12-11), so the page names it as the policy's.
+        Assert.Contains("(this policy's devFactor)", page.Text);
         Assert.Contains("DEV", page.Text);
         Assert.Contains("marked DEV (counted at the dev factor)", page.Text);
         Assert.Empty(page.Errors);

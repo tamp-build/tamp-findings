@@ -168,14 +168,18 @@ public class SbomStalenessDevFactorTests
     }
 
     [Fact]
-    public void Shipped_policies_lack_the_key_and_so_score_dev_at_the_default()
+    public void Shipped_policies_carry_the_key_at_the_default()
     {
-        // Scott's constraint: no stored policy and no default is edited; the key is optional.
+        // Scott (2026-12-11): the shipped policies state devFactor, so the policy editor shows it.
+        // It must equal the scorer's fallback, or a policy seeded before the key existed and one
+        // seeded after would score the same build differently.
         foreach (var policy in new[] { RiskPolicyDefaults.BuildTampStandardV1(), RiskPolicyDefaults.BuildTampFederalV1() })
         {
             var weights = policy.Categories[RiskCategoryNames.SbomStaleness].Weights;
-            Assert.False(weights.ContainsKey(RiskScorer.DevFactorKey));
-            Assert.Equal(0.25, RiskScorer.SbomStaleness(weights, Inputs(10, 1, 0, outdatedDev: 1)).DevFactor);
+            Assert.Equal(RiskScorer.DefaultDevFactor, weights[RiskScorer.DevFactorKey]);
+            var t = RiskScorer.SbomStaleness(weights, Inputs(10, 1, 0, outdatedDev: 1));
+            Assert.Equal(0.25, t.DevFactor);
+            Assert.False(t.DevFactorDefaulted);
         }
     }
 }

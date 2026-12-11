@@ -97,7 +97,7 @@ public class ProjectHubQueryTests
 
         Assert.NotNull(terms);
         Assert.Equal((4, 4, 0, 2), (terms!.OutdatedRuntime, terms.OutdatedDev, terms.StaleRuntime, terms.StaleDev));
-        Assert.True(terms.DevFactorDefaulted);
+        Assert.False(terms.DevFactorDefaulted); // the shipped policy states devFactor
         var row = data.Risk.Breakdown.Single(b => b.Key == RiskCategoryNames.SbomStaleness);
         Assert.Equal(row.SubScore, Math.Clamp(terms.RawSubScore, 0, 1), precision: 12);
     }
